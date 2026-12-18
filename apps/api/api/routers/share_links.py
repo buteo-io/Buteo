@@ -46,7 +46,7 @@ class ShareLinkIn(BaseModel):
     share_started_at: datetime | None = None
     share_ended_at: datetime | None = None
     delay_hours: int = Field(default=72, ge=0)
-    blur_meters: int = Field(default=100, ge=0)
+    blur_meters: int = Field(default=50, ge=0)
     is_active: bool = True
     password: str | None = Field(default=None, max_length=256)
     place_ids: list[PrefixUUID] = Field(default_factory=list)

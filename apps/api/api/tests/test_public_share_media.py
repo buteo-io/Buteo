@@ -584,3 +584,42 @@ async def test_share_with_unknown_tenant_does_not_create_db(client: httpx.AsyncC
     assert url not in tenant_db_manager.migrated_urls
     if url.startswith("sqlite"):
         assert not Path(url.split("///", 1)[1]).exists()
+
+
+@pytest.mark.asyncio
+async def test_share_link_default_blur_snaps_to_50m(
+    authed: httpx.AsyncClient,
+    client: httpx.AsyncClient,
+    account: Account,
+):
+    start = datetime.now(UTC) - timedelta(days=2)
+    trip_res = await authed.post(
+        "/trips",
+        json={
+            "device_id": str(account.device_pid),
+            "name": "Blur Trip",
+            "started_at": start.isoformat(),
+            "ended_at": None,
+        },
+    )
+    assert trip_res.status_code == 200, trip_res.text
+
+    async with SessionLocal() as s:
+        from tracker_core.store.models import Position
+
+        s.add(Position(device_id=account.device_id, time_id=start + timedelta(minutes=1), lon=13.40123, lat=52.52037))
+        await s.commit()
+
+    share_res = await authed.post(
+        "/share-links",
+        json={"trip_id": trip_res.json()["id"], "name": "Blur Link", "delay_hours": 0},
+    )
+    assert share_res.status_code == 201, share_res.text
+    assert share_res.json()["blur_meters"] == 50
+
+    public = (await client.get(f"/share/{share_res.json()['token']}")).json()
+    assert public["blur_meters"] == 50
+    [pos] = public["positions"]
+    lat_step = 50 / 111320
+    assert pos["lat"] == pytest.approx(round(52.52037 / lat_step) * lat_step)
+    assert pos["lat"] != pytest.approx(52.52037, abs=1e-6)

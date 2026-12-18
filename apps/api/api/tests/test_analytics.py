@@ -56,6 +56,28 @@ def test_overnight_detect():
     assert overnights[0].duration_s >= 4 * 3600
 
 
+def test_overnight_detect_tolerates_gps_drift():
+    # 22:00-06:00 at lon 0 (local 02:00 inside), fixes alternate ~120 m north of the first fix
+    base = datetime(2025, 1, 1, 22, 0, tzinfo=UTC)
+    drift_lat = 120 / 111_320
+    pts = [_p(base + timedelta(minutes=i * 15), 0.0, 45.0 + (drift_lat if i % 2 else 0.0)) for i in range(33)]
+    overnights = analytics.detect_overnights(pts)
+    assert len(overnights) == 1
+    assert overnights[0].duration_s == 8 * 3600
+
+
+def test_detect_trips_still_splits_at_80m():
+    # a 10-min wait whose fixes drift ~120 m is not a stop for trip splitting
+    base = datetime(2025, 1, 1, 8, tzinfo=UTC)
+    drift_lat = 120 / 111_320
+    pts = [_p(base + timedelta(minutes=i), 13.405 + i * 0.001, 52.52, speed=60.0) for i in range(31)]
+    pts.extend(
+        _p(base + timedelta(minutes=i), 13.435, 52.52 + (drift_lat if i % 2 else 0.0), speed=0.0) for i in range(31, 51)
+    )
+    pts.extend(_p(base + timedelta(minutes=i), 13.435 + (i - 50) * 0.001, 52.52, speed=60.0) for i in range(51, 71))
+    assert len(analytics.detect_trips(pts)) == 1
+
+
 def test_mileage_buckets_by_day():
     base = datetime(2025, 1, 1, 8, tzinfo=UTC)
     pts = [
