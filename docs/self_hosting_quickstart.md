@@ -54,7 +54,7 @@ Edit `.env` to set your domains, database type, and secrets. Crucial variables t
 - **JWT_SECRET**: Generate with `openssl rand -hex 32` on your terminal.
 - **DOMAIN** / **API_DOMAIN**: Set to your registered tracking domains.
 - **DATA_DIR**: Set to your host data directory (e.g., `/opt/buteo/data`).
-- **DATABASE_TYPE**: Set to `sqlite` or `postgres`.
+- **DATABASE_TYPE**: Keep `sqlite` (Postgres is experimental and untested).
 
 ### 2. Copy the `docker-compose.yml` File
 

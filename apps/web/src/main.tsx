@@ -7,6 +7,8 @@ import PublicShare from "./pages/PublicShare";
 import { DateRangeProvider } from "./contexts/DateRangeContext";
 import { EntityProvider } from "./contexts/EntityContext";
 import { MapStateProvider } from "./contexts/MapStateContext";
+import "@fontsource-variable/plus-jakarta-sans";
+import "@fontsource-variable/jetbrains-mono";
 import "./i18n";
 import "./styles.css";
 
