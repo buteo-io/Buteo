@@ -27,6 +27,7 @@ from tracker_core.store.security import hash_share_token, verify_password
 from .. import media_utils
 from ..deps import get_db
 from ..limiter import limiter
+from ..ownership import resolve_media_owner
 from ..schemas import UTCModel
 
 logger = logging.getLogger(__name__)
@@ -440,7 +441,7 @@ async def serve_share_media(
 
     _check_share_password_auth(link, request)
 
-    media, entity = await media_utils.resolve_media_owner(db, media_id, share_link_id=link.id)
+    media, entity = await resolve_media_owner(db, media_id, share_link_id=link.id)
     if not media or not entity:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Media not found")
 

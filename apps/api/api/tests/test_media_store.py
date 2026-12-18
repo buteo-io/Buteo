@@ -155,7 +155,7 @@ async def test_place_delete_keeps_files_when_commit_fails(authed, data_dir, monk
     assert len(_files(data_dir)) == 1
 
 
-async def test_trip_delete_keeps_spot_files_when_commit_fails(
+async def test_spot_media_and_trip_delete_keep_files_when_commit_fails(
     authed: httpx.AsyncClient,
     account: Account,
     data_dir,
@@ -192,7 +192,11 @@ async def test_trip_delete_keeps_spot_files_when_commit_fails(
     )
     assert r.status_code == 200, r.text
 
+    mid = r.json()["id"]
+
     _fail_commits(monkeypatch)
+    with pytest.raises(RuntimeError):
+        await authed.delete(f"/overnight-spots/{spot_id}/media/{mid}")
     with pytest.raises(RuntimeError):
         await authed.delete(f"/trips/{trip_id}")
     assert len(_files(data_dir)) == 1
