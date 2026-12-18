@@ -35,11 +35,11 @@ On startup, Pydantic-Settings parses variables from the host environment, fallba
 Buteo utilizes a highly secure multi-tenant database configuration with one database per tenant/user. It automatically configures the correct database engine based on `DATABASE_TYPE`.
 
 - **Option A (SQLite - Default)**: Active when `DATABASE_TYPE` is `"sqlite"`. Creates a central `identity.db` in `DATA_DIR` and individual isolated `tenant_{tenant_id}.db` databases.
-- **Option B (PostgreSQL)**: Active when `DATABASE_TYPE` is `"postgres"`. Creates a central `tracker_identity` catalog database and individual isolated `tracker_tenant_{tenant_id}` databases on the target host.
+- **Option B (PostgreSQL, experimental)**: Active when `DATABASE_TYPE` is `"postgres"`. Expects a central `tracker_identity` database and one `tracker_tenant_{tenant_id}` database per tenant. **Untested; Buteo does not create these databases — create them manually.**
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
-| `DATABASE_TYPE` | `string` | `"sqlite"` | **REQUIRED.** Choose `"sqlite"` or `"postgres"` engine for multi-tenant isolation. |
+| `DATABASE_TYPE` | `string` | `"sqlite"` | **REQUIRED.** `"sqlite"` (supported) or `"postgres"` (experimental, see above). |
 | `DATA_DIR` | `string` | `None` | Host or container mount directory for SQLite databases. Required when `DATABASE_TYPE=sqlite`. Central database will be at `{DATA_DIR}/identity.db`. |
 | `POSTGRES_USER` | `string` | `"tracker"` | Username credential for Postgres. Required when `DATABASE_TYPE=postgres`. |
 | `POSTGRES_PASSWORD` | `string` | `"change-me"` | Password credential for Postgres. Required when `DATABASE_TYPE=postgres`. |

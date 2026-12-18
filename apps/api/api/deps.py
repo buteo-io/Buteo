@@ -24,14 +24,24 @@ from .ownership import (  # noqa: F401
 _COOKIE_NAME = AppConfig.auth_cookie_name
 
 
-def get_current_tenant_id(request: Request) -> str:
+async def get_current_tenant_id(
+    request: Request,
+    identity_db: AsyncSession = Depends(get_identity_session),
+) -> str:
     """Resolve current tenant_id from request path parameter or JWT claims."""
     token_param = request.path_params.get("token")
     if token_param and "_" in token_param:
         # Share tokens are built as "{tenant_id}_{random_secret}". tenant_id is
         # tnt<uuid> and contains no underscores, so the first underscore is the
         # unambiguous delimiter. This is independent of the secret length.
-        return token_param.split("_", 1)[0]
+        tenant_id = token_param.split("_", 1)[0]
+        # Unauthenticated input: an unknown id would make get_db create + migrate a new tenant DB.
+        known = await identity_db.scalar(
+            select(Tenant.id).where(Tenant.tenant_id == tenant_id, Tenant.is_active.is_(True)),
+        )
+        if known is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found or inactive")  # same as unknown secret
+        return tenant_id
 
     # 2. Try extracting tenant_id from JWT cookie/header
     authorization = request.headers.get("authorization")

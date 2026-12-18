@@ -20,7 +20,7 @@ All published ports in `docker-compose.yml` are bound to `127.0.0.1` by default.
 | `api` | `8765` -> `8765` | Main REST API, auth, trips, analytics, devices |
 | `ingest` (Codec8) | `${INGEST_CODEC8_PORT:-5027}` -> same | Teltonika TCP ingest (FMC/FMB trackers, mock tracker) |
 | `ingest` (OsmAnd) | `${INGEST_OSMAND_PORT:-8766}` -> same | OsmAnd/Traccar-style HTTP ingest endpoint |
-| `db` | `55432` -> `5432` | PostgreSQL 16 |
+| `db` | `55432` -> `5432` | PostgreSQL 16 (optional `postgres` profile, experimental — SQLite is the supported default) |
 | `mock-tracker` | none | Optional profile service that streams live fake GPS data |
 | `tracking-admin` | none | Utility container for running CLI/admin tasks |
 
@@ -44,7 +44,7 @@ cp .env.example .env
 Set at least:
 
 - `JWT_SECRET` (generate with `openssl rand -hex 32`)
-- `POSTGRES_PASSWORD`
+- `DATA_DIR`
 
 For local-only setup, you can keep defaults for `DOMAIN` and `API_DOMAIN` if Traefik routing is not used yet.
 
@@ -87,7 +87,6 @@ Use same `docker-compose.yml` with production env values.
 Required production values:
 
 - `JWT_SECRET` (32+ chars)
-- `POSTGRES_PASSWORD`
 - `DOMAIN` (public frontend hostname)
 - optional `API_DOMAIN` (defaults to `api.${DOMAIN}`)
 - `CORS_ORIGINS` including frontend origin(s)

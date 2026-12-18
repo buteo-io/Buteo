@@ -21,7 +21,7 @@ Built specifically for adventurers, road-trippers, and vanlifers—not fleet man
 ## ✨ Key Highlights
 
 - 🗺️ **Stunning Live Map**: See your vehicle or device's current position instantly on a responsive, high-performance map interface.
-- � **One-Click Trip Generation**: Seamlessly process raw GPS coordinate streams into elegant, road-snapped travel tracks.
+- 🛣️ **Trips from Raw GPS**: Define a trip by date range and Buteo builds the track, distance and stats from your raw GPS stream.
 - 🏕️ **Automatic Overnight Spot Detection**: Smart algorithms automatically detect, bundle, and merge overnight stays with precise multi-night counters.
 - 📍 **Personal Points of Interest (POIs)**: Bookmark your favorite campsites, water sources, viewpoints, and hidden gems with custom categories and rich descriptions.
 - 📸 **Visual Travel Journal**: Attach photos, videos, and journal notes directly to your trips, overnight spots, and custom places.
@@ -50,7 +50,7 @@ Most GPS tracking applications are cold, clinical, corporate fleet dashboards de
 - **Complete Hardware Freedom:** Use highly durable, industry-standard professional vehicle trackers (like the Teltonika FMC920, available for ~40-60€) or just convert an old smartphone using open-source utilities. No vendor lock-in, ever.
 - **Warm & Nostalgic Design:** A clean, adventure-focused design language that feels like an elegant physical travel journal rather than an asset tracking tool.
 - **Uncompromising Location Privacy:** Your exact coordinate data remains strictly on your own hardware. Your home base, wild camping spots, and daily patterns are safe from corporate data brokers.
-- **Intelligent Automation:** No clunky manual logs or over-promised buggy AI. Buteo combines raw GPS intelligence with clean user control, giving you perfect maps with zero effort.
+- **Sensible Automation:** No clunky manual logs or over-promised AI. Overnight stops are detected automatically; you stay in control of trips, places and what you share.
 
 ---
 
@@ -67,7 +67,7 @@ Copy the example configuration to kickstart your environment:
 ```bash
 cp .env.example .env
 ```
-Choose your `DATABASE_TYPE` and `DATA_DIR` in the `.env` file.
+Set `DATA_DIR` in the `.env` file (SQLite is the supported database).
 *(Optionally tweak the `.env` file to customize your secret tokens and database paths).*
 
 ### 3. Launch the Stack
@@ -97,7 +97,7 @@ docker compose run --rm api python -m tracker_core.cli.manage create-device \
 <div align="center">
   <p align="center">
     <b>Interactive Trip Overview</b><br>
-    <i>Explore exact driving tracks, altitude profiles, speed analytics, and automatic overnight detection in one responsive interface.</i>
+    <i>Explore driving tracks, trip statistics, and automatic overnight detection in one responsive interface.</i>
   </p>
   <img src="docs/screenshots/trip_overview.png" alt="Trip Overview" width="90%" style="border-radius: 8px; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);" />
   
@@ -119,7 +119,6 @@ We are active travelers and engineers building Buteo in the open.
 - [x] Responsive PWA (Progressive Web App) support for seamless mobile mapping ([Installation Guide](docs/pwa_installation.md))
 - [x] Multi-night overnight clustering and database cascades
 - [x] GPX, KML, and GeoJSON trip exports
-- [ ] **Buteo Cloud** (fully-managed hosted offering for zero-ops users)
 - [ ] Offline-first maps for remote backcountry exploration
 - [ ] Multi-day storytelling logs automatically combining photos and telemetry
 - [ ] Native iOS & Android companion applications
