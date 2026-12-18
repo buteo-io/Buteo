@@ -212,7 +212,11 @@ async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
     stored = f"{uuid.uuid4()}.{EXTENSIONS.get(mime, 'bin')}"
     dest = _file_path(owner, stored)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    size_bytes = await save_upload_file(upload, dest, max_mb * 1024 * 1024, mime)
+    try:
+        size_bytes = await save_upload_file(upload, dest, max_mb * 1024 * 1024, mime)
+    except BaseException:
+        dest.unlink(missing_ok=True)  # 413 mid-stream would otherwise leave a partial file
+        raise
     return {
         "filename_original": upload.filename or "unknown",
         "filename_stored": stored,
@@ -227,7 +231,7 @@ def delete(owner: MediaOwner, media: Media) -> None:
     try:
         path(owner, media).unlink(missing_ok=True)
     except (MediaPathError, OSError) as e:
-        logger.error("media_delete_failed media_id=%s error=%s", media.public_id, e)
+        logger.error("media_delete_failed user_id=%s media_id=%s error=%s", owner.user_id, media.public_id, e)
 
 
 def purge(owner: MediaOwner) -> None:
@@ -236,6 +240,6 @@ def purge(owner: MediaOwner) -> None:
         d = _owner_dir(owner)
         if d.is_dir():
             shutil.rmtree(d)
-            logger.info("media_purge owner_id=%s path=%s", owner.public_id, d)
+            logger.info("media_purge user_id=%s owner_id=%s path=%s", owner.user_id, owner.public_id, d)
     except (MediaPathError, OSError) as e:
-        logger.error("media_purge_failed owner_id=%s error=%s", owner.public_id, e)
+        logger.error("media_purge_failed user_id=%s owner_id=%s error=%s", owner.user_id, owner.public_id, e)

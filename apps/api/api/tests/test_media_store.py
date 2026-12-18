@@ -76,6 +76,7 @@ async def test_save_rejects_oversize(data_dir, monkeypatch):
     with pytest.raises(HTTPException) as exc:
         await media_utils.save(_owner(), _upload(big, "image/png"))
     assert exc.value.status_code == 413
+    assert not [p for p in (data_dir / "uploads").rglob("*") if p.is_file()]  # no partial file left
 
 
 @pytest.mark.parametrize("bad", ["../../etc/passwd", "../other/file.png", "/etc/passwd", ""])
