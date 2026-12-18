@@ -1,17 +1,34 @@
-"""Media validation constants and helpers.
+"""Media storage for place and overnight-spot attachments.
 
-Deduplicated MIME type definitions and magic-byte validators.
+Validation (MIME, magic bytes, size), on-disk layout
+(``data_dir/uploads/{user_id}/{owner_public_id}/{filename_stored}``) and
+file removal live here. Routers only resolve ownership, call ``save`` /
+``path`` / ``delete`` / ``purge`` and shape responses. Callers must invoke
+``delete`` / ``purge`` only after the DB commit succeeded.
 """
 
 from __future__ import annotations
 
 import logging
+import shutil
+import uuid
 from pathlib import Path
+from typing import Any
 
 import anyio
 from fastapi import HTTPException, UploadFile
+from tracker_core.internal.appctx.config import AppConfig
+from tracker_core.store.models import (
+    OvernightSpot,
+    OvernightSpotMedia,
+    Place,
+    PlaceMedia,
+)
 
 logger = logging.getLogger(__name__)
+
+MediaOwner = Place | OvernightSpot
+Media = PlaceMedia | OvernightSpotMedia
 
 CHUNK_SIZE = 1024 * 1024  # 1 MiB
 
@@ -127,3 +144,102 @@ async def save_upload_file(
             await anyio.to_thread.run_sync(f.write, chunk)
 
     return bytes_written
+
+
+EXTENSIONS = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/heic": "heic",
+    "image/heif": "heif",
+    "video/mp4": "mp4",
+    "video/quicktime": "mov",
+    "video/x-msvideo": "avi",
+    "audio/mpeg": "mp3",
+    "audio/mp3": "mp3",
+    "audio/wav": "wav",
+    "audio/ogg": "ogg",
+    "audio/webm": "webm",
+    "audio/x-m4a": "m4a",
+}
+
+
+class MediaPathError(ValueError):
+    """A stored path resolved outside its owner's upload folder."""
+
+
+def _uploads_root() -> Path:
+    return (Path(AppConfig.data_dir or "/data") / "uploads").resolve()
+
+
+def _owner_dir(owner: MediaOwner) -> Path:
+    root = _uploads_root()
+    d = (root / str(owner.user_id) / str(owner.public_id)).resolve()
+    if d == root or not d.is_relative_to(root):
+        raise MediaPathError(f"owner dir outside uploads root: {d}")
+    return d
+
+
+def _file_path(owner: MediaOwner, filename_stored: str) -> Path:
+    d = _owner_dir(owner)
+    p = (d / filename_stored).resolve()
+    if p == d or not p.is_relative_to(d):
+        raise MediaPathError(f"media path outside owner dir: {p}")
+    return p
+
+
+def path(owner: MediaOwner, media: Media) -> Path:
+    """Return the on-disk path of ``media``. Raises ``MediaPathError`` on traversal."""
+    return _file_path(owner, media.filename_stored)
+
+
+async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
+    """Validate and write ``upload`` into ``owner``'s folder.
+
+    Returns the media row fields (everything except the owner FKs).
+    Raises HTTPException 400 (bad type / content, empty) or 413 (oversize).
+    """
+    mime = upload.content_type
+    if mime not in ALLOWED_MIMES:
+        raise HTTPException(400, "file type not allowed")
+    if mime in ALLOWED_IMAGE_MIMES:
+        media_type, max_mb = "image", AppConfig.max_image_size_mb
+    elif mime in ALLOWED_VIDEO_MIMES:
+        media_type, max_mb = "video", AppConfig.max_video_size_mb
+    else:
+        media_type, max_mb = "audio", AppConfig.max_audio_size_mb
+
+    stored = f"{uuid.uuid4()}.{EXTENSIONS.get(mime, 'bin')}"
+    dest = _file_path(owner, stored)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        size_bytes = await save_upload_file(upload, dest, max_mb * 1024 * 1024, mime)
+    except BaseException:
+        dest.unlink(missing_ok=True)  # 413 mid-stream would otherwise leave a partial file
+        raise
+    return {
+        "filename_original": upload.filename or "unknown",
+        "filename_stored": stored,
+        "media_type": media_type,
+        "mime_type": mime,
+        "size_bytes": size_bytes,
+    }
+
+
+def delete(owner: MediaOwner, media: Media) -> None:
+    """Remove one media file. Call after commit; never raises."""
+    try:
+        path(owner, media).unlink(missing_ok=True)
+    except (MediaPathError, OSError) as e:
+        logger.error("media_delete_failed user_id=%s media_id=%s error=%s", owner.user_id, media.public_id, e)
+
+
+def purge(owner: MediaOwner) -> None:
+    """Remove ``owner``'s whole upload folder. Call after commit; never raises."""
+    try:
+        d = _owner_dir(owner)
+        if d.is_dir():
+            shutil.rmtree(d)
+            logger.info("media_purge user_id=%s owner_id=%s path=%s", owner.user_id, owner.public_id, d)
+    except (MediaPathError, OSError) as e:
+        logger.error("media_purge_failed user_id=%s owner_id=%s error=%s", owner.user_id, owner.public_id, e)
