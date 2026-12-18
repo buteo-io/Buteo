@@ -84,12 +84,16 @@ async def detect_and_persist_overnights(
     merged = _merge_consecutive_overnights(raw_overnights)
 
     existing_spots = list((await db.scalars(select(OvernightSpot).where(OvernightSpot.trip_id == trip.id))).all())
-    spots_with_media = set(
-        await db.scalars(
-            select(OvernightSpotMedia.overnight_spot_id).where(
-                OvernightSpotMedia.overnight_spot_id.in_([s.id for s in existing_spots]),
+    spots_with_media = (
+        set(
+            await db.scalars(
+                select(OvernightSpotMedia.overnight_spot_id).where(
+                    OvernightSpotMedia.overnight_spot_id.in_([s.id for s in existing_spots]),
+                ),
             ),
-        ),
+        )
+        if existing_spots
+        else set()
     )
     next_name_idx = max((int(m[1]) for s in existing_spots if (m := _DEFAULT_NAME.fullmatch(s.name))), default=0) + 1
 

@@ -15,7 +15,7 @@ BASE = datetime(2025, 1, 1, 22, 0, tzinfo=UTC)
 M_LAT = 1 / 111_320
 
 
-async def _night(s, device_id: int, start: datetime, lon: float, lat: float) -> None:
+def _night(s, device_id: int, start: datetime, lon: float, lat: float) -> None:
     """8 h stationary at lon/lat starting at *start* (lon 0 → local 02:00 inside)."""
     for i in range(33):
         s.add(Position(device_id=device_id, time_id=start + timedelta(minutes=i * 15), lon=lon, lat=lat))
@@ -61,7 +61,7 @@ async def test_rescan_keeps_spots_with_user_content(authed: httpx.AsyncClient, a
     inside = BASE + timedelta(hours=8)
     outside = BASE - timedelta(days=5)
     async with SessionLocal() as s:
-        await _night(s, account.device_id, BASE, 0.0, 45.0)
+        _night(s, account.device_id, BASE, 0.0, 45.0)
         with_media = _spot(account, trip_db_id, "Overnight #1", far, outside)
         with_media_inside = _spot(account, trip_db_id, "Overnight #6", far, inside)
         s.add_all(
@@ -109,8 +109,8 @@ async def test_two_stays_do_not_share_one_spot(authed: httpx.AsyncClient, accoun
     tid, trip_db_id = await _trip(authed, account)
     async with SessionLocal() as s:
         # two nights 200 m apart (not merged), stored spot halfway, ~100 m from each
-        await _night(s, account.device_id, BASE, 0.0, 45.0)
-        await _night(s, account.device_id, BASE + timedelta(days=1), 0.0, 45.0 + 200 * M_LAT)
+        _night(s, account.device_id, BASE, 0.0, 45.0)
+        _night(s, account.device_id, BASE + timedelta(days=1), 0.0, 45.0 + 200 * M_LAT)
         s.add(_spot(account, trip_db_id, "Overnight #1", 45.0 + 100 * M_LAT, BASE + timedelta(hours=8)))
         await s.commit()
 
@@ -123,7 +123,7 @@ async def test_two_stays_do_not_share_one_spot(authed: httpx.AsyncClient, accoun
 async def test_stay_matches_nearest_spot(authed: httpx.AsyncClient, account: Account):
     tid, trip_db_id = await _trip(authed, account)
     async with SessionLocal() as s:
-        await _night(s, account.device_id, BASE, 0.0, 45.0)
+        _night(s, account.device_id, BASE, 0.0, 45.0)
         # both within radius; the farther one comes first
         s.add(_spot(account, trip_db_id, "Overnight #1", 45.0 + 140 * M_LAT, BASE))
         await s.flush()
@@ -140,9 +140,9 @@ async def test_rescan_is_stable_for_revisits(authed: httpx.AsyncClient, account:
     tid, trip_db_id = await _trip(authed, account)
     async with SessionLocal() as s:
         # same place on night 1 and night 3, away in between → two separate stays
-        await _night(s, account.device_id, BASE, 0.0, 45.0)
+        _night(s, account.device_id, BASE, 0.0, 45.0)
         s.add(Position(device_id=account.device_id, time_id=BASE + timedelta(days=1, hours=2), lon=0.0, lat=45.1))
-        await _night(s, account.device_id, BASE + timedelta(days=2), 0.0, 45.0)
+        _night(s, account.device_id, BASE + timedelta(days=2), 0.0, 45.0)
         await s.commit()
 
     for expected_created in (2, 0):
