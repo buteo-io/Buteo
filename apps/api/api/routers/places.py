@@ -9,9 +9,6 @@ Places can also have media (images/videos) attached.
 """
 
 import logging
-import shutil
-import uuid
-from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
@@ -19,7 +16,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.features import Feature
-from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import (
     Device,
@@ -30,14 +26,9 @@ from tracker_core.store.models import (
     User,
 )
 
+from .. import media_utils
 from ..deps import current_user, get_db, own_place, require_feature
 from ..limiter import limiter
-from ..media_utils import (
-    ALLOWED_IMAGE_MIMES,
-    ALLOWED_MIMES,
-    ALLOWED_VIDEO_MIMES,
-    save_upload_file,
-)
 from ..schemas import UTCModel
 
 logger = logging.getLogger(__name__)
@@ -221,17 +212,10 @@ async def delete_place(
 ):
     """Delete a place. Idempotent: returns 204 whether found or not is rejected with 404."""
     p = await own_place(db, user, place_id)
-    media_dir = _get_media_dir(p)
     await db.delete(p)
     await db.commit()
-    if media_dir.exists():
-        shutil.rmtree(media_dir, ignore_errors=True)
+    media_utils.purge(p)
     logger.info("place_delete user_id=%s place_id=%s", user.id, place_id)
-
-
-def _get_media_dir(place: Place) -> Path:
-    data_dir = AppConfig.data_dir or "/data"
-    return Path(data_dir) / "uploads" / str(place.user_id) / str(place.public_id)
 
 
 @router.get("/places/{place_id}/media", response_model=list[PlaceMediaOut])
@@ -264,55 +248,7 @@ async def upload_place_media(
 ):
     """Upload media (image/video) to a place."""
     p = await own_place(db, user, place_id)
-
-    if file.content_type not in ALLOWED_MIMES:
-        raise HTTPException(400, "file type not allowed")
-
-    if file.content_type in ALLOWED_IMAGE_MIMES:
-        max_size = AppConfig.max_image_size_mb * 1024 * 1024
-    elif file.content_type in ALLOWED_VIDEO_MIMES:
-        max_size = AppConfig.max_video_size_mb * 1024 * 1024
-    else:
-        max_size = AppConfig.max_audio_size_mb * 1024 * 1024
-
-    if file.content_type in ALLOWED_IMAGE_MIMES:
-        media_type = "image"
-    elif file.content_type in ALLOWED_VIDEO_MIMES:
-        media_type = "video"
-    else:
-        media_type = "audio"
-    ext = {
-        "image/jpeg": "jpg",
-        "image/png": "png",
-        "image/webp": "webp",
-        "image/heic": "heic",
-        "image/heif": "heif",
-        "video/mp4": "mp4",
-        "video/quicktime": "mov",
-        "video/x-msvideo": "avi",
-        "audio/mpeg": "mp3",
-        "audio/mp3": "mp3",
-        "audio/wav": "wav",
-        "audio/ogg": "ogg",
-        "audio/webm": "webm",
-        "audio/x-m4a": "m4a",
-    }.get(file.content_type, "bin")
-    stored_filename = f"{uuid.uuid4()}.{ext}"
-
-    media_dir = _get_media_dir(p)
-    media_dir.mkdir(parents=True, exist_ok=True)
-    file_path = media_dir / stored_filename
-    size_bytes = await save_upload_file(file, file_path, max_size, file.content_type)
-
-    m = PlaceMedia(
-        place_id=p.id,
-        user_id=user.id,
-        filename_original=file.filename or "unknown",
-        filename_stored=stored_filename,
-        media_type=media_type,
-        mime_type=file.content_type,
-        size_bytes=size_bytes,
-    )
+    m = PlaceMedia(place_id=p.id, user_id=user.id, **await media_utils.save(p, file))
     db.add(m)
     await db.commit()
     logger.info(
@@ -344,13 +280,9 @@ async def delete_place_media(
     if not m:
         raise HTTPException(404, "media not found")
 
-    media_dir = _get_media_dir(p)
-    file_path = media_dir / m.filename_stored
-    if file_path.exists():
-        file_path.unlink()
-
     await db.delete(m)
     await db.commit()
+    media_utils.delete(p, m)
     logger.info(
         "media_delete user_id=%s place_id=%s media_id=%s",
         user.id,

@@ -13,7 +13,9 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.store.ids import PrefixUUID
-from tracker_core.store.models import Device, Entity, Place, Trip, User
+from tracker_core.store.models import Device, Entity, OvernightSpot, Place, Trip, User
+
+from .media_utils import Media, MediaOwner, resolve_media_owner
 
 
 def _as_prefixed_id(value: PrefixUUID | str, prefix: str) -> str | None:
@@ -79,3 +81,37 @@ async def own_trip(
     if not row:
         raise _not_found("trip")
     return row[0], row[1]
+
+
+async def own_overnight_spot(
+    db: AsyncSession,
+    user: User,
+    spot_id: PrefixUUID,
+) -> tuple[OvernightSpot, PrefixUUID]:
+    """Fetch overnight spot and its trip public id; ownership via trip -> device -> user."""
+    row = (
+        await db.execute(
+            select(OvernightSpot, Trip.public_id)
+            .join(Trip, Trip.id == OvernightSpot.trip_id)
+            .join(Device, Device.id == Trip.device_id)
+            .join(Entity, Entity.id == Device.entity_id)
+            .where(OvernightSpot.public_id == spot_id, Entity.user_id == user.id),
+        )
+    ).first()
+    if row is None:
+        raise _not_found("overnight spot")
+    return row
+
+
+async def own_media(
+    db: AsyncSession,
+    user: User,
+    media_id: PrefixUUID,
+) -> tuple[Media, MediaOwner]:
+    """Fetch a place or overnight-spot media row owned by ``user`` and its owner."""
+    m, owner = await resolve_media_owner(db, media_id, user_id=user.id)
+    if m is None:
+        raise _not_found("media")
+    if owner is None:
+        raise _not_found("overnight spot")
+    return m, owner
