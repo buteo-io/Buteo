@@ -246,6 +246,8 @@ type FormProps = {
   onDelete?: (id: string) => void;
 };
 
+const BLUR_PRESETS_M = [50, 100, 500, 2000];
+
 function ShareLinkForm({
   link,
   trips,
@@ -270,7 +272,8 @@ function ShareLinkForm({
     link?.delay_hours ?? 72,
   );
   const [useBlur, setUseBlur] = useState(link ? link.blur_meters > 0 : true);
-  const [blurMeters, setBlurMeters] = useState(link?.blur_meters ?? 500);
+  // || not ??: a stored 0 means blur off (useBlur=false, saved as 0); re-enabling starts at 50
+  const [blurMeters, setBlurMeters] = useState(link?.blur_meters || 50);
   const [isActive, setIsActive] = useState(link?.is_active ?? true);
   const [usePassword, setUsePassword] = useState(!!link?.has_password);
   const [password, setPassword] = useState("");
@@ -494,10 +497,14 @@ function ShareLinkForm({
             <Select
               value={String(blurMeters)}
               onChange={(val) => setBlurMeters(toInt(val, blurMeters))}
-              options={[
-                { value: "500", label: "500m" },
-                { value: "2000", label: "2km" },
-              ]}
+              // keep a stored value that isn't a preset selectable
+              options={(BLUR_PRESETS_M.includes(blurMeters)
+                ? BLUR_PRESETS_M
+                : [blurMeters, ...BLUR_PRESETS_M]
+              ).map((m) => ({
+                value: String(m),
+                label: m >= 1000 ? `${m / 1000}km` : `${m}m`,
+              }))}
             />
             <div className="field-hint">{t("share.blurHint")}</div>
           </div>

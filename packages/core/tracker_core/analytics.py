@@ -57,11 +57,12 @@ class OvernightStop:
 
 # A "stop" is a window of >= STOP_MIN_S where positions stay within STOP_RADIUS_M.
 STOP_RADIUS_M = 80.0
+OVERNIGHT_RADIUS_M = 150.0  # looser: GPS drifts more over a whole night
 STOP_MIN_S = 8 * 60  # 8 min: end of trip
 OVERNIGHT_MIN_S = 4 * 3600  # 4h sitting still anywhere counts as overnight stop
 
 
-def _segment_stops(positions: Sequence[Position]) -> list[tuple[int, int]]:
+def _segment_stops(positions: Sequence[Position], radius_m: float = STOP_RADIUS_M) -> list[tuple[int, int]]:
     """Return (start_idx, end_idx_inclusive) for stationary windows."""
     if len(positions) < 2:
         return []
@@ -73,7 +74,7 @@ def _segment_stops(positions: Sequence[Position]) -> list[tuple[int, int]]:
         # extend while within radius of pivot
         while j + 1 < n:
             d_m = haversine_km(positions[i].lat, positions[i].lon, positions[j + 1].lat, positions[j + 1].lon) * 1000
-            if d_m > STOP_RADIUS_M:
+            if d_m > radius_m:
                 break
             j += 1
         dur = (positions[j].time_id - positions[i].time_id).total_seconds()
@@ -140,7 +141,7 @@ def detect_overnights(positions: Sequence[Position]) -> list[OvernightStop]:
     local 02:00 counts as overnight. We approximate "local" via a longitude
     offset (1h per 15°) so we don't depend on a per-user timezone lookup.
     """
-    stops = _segment_stops(positions)
+    stops = _segment_stops(positions, OVERNIGHT_RADIUS_M)
     out: list[OvernightStop] = []
     for s, e in stops:
         a, b = positions[s], positions[e]
