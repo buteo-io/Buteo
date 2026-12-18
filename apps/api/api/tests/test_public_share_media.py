@@ -6,6 +6,7 @@ import contextlib
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import httpx
 import pytest
@@ -568,3 +569,18 @@ async def test_share_link_round_trips_tenant_extraction(
     public_res = await client.get(f"/share/{share_token}")
     assert public_res.status_code == 200, public_res.text
     assert public_res.json()["trip_name"] == "Round Trip Share"
+
+
+@pytest.mark.asyncio
+async def test_share_with_unknown_tenant_does_not_create_db(client: httpx.AsyncClient):
+    """An unknown tenant prefix in a share token must 404 without provisioning a tenant DB."""
+    bogus_tenant = f"bogus{uuid.uuid4().hex}"
+    url = tenant_db_manager.get_tenant_url(bogus_tenant)
+
+    for path in (f"/share/{bogus_tenant}_secret", f"/share/{bogus_tenant}_secret/media/med{uuid.uuid4()}"):
+        res = await client.get(path)
+        assert res.status_code == 404, res.text
+
+    assert url not in tenant_db_manager.migrated_urls
+    if url.startswith("sqlite"):
+        assert not Path(url.split("///", 1)[1]).exists()

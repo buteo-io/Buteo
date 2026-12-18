@@ -36,7 +36,7 @@ graph TD
 
     %% Database
     subgraph Storage [Persistence]
-        identity_db[(Central Identity DB<br/>SQLite / PostgreSQL)]
+        identity_db[(Central Identity DB<br/>SQLite / PostgreSQL (experimental))]
         tenant_dbs[(Tenant Isolated DBs<br/>tenant_*.db / tracker_tenant_*)]
     end
 
