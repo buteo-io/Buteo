@@ -15,22 +15,17 @@ import { pluginRegistry } from "./plugins/registry";
 import { PinnedTip } from "./components/PinnedTip";
 import { useLivePoll } from "./hooks/useLivePoll";
 import { useHistory } from "./hooks/useHistory";
+import { useModalState } from "./hooks/useModalState";
 import { usePlaces } from "./hooks/usePlaces";
 import { useShareLinks } from "./hooks/useShareLinks";
 import { useTrips } from "./hooks/useTrips";
 import { useOvernightSpots } from "./hooks/useOvernightSpots";
 import { DetailsModal } from "./modals/DetailsModal";
 import { GalleryModal } from "./modals/GalleryModal";
-import {
-  OvernightSpotModal,
-  OvernightSpotModalState,
-} from "./modals/OvernightSpotModal";
-import { PlaceModal, PlaceModalState } from "./modals/PlaceModal";
-import { TripModal, TripModalState } from "./modals/TripModal";
-import {
-  EntityDetailsModal,
-  EntityDetailsModalState,
-} from "./modals/EntityDetailsModal";
+import { OvernightSpotModal } from "./modals/OvernightSpotModal";
+import { PlaceModal } from "./modals/PlaceModal";
+import { TripModal } from "./modals/TripModal";
+import { EntityDetailsModal } from "./modals/EntityDetailsModal";
 import { Modal } from "./components/Modal";
 import { MapGearIcon } from "./components/MapGearIcon";
 import { DevicesPanel } from "./panels/DevicesPanel";
@@ -67,19 +62,16 @@ export default function App() {
   // ui state
   const [tab, setTab] = useState<Tab>("map");
   const [pickPlace, setPickPlace] = useState(false);
-  const [placeModal, setPlaceModal] = useState<PlaceModalState>(null);
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
-  const [dateRangeModalOpen, setDateRangeModalOpen] = useState(false);
   const [colorDropdownOpen, setColorDropdownOpen] = useState(false);
-  const [galleryMedia, setGalleryMedia] = useState<
-    import("./api").MediaItem[] | null
-  >(null);
-  const [galleryIdx, setGalleryIdx] = useState<number | null>(null);
-  const [tripModal, setTripModal] = useState<TripModalState>(null);
-  const [overnightSpotModal, setOvernightSpotModal] =
-    useState<OvernightSpotModalState>(null);
-  const [detailsModal, setDetailsModal] =
-    useState<EntityDetailsModalState>(null);
+  const {
+    modal,
+    gallery,
+    open: openModal,
+    close: closeModal,
+    openGallery,
+    closeGallery,
+  } = useModalState();
   // Selected trip drives the optional "only places linked to this trip"
   // filter on the Places panel + map.
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
@@ -112,7 +104,9 @@ export default function App() {
   const shareLinks = useShareLinks(setErr);
   // data = spots of the trip in the edit modal; load errors are ignored there.
   const overnightSpots = useOvernightSpots(
-    tripModal?.mode === "edit" ? tripModal.trip.id : null,
+    modal.kind === "trip" && modal.state.mode === "edit"
+      ? modal.state.trip.id
+      : null,
   );
 
   // ---- derived data ---------------------------------------------------------
@@ -224,13 +218,13 @@ export default function App() {
     m.onPlaceAction(async (action, place) => {
       if (action === "view") {
         if (!place) {
-          setDetailsModal(null);
+          closeModal("details");
         } else {
-          setDetailsModal({ type: "place", place });
+          openModal({ kind: "details", state: { type: "place", place } });
         }
       } else if (place) {
         if (action === "edit") {
-          setPlaceModal({ mode: "edit", place });
+          openModal({ kind: "place", state: { mode: "edit", place } });
         } else if (
           action === "delete" &&
           confirm(t("places.confirmDelete", { name: place.name }))
@@ -238,7 +232,7 @@ export default function App() {
           try {
             await places.remove(place.id);
             showToast(t("toasts.placeDeleted", { name: place.name }));
-            setDetailsModal(null);
+            closeModal("details");
             map.current?.setSelectedMarker(null, null);
           } catch (e: unknown) {
             setErr(e instanceof Error ? e.message : String(e));
@@ -247,7 +241,7 @@ export default function App() {
       }
     });
     return () => m.onPlaceAction(null);
-  }, [map, showToast, places, t]);
+  }, [map, showToast, places, t, openModal, closeModal]);
 
   useEffect(() => {
     const m = map.current;
@@ -255,18 +249,21 @@ export default function App() {
     m.onOvernightAction((action, spot) => {
       if (action === "view") {
         if (!spot) {
-          setDetailsModal(null);
+          closeModal("details");
         } else {
-          setDetailsModal({ type: "overnight-spot", spot });
+          openModal({
+            kind: "details",
+            state: { type: "overnight-spot", spot },
+          });
         }
       } else if (spot) {
         if (action === "edit") {
-          setOvernightSpotModal({ spot });
+          openModal({ kind: "overnightSpot", spot });
         }
       }
     });
     return () => m.onOvernightAction(null);
-  }, [map, trips.data]);
+  }, [map, trips.data, openModal, closeModal]);
 
   useEffect(() => {
     const m = map.current;
@@ -294,9 +291,9 @@ export default function App() {
     }
     map.current.onMapClick((lon, lat) => {
       setPickPlace(false);
-      setPlaceModal({ mode: "create", lon, lat });
+      openModal({ kind: "place", state: { mode: "create", lon, lat } });
     });
-  }, [pickPlace, map]);
+  }, [pickPlace, map, openModal]);
 
   // ---- handlers -------------------------------------------------------------
 
@@ -307,7 +304,7 @@ export default function App() {
     map.current?.setOvernightSpots([]);
     setMode("history");
     closeOverlay();
-    setDateRangeModalOpen(false);
+    closeModal("dateRange");
     await loadHistory();
   };
 
@@ -357,7 +354,10 @@ export default function App() {
             <button
               className="primary small"
               onClick={() =>
-                setTripModal({ mode: "create", from: range.from, to: range.to })
+                openModal({
+                  kind: "trip",
+                  state: { mode: "create", from: range.from, to: range.to },
+                })
               }
             >
               + {t("places.create")}
@@ -396,7 +396,9 @@ export default function App() {
               map.current?.flyTo(p.lon, p.lat, 14);
               closeOverlay();
             }}
-            onEdit={(p) => setPlaceModal({ mode: "edit", place: p })}
+            onEdit={(p) =>
+              openModal({ kind: "place", state: { mode: "edit", place: p } })
+            }
             onDelete={places.remove}
           />
         )}
@@ -497,7 +499,9 @@ export default function App() {
                 setErr(e instanceof Error ? e.message : String(e));
               }
             }}
-            onEdit={(t) => setTripModal({ mode: "edit", trip: t })}
+            onEdit={(t) =>
+              openModal({ kind: "trip", state: { mode: "edit", trip: t } })
+            }
             onShare={(trip, shareLinkId) => {
               if (shareLinkId) {
                 setPrefilledShareLinkId(shareLinkId);
@@ -656,7 +660,7 @@ export default function App() {
               type="button"
               className={`map-mode-btn historic ${activeSegment === "history" ? "active" : ""}`}
               onClick={() => {
-                setDateRangeModalOpen(true);
+                openModal({ kind: "dateRange" });
                 if (tab === "trips") {
                   setTab("map");
                   setSidebarOpen(false);
@@ -797,15 +801,21 @@ export default function App() {
       </main>
 
       <EntityDetailsModal
-        state={detailsModal}
+        state={modal.kind === "details" ? modal.state : null}
         trips={trips.data}
-        onClose={() => setDetailsModal(null)}
+        onClose={() => closeModal("details")}
         onEdit={(entity, type) => {
-          setDetailsModal(null);
+          closeModal("details");
           if (type === "place") {
-            setPlaceModal({ mode: "edit", place: entity as Place });
+            openModal({
+              kind: "place",
+              state: { mode: "edit", place: entity as Place },
+            });
           } else {
-            setOvernightSpotModal({ spot: entity as OvernightSpot });
+            openModal({
+              kind: "overnightSpot",
+              spot: entity as OvernightSpot,
+            });
           }
         }}
         onDelete={async (id) => {
@@ -816,57 +826,54 @@ export default function App() {
                 name: places.data.find((p) => p.id === id)?.name ?? "",
               }),
             );
-            setDetailsModal(null);
+            closeModal("details");
             map.current?.setSelectedMarker(null, null);
           } catch (e: unknown) {
             setErr(e instanceof Error ? e.message : String(e));
           }
         }}
         onMediaClick={(media, i) => {
-          setGalleryMedia(media);
-          setGalleryIdx(i);
+          openGallery(media, i);
         }}
       />
 
       <PlaceModal
-        state={placeModal}
+        state={modal.kind === "place" ? modal.state : null}
         trips={trips.data}
-        onClose={() => setPlaceModal(null)}
+        onClose={() => closeModal("place")}
         onMediaClick={(media, i) => {
-          setGalleryMedia(media);
-          setGalleryIdx(i);
+          openGallery(media, i);
         }}
         onMediaChange={places.setMedia}
         onSubmit={async (body, id) => {
           if (id == null) {
             const created = await places.create(body);
             showToast(t("toasts.placeSaved", { name: created.name }));
-            setPlaceModal({ mode: "edit", place: created });
+            openModal({
+              kind: "place",
+              state: { mode: "edit", place: created },
+            });
           } else {
             const updated = await places.update(id, body);
             showToast(t("toasts.placeUpdated", { name: updated.name }));
-            setPlaceModal(null);
+            closeModal("place");
           }
         }}
       />
 
-      {galleryMedia && (
+      {gallery && (
         <GalleryModal
-          media={galleryMedia}
-          initialIdx={galleryIdx}
-          onClose={() => {
-            setGalleryMedia(null);
-            setGalleryIdx(null);
-          }}
+          media={gallery.media}
+          initialIdx={gallery.idx}
+          onClose={closeGallery}
         />
       )}
 
       <OvernightSpotModal
-        state={overnightSpotModal}
-        onClose={() => setOvernightSpotModal(null)}
+        state={modal.kind === "overnightSpot" ? modal : null}
+        onClose={() => closeModal("overnightSpot")}
         onMediaClick={(media, i) => {
-          setGalleryMedia(media);
-          setGalleryIdx(i);
+          openGallery(media, i);
         }}
         onMediaChange={async () => {
           if (selectedTripId && map.current) {
@@ -877,7 +884,7 @@ export default function App() {
         onSubmit={async (body, id) => {
           const updated = await overnightSpots.update(id, body);
           showToast(t("toasts.overnightSpotUpdated", { name: updated.name }));
-          setOvernightSpotModal(null);
+          closeModal("overnightSpot");
           // Refresh overnight spots on map if trip is open
           if (selectedTripId && map.current) {
             const spots = await api.tripOvernightSpots(selectedTripId);
@@ -889,10 +896,10 @@ export default function App() {
       <DetailsModal position={detailsPos} onClose={() => setDetailsPos(null)} />
 
       <TripModal
-        state={tripModal}
+        state={modal.kind === "trip" ? modal.state : null}
         device={device}
         overnightSpots={overnightSpots.data}
-        onClose={() => setTripModal(null)}
+        onClose={() => closeModal("trip")}
         onDelete={async (id) => {
           try {
             await trips.remove(id);
@@ -913,12 +920,12 @@ export default function App() {
         onSubmit={async (body, id) => {
           if (id == null) {
             await trips.create(body);
-            setTripModal(null);
+            closeModal("trip");
             setTab("trips");
             showToast(t("toasts.tripCreated"));
           } else {
             await trips.update(id, body);
-            setTripModal(null);
+            closeModal("trip");
             // Refresh the map track if the edited trip is currently open;
             // its time range (and therefore its positions) may have changed.
             if (selectedTripId === id && mode === "history") {
@@ -958,9 +965,9 @@ export default function App() {
       />
 
       <Modal
-        open={dateRangeModalOpen}
+        open={modal.kind === "dateRange"}
         title={t("devices.history")}
-        onClose={() => setDateRangeModalOpen(false)}
+        onClose={() => closeModal("dateRange")}
         width={360}
       >
         <div className="range">
