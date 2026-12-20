@@ -6,7 +6,6 @@ import { useTranslation } from "react-i18next";
 import {
   api,
   Place,
-  Position,
   Trip,
   TripStats,
   OvernightSpot,
@@ -22,6 +21,7 @@ import { Sidebar, Tab } from "./components/Sidebar";
 import { pluginRegistry } from "./plugins/registry";
 import { PinnedTip } from "./components/PinnedTip";
 import { useLivePoll } from "./hooks/useLivePoll";
+import { useHistory } from "./hooks/useHistory";
 import { usePlaces } from "./hooks/usePlaces";
 import { useShareLinks } from "./hooks/useShareLinks";
 import { useOvernightSpots } from "./hooks/useOvernightSpots";
@@ -69,7 +69,6 @@ export default function App() {
   } = useMapState();
 
   // server data
-  const [historyPts, setHistoryPts] = useState<Position[]>([]);
   const [userTrips, setUserTrips] = useState<Trip[]>([]);
   const [tripStats, setTripStats] = useState<Record<string, TripStats>>({});
 
@@ -98,7 +97,6 @@ export default function App() {
     string | null
   >(null);
   const [placesFilterByTrip, setPlacesFilterByTrip] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -172,22 +170,15 @@ export default function App() {
 
   // ---- device-scoped fetches ------------------------------------------------
 
+  const history = useHistory(device?.id ?? null, fromIso, toIso, setErr);
   const loadHistory = useCallback(async () => {
     if (!device) return;
-    setBusy(true);
     setErr(null);
-    try {
-      const pts = await api.history(device.id, fromIso, toIso);
-      setHistoryPts(pts);
-      if (mode === "history" && pts.length && map.current) {
-        map.current.fitTo(pts.map((p) => [p.lon, p.lat] as [number, number]));
-      }
-    } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
+    const pts = await history.reload();
+    if (mode === "history" && pts?.length && map.current) {
+      map.current.fitTo(pts.map((p) => [p.lon, p.lat] as [number, number]));
     }
-  }, [device, fromIso, toIso, mode, map]);
+  }, [device, history, mode, map]);
 
   useEffect(() => {
     if (!device) return;
@@ -218,16 +209,16 @@ export default function App() {
   useEffect(() => {
     if (!map.current) return;
     if (mode === "history") {
-      map.current.setHistory(historyPts);
-      if (historyPts.length) {
+      map.current.setHistory(history.data);
+      if (history.data.length) {
         map.current.fitTo(
-          historyPts.map((p) => [p.lon, p.lat] as [number, number]),
+          history.data.map((p) => [p.lon, p.lat] as [number, number]),
         );
       }
     } else {
       map.current.clearHistory();
     }
-  }, [historyPts, mode, map]);
+  }, [history.data, mode, map]);
 
   // Live device marker is only meaningful in live mode. Drop it when the user
   // switches to history (which includes opening a trip) so the stale "current
@@ -255,7 +246,7 @@ export default function App() {
       setPinnedXY(pos ? m.project(pos.lon, pos.lat) : null);
     });
     return () => m.onHistoryClick(null);
-  }, [map, historyPts, setPinned, setPinnedXY]);
+  }, [map, history.data, setPinned, setPinnedXY]);
 
   useEffect(() => {
     const m = map.current;
@@ -424,7 +415,7 @@ export default function App() {
             setMode={setMode}
             range={range}
             setRange={setRange}
-            busy={busy}
+            busy={history.loading}
             onApplyRange={onApplyRange}
           />
         )}
@@ -484,8 +475,7 @@ export default function App() {
                   showToast(t("toasts.raceLost"));
                 }
 
-                const pts = await api.tripPositions(trip.id);
-                setHistoryPts(pts);
+                const pts = await history.loadTrip(trip.id);
 
                 const spots = await api.tripOvernightSpots(trip.id);
                 if (map.current) {
@@ -508,7 +498,7 @@ export default function App() {
                 void refreshTrips();
                 if (selectedTripId === tTrip.id && mode === "history") {
                   try {
-                    setHistoryPts([]);
+                    history.clear();
                     map.current?.setOvernightSpots([]);
                     const detection = await overnightSpots.detect(tTrip.id);
                     if (
@@ -521,8 +511,7 @@ export default function App() {
                         }),
                       );
                     }
-                    const pts = await api.tripPositions(tTrip.id);
-                    setHistoryPts(pts);
+                    await history.loadTrip(tTrip.id);
                     const spots = await api.tripOvernightSpots(tTrip.id);
                     if (map.current) {
                       map.current.setOvernightSpots(spots);
@@ -723,7 +712,7 @@ export default function App() {
           )}
         </div>
 
-        {mode === "history" && historyPts.length > 0 && (
+        {mode === "history" && history.data.length > 0 && (
           <div className="map-settings-container">
             <button
               type="button"
@@ -761,7 +750,7 @@ export default function App() {
         )}
 
         {mode === "history" &&
-          historyPts.length > 0 &&
+          history.data.length > 0 &&
           colorMode === "speed" && (
             <Legend
               title={t("map.speedUnit")}
@@ -776,7 +765,7 @@ export default function App() {
             />
           )}
         {mode === "history" &&
-          historyPts.length > 0 &&
+          history.data.length > 0 &&
           colorMode === "altitude" && (
             <Legend
               title={t("map.altitudeUnit")}
@@ -791,7 +780,7 @@ export default function App() {
             />
           )}
         {mode === "history" &&
-          historyPts.length > 0 &&
+          history.data.length > 0 &&
           colorMode === "weekday" && (
             <Legend
               title={t("map.dayOfWeek")}
@@ -941,7 +930,7 @@ export default function App() {
             if (selectedTripId === id) {
               setSelectedTripId(null);
               setPlacesFilterByTrip(false);
-              setHistoryPts([]);
+              history.clear();
               map.current?.setOvernightSpots([]);
               map.current?.clearHistory();
             }
@@ -968,7 +957,7 @@ export default function App() {
             // its time range (and therefore its positions) may have changed.
             if (selectedTripId === id && mode === "history") {
               try {
-                setHistoryPts([]);
+                history.clear();
                 map.current?.setOvernightSpots([]);
                 const detection = await overnightSpots.detect(id);
                 if (detection.status === "updated" && detection.created > 0) {
@@ -982,8 +971,7 @@ export default function App() {
                 } else if (detection.status === "race_lost") {
                   showToast(t("toasts.raceLost"));
                 }
-                const pts = await api.tripPositions(id);
-                setHistoryPts(pts);
+                await history.loadTrip(id);
                 const spots = await api.tripOvernightSpots(id);
                 if (map.current) {
                   map.current.setOvernightSpots(spots);
@@ -1081,7 +1069,7 @@ export default function App() {
           <button
             className="primary"
             onClick={onApplyRange}
-            disabled={busy}
+            disabled={history.loading}
             style={{
               width: "100%",
               padding: "10px",
@@ -1089,7 +1077,7 @@ export default function App() {
               fontWeight: 600,
             }}
           >
-            {busy ? t("common.loading") : t("devices.apply")}
+            {history.loading ? t("common.loading") : t("devices.apply")}
           </button>
           <p
             className="muted small"
