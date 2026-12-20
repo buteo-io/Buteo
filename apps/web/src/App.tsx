@@ -7,7 +7,6 @@ import {
   api,
   Place,
   Position,
-  ShareLink,
   Trip,
   TripStats,
   OvernightSpot,
@@ -23,6 +22,7 @@ import { Sidebar, Tab } from "./components/Sidebar";
 import { pluginRegistry } from "./plugins/registry";
 import { PinnedTip } from "./components/PinnedTip";
 import { useLivePoll } from "./hooks/useLivePoll";
+import { useShareLinks } from "./hooks/useShareLinks";
 import { DetailsModal } from "./modals/DetailsModal";
 import { GalleryModal } from "./modals/GalleryModal";
 import {
@@ -71,7 +71,6 @@ export default function App() {
   const [places, setPlaces] = useState<Place[]>([]);
   const [userTrips, setUserTrips] = useState<Trip[]>([]);
   const [tripStats, setTripStats] = useState<Record<string, TripStats>>({});
-  const [shareLinks, setShareLinks] = useState<ShareLink[]>([]);
 
   // ui state
   const [tab, setTab] = useState<Tab>("map");
@@ -128,14 +127,6 @@ export default function App() {
         .catch((e) => setErr(e.message)),
     [],
   );
-  const refreshShareLinks = useCallback(
-    () =>
-      api
-        .shareLinks()
-        .then(setShareLinks)
-        .catch((e) => setErr(e.message)),
-    [],
-  );
   const refreshTrips = useCallback(async () => {
     try {
       const ts = await api.trips();
@@ -159,8 +150,8 @@ export default function App() {
   useEffect(() => {
     void refreshPlaces();
     void refreshTrips();
-    void refreshShareLinks();
-  }, [refreshPlaces, refreshTrips, refreshShareLinks]);
+  }, [refreshPlaces, refreshTrips]);
+  const shareLinks = useShareLinks(setErr);
 
   // ---- derived data ---------------------------------------------------------
 
@@ -464,7 +455,7 @@ export default function App() {
             stats={tripStats}
             devices={devices}
             places={places}
-            shareLinks={shareLinks}
+            shareLinks={shareLinks.data}
             selectedTripId={expandedTripId}
             filterByTrip={placesFilterByTrip}
             onToggleFilterByTrip={() => setPlacesFilterByTrip((v) => !v)}
@@ -580,11 +571,10 @@ export default function App() {
             }}
             onCopyShare={async (linkId) => {
               try {
-                const rotated = await api.rotateShareLink(linkId);
+                const rotated = await shareLinks.rotate(linkId);
                 const url = `${window.location.origin}/share/${rotated.token}`;
                 await navigator.clipboard.writeText(url);
                 showToast(t("share.linkCopied"));
-                void refreshShareLinks();
               } catch {
                 showToast(t("share.copyFailed"));
               }
@@ -610,9 +600,9 @@ export default function App() {
         )}
         {tab === "share" && (
           <SharePanel
-            shareLinks={shareLinks}
+            shareLinks={shareLinks.data}
             trips={userTrips}
-            onRefresh={refreshShareLinks}
+            onRefresh={shareLinks.reload}
             onToast={showToast}
             prefilledTripId={prefilledTripId}
             onClearPrefill={() => {
