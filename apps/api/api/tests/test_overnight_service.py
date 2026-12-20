@@ -191,3 +191,34 @@ async def test_trip_stats_counts_merged_stays(authed: httpx.AsyncClient, account
     assert r.json()["created"] == 1
     stats = (await authed.get(f"/trips/{tid}/stats")).json()
     assert stats["overnights"] == 1
+
+
+async def test_trip_stats_follow_persisted_spots(authed: httpx.AsyncClient, account: Account):
+    tid, trip_db_id = await _trip(authed, account)
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        _night(s, account.device_id, BASE, 0.0, 45.0)
+        # renamed → protected: the rescan keeps it although no stay matches it (~11 km away)
+        s.add(_spot(account, trip_db_id, "Lake camp", 45.1, BASE + timedelta(hours=8)))
+        await s.commit()
+
+    r = await authed.post(f"/trips/{tid}/overnight-spots/detect")
+    assert r.status_code == 200, r.text
+    assert r.json()["created"] == 1
+    assert await _names(account, trip_db_id) == ["Lake camp", "Overnight #1"]
+
+    stats = (await authed.get(f"/trips/{tid}/stats")).json()
+    assert stats["overnights"] == 2  # raw detection alone finds 1
+
+
+async def test_trip_stats_before_first_scan_match_what_it_saves(authed: httpx.AsyncClient, account: Account):
+    tid, _ = await _trip(authed, account)
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        _night(s, account.device_id, BASE, 0.0, 45.0)
+        _night(s, account.device_id, BASE + timedelta(days=1), 0.0, 45.0 + 200 * M_LAT)
+        await s.commit()
+
+    before = (await authed.get(f"/trips/{tid}/stats")).json()["overnights"]
+    r = await authed.post(f"/trips/{tid}/overnight-spots/detect")
+    assert r.status_code == 200, r.text
+    after = (await authed.get(f"/trips/{tid}/stats")).json()["overnights"]
+    assert before == r.json()["created"] == after == 2

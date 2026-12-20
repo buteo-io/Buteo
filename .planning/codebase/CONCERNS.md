@@ -39,12 +39,6 @@
 - Token stored as SHA-256 digest; pepper falls back to `JWT_SECRET` if `SHARE_TOKEN_PEPPER` unset — coupling of concerns
 - **Risk**: Low
 
-### 8. Analytics `detect_overnights` Called Twice for Trip Stats
-- `GET /trips/{id}/stats` calls `analytics.detect_overnights(pts)` inline (returns raw count)
-- Separate `POST /trips/{id}/overnight-spots/detect` runs `detect_and_persist_overnights` (full service)
-- Stats endpoint count and persisted count may diverge if not run together
-- **Risk**: Low (cosmetic), but confusing UX
-
 ### 9. No Frontend Error Boundary
 - No React `ErrorBoundary` component found
 - Unhandled errors in map/panel components will crash the entire SPA
