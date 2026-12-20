@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from ingest.codec8.codec8 import (
@@ -7,10 +7,17 @@ from ingest.codec8.codec8 import (
     AvlRecord,
     encode_codec8_packet,
     encode_imei,
+    handle_client,
     parse_avl_packet,
     parse_imei,
     read_packet,
 )
+from sqlalchemy import select, update
+from tracker_core.store.identity_db import GPSDevice, IdentitySessionLocal
+from tracker_core.store.models import Device, Position
+from tracker_core.store.tenant_db_manager import tenant_db_manager
+
+from .conftest import Account
 
 
 def test_imei_roundtrip():
@@ -97,3 +104,88 @@ def test_reference_frame():
     assert r.lon == 0.0
     assert r.lat == 0.0
     assert r.priority == 1
+
+
+# ---------------- handle_client: handshake + ACK ----------------
+
+
+class _FakeWriter:
+    """Collects everything the server writes back to the device."""
+
+    def __init__(self) -> None:
+        self.sent = bytearray()
+
+    def write(self, data: bytes) -> None:
+        self.sent += data
+
+    async def drain(self) -> None:
+        pass
+
+    def get_extra_info(self, _name: str) -> str:
+        return "test-peer"
+
+    def close(self) -> None:
+        pass
+
+    async def wait_closed(self) -> None:
+        pass
+
+
+async def _run_session(imei: str, *packets: bytes) -> bytes:
+    reader = asyncio.StreamReader()
+    reader.feed_data(encode_imei(imei) + b"".join(packets))
+    reader.feed_eof()
+    writer = _FakeWriter()
+    await handle_client(reader, writer)
+    return bytes(writer.sent)
+
+
+def _record(ts: datetime, lat: float = 52.52, lon: float = 13.405) -> AvlRecord:
+    return AvlRecord(
+        timestamp=ts,
+        priority=1,
+        lon=lon,
+        lat=lat,
+        altitude=42,
+        angle=0,
+        sats=7,
+        speed=30,
+        event_io_id=0,
+    )
+
+
+async def test_handshake_accepts_known_device_and_acks_record_count(account: Account):
+    ts = datetime(2025, 1, 2, 3, 4, 5, tzinfo=UTC)
+    pkt1 = encode_codec8_packet([_record(ts), _record(ts + timedelta(seconds=30))])
+    pkt2 = encode_codec8_packet([_record(ts + timedelta(seconds=60))])
+
+    sent = await _run_session(account.device_imei, pkt1, pkt2)
+
+    assert sent == b"\x01" + (2).to_bytes(4, "big") + (1).to_bytes(4, "big")
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        rows = (await s.scalars(select(Position).where(Position.device_id == account.device_id))).all()
+    assert len(rows) == 3
+
+
+async def test_handshake_rejects_unknown_imei():
+    sent = await _run_session("999999999999999")
+    assert sent == b"\x00"
+
+
+async def test_handshake_rejects_routed_imei_without_device_row(account: Account):
+    imei = "888888888888888"
+    async with IdentitySessionLocal() as id_s:
+        id_s.add(GPSDevice(imei=imei, tenant_id=account.tenant_id))
+        await id_s.commit()
+    sent = await _run_session(imei)
+    assert sent == b"\x00"
+
+
+async def test_handshake_rejects_revoked_device(account: Account):
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        await s.execute(
+            update(Device).where(Device.id == account.device_id).values(revoked_at=datetime.now(tz=UTC)),
+        )
+        await s.commit()
+    sent = await _run_session(account.device_imei, encode_codec8_packet([_record(datetime.now(tz=UTC))]))
+    assert sent == b"\x00"

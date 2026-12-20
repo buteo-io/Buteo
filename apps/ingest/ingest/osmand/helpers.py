@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qsl
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-from tracker_core.store.ingest import PositionData, store_positions
-from tracker_core.store.models import Device
-from tracker_core.store.tenant_db_manager import get_tenant_by_imei, tenant_db_manager
+from tracker_core.store.ingest import (
+    AuthStatus,
+    DeviceAuth,
+    PositionData,
+    authorize,
+    ingest_fixes,
+)
 
 logger = logging.getLogger(__name__)
 # 1 knot = 1.852 km/h. OsmAnd protocol transmits speed in knots; we store km/h.
@@ -23,7 +25,7 @@ _KNOTS_TO_KMH = 1.852
 # clock-skewed phone posting "next year" pollutes the live view. We pin the
 # floor at 2020-01-01 (this project did not exist before then) and the
 # ceiling at "one day in the future" to absorb minor clock drift.
-_MIN_TS = datetime(2020, 1, 1, tzinfo=timezone.utc)
+_MIN_TS = datetime(2020, 1, 1, tzinfo=UTC)
 _FUTURE_SLACK = timedelta(days=1)
 
 
@@ -53,14 +55,14 @@ def _parse_timestamp(raw: str | None) -> datetime:
     posting 1970 or 2099 would otherwise corrupt the live view forever.
     """
     if not raw:
-        return datetime.now(tz=timezone.utc)
+        return datetime.now(tz=UTC)
     # Numeric: unix seconds (some clients also send millis — heuristic split).
     ts: datetime | None = None
     try:
         n = float(raw)
         if n > 1e12:  # millis since epoch
             n /= 1000.0
-        ts = datetime.fromtimestamp(n, tz=timezone.utc)
+        ts = datetime.fromtimestamp(n, tz=UTC)
     except (ValueError, OverflowError, OSError):
         pass
     if ts is None:
@@ -71,8 +73,8 @@ def _parse_timestamp(raw: str | None) -> datetime:
         except ValueError as e:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad timestamp") from e
         if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=timezone.utc)
-    upper = datetime.now(tz=timezone.utc) + _FUTURE_SLACK
+            ts = ts.replace(tzinfo=UTC)
+    upper = datetime.now(tz=UTC) + _FUTURE_SLACK
     if ts < _MIN_TS or ts > upper:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -241,13 +243,18 @@ def _parse_owntracks_fix(
     )
 
 
-async def _resolve_device(db: AsyncSession, ident: str) -> Device:
-    d = await db.scalar(select(Device).where(Device.imei == ident))
-    if d is None:
+async def _authorize(ident: str, unauthorized_tenant_event: str) -> DeviceAuth:
+    auth = await authorize(ident)
+    if auth.status is AuthStatus.UNKNOWN_TENANT:
+        logger.warning(unauthorized_tenant_event, extra={"ident": ident})
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "unknown or inactive device/tenant"
+        )
+    if auth.status is AuthStatus.UNKNOWN_DEVICE:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "unknown device")
-    if d.revoked_at is not None:
+    if auth.status is AuthStatus.REVOKED:
         raise HTTPException(status.HTTP_410_GONE, "device revoked")
-    return d
+    return auth
 
 
 def _parse_fix(p: dict[str, str]) -> tuple[str, PositionData]:
@@ -286,27 +293,19 @@ def _parse_fix(p: dict[str, str]) -> tuple[str, PositionData]:
 
 async def _ingest_one(p: dict[str, str]) -> None:
     ident, fix = _parse_fix(p)
-    tenant_id = await get_tenant_by_imei(ident)
-    if not tenant_id:
-        logger.warning("traccar_unauthorized_tenant", extra={"ident": ident})
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "unknown or inactive device/tenant"
-        )
-
-    async with tenant_db_manager.get_tenant_session(tenant_id) as db:
-        device = await _resolve_device(db, ident)
-        written = await store_positions(db, device.id, [fix])
-        logger.debug(
-            "traccar_stored",
-            extra={
-                "device_id": device.id,
-                "ident": ident,
-                "lat": fix.lat,
-                "lon": fix.lon,
-                "time_id": fix.time_id.isoformat(),
-                "written": written,
-            },
-        )
+    auth = await _authorize(ident, "traccar_unauthorized_tenant")
+    written = await ingest_fixes(auth, [fix])
+    logger.debug(
+        "traccar_stored",
+        extra={
+            "device_id": auth.device_id,
+            "ident": ident,
+            "lat": fix.lat,
+            "lon": fix.lon,
+            "time_id": fix.time_id.isoformat(),
+            "written": written,
+        },
+    )
 
 
 async def _ingest_one_owntracks(request: Request) -> bool:
@@ -336,25 +335,17 @@ async def _ingest_one_owntracks(request: Request) -> bool:
         return False
 
     ident, fix = parsed
-    tenant_id = await get_tenant_by_imei(ident)
-    if not tenant_id:
-        logger.warning("owntracks_unauthorized_tenant", extra={"ident": ident})
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "unknown or inactive device/tenant"
-        )
-
-    async with tenant_db_manager.get_tenant_session(tenant_id) as db:
-        device = await _resolve_device(db, ident)
-        written = await store_positions(db, device.id, [fix])
-        logger.debug(
-            "owntracks_stored",
-            extra={
-                "device_id": device.id,
-                "ident": ident,
-                "lat": fix.lat,
-                "lon": fix.lon,
-                "time_id": fix.time_id.isoformat(),
-                "written": written,
-            },
-        )
+    auth = await _authorize(ident, "owntracks_unauthorized_tenant")
+    written = await ingest_fixes(auth, [fix])
+    logger.debug(
+        "owntracks_stored",
+        extra={
+            "device_id": auth.device_id,
+            "ident": ident,
+            "lat": fix.lat,
+            "lon": fix.lon,
+            "time_id": fix.time_id.isoformat(),
+            "written": written,
+        },
+    )
     return True

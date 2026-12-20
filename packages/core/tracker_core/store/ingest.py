@@ -1,8 +1,9 @@
-"""Shared persistence helpers for GPS ingest.
+"""Shared device authorization and persistence for GPS ingest.
 
-Both the OsmAnd HTTP ingest and the Codec8 TCP ingest parse incoming data into
-:class:`PositionData` objects and then call :func:`store_positions` to persist
-them.  Neither parser needs to know about the ORM schema.
+The OsmAnd/OwnTracks HTTP ingest and the Codec8 TCP ingest parse incoming data into
+:class:`PositionData` objects, call :func:`authorize` with the device IMEI and
+then :func:`ingest_fixes` to persist them.  Neither parser needs to know about
+tenants or the ORM schema; each maps :class:`AuthStatus` onto its transport.
 """
 
 from __future__ import annotations
@@ -10,12 +11,14 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from math import asin, cos, radians, sin, sqrt
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tracker_core.store.models import Device, Position
+from tracker_core.store.tenant_db_manager import get_tenant_by_imei, tenant_db_manager
 
 logger = logging.getLogger(__name__)
 
@@ -205,3 +208,47 @@ async def store_positions(
 
     await db.commit()
     return len(valid_rows)
+
+
+class AuthStatus(StrEnum):
+    OK = "ok"
+    # IMEI not routed in the identity DB, tenant inactive, or tenant lacks can_write.
+    UNKNOWN_TENANT = "unknown_tenant"
+    # IMEI routed to a tenant, but that tenant DB has no matching Device row.
+    UNKNOWN_DEVICE = "unknown_device"
+    REVOKED = "revoked"
+
+
+@dataclass(frozen=True)
+class DeviceAuth:
+    """Outcome of :func:`authorize`. ``tenant_id`` and ``device_id`` are set only when OK."""
+
+    status: AuthStatus
+    tenant_id: str | None = None
+    device_id: int | None = None
+
+
+async def authorize(imei: str) -> DeviceAuth:
+    """Resolve *imei* to its tenant and active device."""
+    tenant_id = await get_tenant_by_imei(imei)
+    if not tenant_id:
+        return DeviceAuth(AuthStatus.UNKNOWN_TENANT)
+    async with tenant_db_manager.get_tenant_session(tenant_id) as db:
+        device = await db.scalar(select(Device).where(Device.imei == imei))
+    if device is None:
+        return DeviceAuth(AuthStatus.UNKNOWN_DEVICE)
+    if device.revoked_at is not None:
+        return DeviceAuth(AuthStatus.REVOKED)
+    return DeviceAuth(AuthStatus.OK, tenant_id, device.id)
+
+
+async def ingest_fixes(auth: DeviceAuth, fixes: list[PositionData]) -> int:
+    """Store *fixes* for an authorized device in its tenant DB. Returns rows written.
+
+    Takes the :class:`DeviceAuth` rather than the IMEI so a long-lived Codec8
+    connection authorizes once at handshake, not on every packet.
+    """
+    if auth.status is not AuthStatus.OK:
+        raise ValueError(f"ingest_fixes needs an OK DeviceAuth, got {auth.status}")
+    async with tenant_db_manager.get_tenant_session(auth.tenant_id) as db:
+        return await store_positions(db, auth.device_id, fixes)
