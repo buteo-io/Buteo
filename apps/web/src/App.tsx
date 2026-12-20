@@ -22,6 +22,7 @@ import { Sidebar, Tab } from "./components/Sidebar";
 import { pluginRegistry } from "./plugins/registry";
 import { PinnedTip } from "./components/PinnedTip";
 import { useLivePoll } from "./hooks/useLivePoll";
+import { usePlaces } from "./hooks/usePlaces";
 import { useShareLinks } from "./hooks/useShareLinks";
 import { useOvernightSpots } from "./hooks/useOvernightSpots";
 import { DetailsModal } from "./modals/DetailsModal";
@@ -69,7 +70,6 @@ export default function App() {
 
   // server data
   const [historyPts, setHistoryPts] = useState<Position[]>([]);
-  const [places, setPlaces] = useState<Place[]>([]);
   const [userTrips, setUserTrips] = useState<Trip[]>([]);
   const [tripStats, setTripStats] = useState<Record<string, TripStats>>({});
 
@@ -117,14 +117,6 @@ export default function App() {
 
   // ---- initial loads --------------------------------------------------------
 
-  const refreshPlaces = useCallback(
-    () =>
-      api
-        .places()
-        .then(setPlaces)
-        .catch((e) => setErr(e.message)),
-    [],
-  );
   const refreshTrips = useCallback(async () => {
     try {
       const ts = await api.trips();
@@ -146,9 +138,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void refreshPlaces();
     void refreshTrips();
-  }, [refreshPlaces, refreshTrips]);
+  }, [refreshTrips]);
+  const places = usePlaces(setErr);
   const shareLinks = useShareLinks(setErr);
   // data = spots of the trip in the edit modal; load errors are ignored there.
   const overnightSpots = useOvernightSpots(
@@ -167,13 +159,13 @@ export default function App() {
   // Places shown in the side list: only the trip filter applies. Hidden tags
   // still appear so the user can un-hide them.
   const listPlaces = useMemo(() => {
-    return places.filter((p) => {
+    return places.data.filter((p) => {
       if (placesFilterByTrip && selectedTripId) {
         if (!p.trip_ids.includes(selectedTripId)) return false;
       }
       return true;
     });
-  }, [places, placesFilterByTrip, selectedTripId]);
+  }, [places.data, placesFilterByTrip, selectedTripId]);
 
   // Places shown on the map: also filter out hidden categories / uncategorized.
   const visiblePlaces = listPlaces;
@@ -283,8 +275,7 @@ export default function App() {
           confirm(t("places.confirmDelete", { name: place.name }))
         ) {
           try {
-            await api.deletePlace(place.id);
-            setPlaces((cur) => cur.filter((p) => p.id !== place.id));
+            await places.remove(place.id);
             showToast(t("toasts.placeDeleted", { name: place.name }));
             setDetailsModal(null);
             map.current?.setSelectedMarker(null, null);
@@ -439,16 +430,13 @@ export default function App() {
         )}
         {tab === "places" && (
           <PlacesPanel
-            places={places}
+            places={places.data}
             onFly={(p) => {
               map.current?.flyTo(p.lon, p.lat, 14);
               closeOverlay();
             }}
             onEdit={(p) => setPlaceModal({ mode: "edit", place: p })}
-            onDelete={async (id) => {
-              await api.deletePlace(id);
-              setPlaces((cur) => cur.filter((p) => p.id !== id));
-            }}
+            onDelete={places.remove}
           />
         )}
         {tab === "trips" && (
@@ -456,7 +444,7 @@ export default function App() {
             trips={userTrips}
             stats={tripStats}
             devices={devices}
-            places={places}
+            places={places.data}
             shareLinks={shareLinks.data}
             selectedTripId={expandedTripId}
             filterByTrip={placesFilterByTrip}
@@ -864,11 +852,10 @@ export default function App() {
         }}
         onDelete={async (id) => {
           try {
-            await api.deletePlace(id);
-            setPlaces((cur) => cur.filter((p) => p.id !== id));
+            await places.remove(id);
             showToast(
               t("toasts.placeDeleted", {
-                name: places.find((p) => p.id === id)?.name ?? "",
+                name: places.data.find((p) => p.id === id)?.name ?? "",
               }),
             );
             setDetailsModal(null);
@@ -891,20 +878,14 @@ export default function App() {
           setGalleryMedia(media);
           setGalleryIdx(i);
         }}
-        onMediaChange={(placeId, media) => {
-          setPlaces((cur) =>
-            cur.map((p) => (p.id === placeId ? { ...p, media } : p)),
-          );
-        }}
+        onMediaChange={places.setMedia}
         onSubmit={async (body, id) => {
           if (id == null) {
-            const created = await api.createPlace(body);
-            setPlaces((cur) => [created, ...cur]);
+            const created = await places.create(body);
             showToast(t("toasts.placeSaved", { name: created.name }));
             setPlaceModal({ mode: "edit", place: created });
           } else {
-            const updated = await api.updatePlace(id, body);
-            setPlaces((cur) => cur.map((p) => (p.id === id ? updated : p)));
+            const updated = await places.update(id, body);
             showToast(t("toasts.placeUpdated", { name: updated.name }));
             setPlaceModal(null);
           }
