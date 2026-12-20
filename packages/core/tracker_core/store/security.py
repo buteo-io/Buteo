@@ -141,3 +141,14 @@ def hash_share_token(token: str) -> str:
     """
     pepper = AppConfig.share_token_pepper or AppConfig.jwt_secret
     return hashlib.sha256(f"{pepper}:{token}".encode()).hexdigest()
+
+
+def share_token_tenant(token: str) -> str | None:
+    """Return the tenant id of a share token, or ``None`` if malformed.
+
+    Share tokens are built as ``"{tenant_id}_{random_secret}"``. tenant_id is
+    tnt<uuid> and contains no underscores, so the first underscore is the
+    unambiguous delimiter, independent of the secret length.
+    """
+    tenant_id, sep, _ = token.partition("_")
+    return tenant_id if sep and tenant_id else None
