@@ -7,20 +7,20 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
 from tracker_core.store.models import Position
+from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account
 
 
-async def _seed_positions(device_id: int) -> tuple[datetime, datetime]:
+async def _seed_positions(account: Account) -> tuple[datetime, datetime]:
     """Insert a tiny straight track 0..10min @ ~60 km/h. Returns (start, end)."""
     start = datetime(2025, 6, 1, 8, tzinfo=UTC)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         for i in range(11):
             s.add(
                 Position(
-                    device_id=device_id,
+                    device_id=account.device_id,
                     time_id=start + timedelta(minutes=i),
                     lon=13.0 + i * 0.001,
                     lat=52.0,
@@ -42,7 +42,7 @@ def _trip_payload(device_id: str, started: datetime, ended: datetime) -> dict:
 
 
 async def test_ongoing_trip_lifecycle(authed: httpx.AsyncClient, account: Account):
-    start, _ = await _seed_positions(account.device_id)
+    start, _ = await _seed_positions(account)
     base = {
         "device_id": str(account.device_pid),
         "name": "Long haul",
@@ -80,7 +80,7 @@ async def test_ongoing_trip_lifecycle(authed: httpx.AsyncClient, account: Accoun
 
 
 async def test_trip_crud_and_stats(authed: httpx.AsyncClient, account: Account):
-    start, end = await _seed_positions(account.device_id)
+    start, end = await _seed_positions(account)
 
     # Create
     r = await authed.post(
@@ -124,7 +124,7 @@ async def test_trip_crud_and_stats(authed: httpx.AsyncClient, account: Account):
 
 async def test_trip_patch_is_partial(authed: httpx.AsyncClient, account: Account):
     """PATCH should only touch the fields explicitly present in the body."""
-    start, end = await _seed_positions(account.device_id)
+    start, end = await _seed_positions(account)
     created = (
         await authed.post(
             "/trips",
@@ -150,7 +150,7 @@ async def test_trip_patch_rejects_unknown_keys(
     authed: httpx.AsyncClient,
     account: Account,
 ):
-    start, end = await _seed_positions(account.device_id)
+    start, end = await _seed_positions(account)
     tid = (
         await authed.post(
             "/trips",
@@ -234,7 +234,7 @@ async def test_trip_deletion_cleans_media_files(
     trip_public_id = trip_id
 
     recent_stay = datetime.now(UTC) - timedelta(hours=10)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         trip_db = (
             await s.execute(
                 select(TripModel).where(TripModel.public_id == trip_public_id),
@@ -273,7 +273,7 @@ async def test_trip_deletion_cleans_media_files(
 
     assert not media_dir.exists()
 
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         spot_in_db = (
             await s.execute(
                 select(OvernightSpot).where(OvernightSpot.public_id == spot_public_id),
@@ -286,7 +286,7 @@ async def test_trip_deletion_cleans_media_files(
 async def test_trip_gpx_export(authed: httpx.AsyncClient, account: Account):
     # Seed position with full tracker data
     start = datetime(2025, 6, 1, 8, tzinfo=UTC)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         s.add(
             Position(
                 device_id=account.device_id,
@@ -339,15 +339,15 @@ async def test_trip_gpx_export(authed: httpx.AsyncClient, account: Account):
     assert "450.0" in csv_text
 
 
-async def _seed_trip(device_id: int) -> str:
+async def _seed_trip(account: Account) -> str:
     """Insert a trip directly into the DB and return its public_id."""
     from tracker_core.store.models import Trip
 
     start = datetime(2025, 7, 1, 8, tzinfo=UTC)
     ended = start + timedelta(hours=3)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         t = Trip(
-            device_id=device_id,
+            device_id=account.device_id,
             name="Pre-seeded trip",
             started_at=start,
             ended_at=ended,
@@ -367,7 +367,7 @@ async def test_read_only_account_blocked_from_mutations(
     The trip is seeded via direct DB insert (before the read_only flag is applied
     by the fixture) so we never need an authenticated writable HTTP client here.
     """
-    trip_id = await _seed_trip(account.device_id)
+    trip_id = await _seed_trip(account)
     c = read_only_authed
 
     start = datetime(2025, 6, 1, 8, tzinfo=UTC)

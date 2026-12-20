@@ -7,20 +7,20 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 from sqlalchemy import delete, select, update
-from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
 from tracker_core.store.identity_db import GPSDevice, IdentitySessionLocal
 from tracker_core.store.models import Device, Position
+from tracker_core.store.tenant_db_manager import tenant_db_manager
 from tracker_core.timeutil import as_utc
 
 from .conftest import Account
 
 
-async def _positions(device_id: int) -> list[Position]:
-    async with SessionLocal() as s:
+async def _positions(account: Account) -> list[Position]:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         rows = (
             await s.scalars(
                 select(Position)
-                .where(Position.device_id == device_id, Position.is_filtered.is_(False))
+                .where(Position.device_id == account.device_id, Position.is_filtered.is_(False))
                 .order_by(Position.time_id),
             )
         ).all()
@@ -30,9 +30,9 @@ async def _positions(device_id: int) -> list[Position]:
         return list(rows)
 
 
-async def _wipe_positions(device_id: int) -> None:
-    async with SessionLocal() as s:
-        await s.execute(delete(Position).where(Position.device_id == device_id))
+async def _wipe_positions(account: Account) -> None:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        await s.execute(delete(Position).where(Position.device_id == account.device_id))
         await s.commit()
 
 
@@ -40,7 +40,7 @@ async def test_osmand_get_persists_fix(
     osmand_client: httpx.AsyncClient,
     account: Account,
 ):
-    await _wipe_positions(account.device_id)
+    await _wipe_positions(account)
     r = await osmand_client.get(
         "/traccar_client",
         params={
@@ -54,7 +54,7 @@ async def test_osmand_get_persists_fix(
         },
     )
     assert r.status_code == 200, r.text
-    rows = await _positions(account.device_id)
+    rows = await _positions(account)
     assert len(rows) == 1
     p = rows[0]
     assert p.lat == pytest.approx(52.5)
@@ -69,7 +69,7 @@ async def test_owntracks_location_persists_fix(
     osmand_client: httpx.AsyncClient,
     account: Account,
 ):
-    await _wipe_positions(account.device_id)
+    await _wipe_positions(account)
     r = await osmand_client.post(
         "/owntracks",
         headers={"X-Limit-D": account.device_imei},
@@ -77,7 +77,7 @@ async def test_owntracks_location_persists_fix(
     )
     assert r.status_code == 200, r.text
     assert r.json() == []
-    rows = await _positions(account.device_id)
+    rows = await _positions(account)
     assert len(rows) == 1
     assert rows[0].lat == pytest.approx(10.0)
     assert rows[0].lon == pytest.approx(20.0)
@@ -87,13 +87,13 @@ async def test_osmand_post_form_body(
     osmand_client: httpx.AsyncClient,
     account: Account,
 ):
-    await _wipe_positions(account.device_id)
+    await _wipe_positions(account)
     r = await osmand_client.post(
         "/traccar_client",
         data={"id": account.device_imei, "lat": "1.0", "lon": "2.0"},
     )
     assert r.status_code == 200, r.text
-    rows = await _positions(account.device_id)
+    rows = await _positions(account)
     assert len(rows) == 1
     assert rows[0].lat == pytest.approx(1.0)
 
@@ -103,17 +103,17 @@ async def test_osmand_post_query_params(
     account: Account,
 ):
     """IOS Traccar Client style: POST with everything in the URL."""
-    await _wipe_positions(account.device_id)
+    await _wipe_positions(account)
     r = await osmand_client.post(
         f"/traccar_client?id={account.device_imei}&lat=1.5&lon=2.5",
     )
     assert r.status_code == 200, r.text
-    rows = await _positions(account.device_id)
+    rows = await _positions(account)
     assert len(rows) == 1
 
 
 async def test_osmand_iso_timestamp(osmand_client: httpx.AsyncClient, account: Account):
-    await _wipe_positions(account.device_id)
+    await _wipe_positions(account)
     r = await osmand_client.get(
         "/traccar_client",
         params={
@@ -124,7 +124,7 @@ async def test_osmand_iso_timestamp(osmand_client: httpx.AsyncClient, account: A
         },
     )
     assert r.status_code == 200
-    rows = await _positions(account.device_id)
+    rows = await _positions(account)
     p_time = as_utc(rows[0].time_id)
     assert p_time == datetime(2024, 5, 1, 12, 0, 0, tzinfo=UTC)
 
@@ -169,7 +169,7 @@ async def test_osmand_revoked_device(
     osmand_client: httpx.AsyncClient,
     account: Account,
 ):
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         await s.execute(
             update(Device).where(Device.id == account.device_id).values(revoked_at=datetime.now(tz=UTC)),
         )
@@ -186,7 +186,7 @@ async def test_owntracks_revoked_device(
     osmand_client: httpx.AsyncClient,
     account: Account,
 ):
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         await s.execute(
             update(Device).where(Device.id == account.device_id).values(revoked_at=datetime.now(tz=UTC)),
         )
@@ -257,7 +257,7 @@ async def test_osmand_updates_last_seen(
     osmand_client: httpx.AsyncClient,
     account: Account,
 ):
-    await _wipe_positions(account.device_id)
+    await _wipe_positions(account)
     r = await osmand_client.get(
         "/traccar_client",
         params={
@@ -268,7 +268,7 @@ async def test_osmand_updates_last_seen(
         },
     )
     assert r.status_code == 200
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         d = await s.get(Device, account.device_id)
         d_last_seen = as_utc(d.last_seen_at)
         assert d_last_seen == datetime.fromtimestamp(1700000000, tz=UTC)
@@ -278,7 +278,7 @@ async def test_owntracks_ignores_non_location_payload(
     osmand_client: httpx.AsyncClient,
     account: Account,
 ):
-    await _wipe_positions(account.device_id)
+    await _wipe_positions(account)
     r = await osmand_client.post(
         "/owntracks",
         headers={"X-Limit-D": account.device_imei},
@@ -286,7 +286,7 @@ async def test_owntracks_ignores_non_location_payload(
     )
     assert r.status_code == 200, r.text
     assert r.json() == []
-    rows = await _positions(account.device_id)
+    rows = await _positions(account)
     assert rows == []
 
 
@@ -305,7 +305,7 @@ async def test_spike_filter_removes_isolated_out_and_back(
     account: Account,
 ):
     """A-B-C out-and-back within short gaps => B removed."""
-    await _wipe_positions(account.device_id)
+    await _wipe_positions(account)
 
     # A: Berlin center
     ts_a = 1700000000
@@ -346,7 +346,7 @@ async def test_spike_filter_removes_isolated_out_and_back(
     )
     assert r.status_code == 200
 
-    rows = await _positions(account.device_id)
+    rows = await _positions(account)
     # Should have A and C, but NOT B (spike filtered)
     assert len(rows) == 2, f"Expected 2 positions (A,C), got {len(rows)}: {[r.time_id for r in rows]}"
     times = {as_utc(r.time_id) for r in rows}
@@ -363,7 +363,7 @@ async def test_spike_filter_keeps_continuous_travel(
     account: Account,
 ):
     """High-speed continuous travel (no return near start) => keep all."""
-    await _wipe_positions(account.device_id)
+    await _wipe_positions(account)
 
     # A: Berlin
     ts_a = 1700000000
@@ -404,7 +404,7 @@ async def test_spike_filter_keeps_continuous_travel(
     )
     assert r.status_code == 200
 
-    rows = await _positions(account.device_id)
+    rows = await _positions(account)
     # All three should be kept (continuous travel, not a spike)
     assert len(rows) == 3, f"Expected 3 positions, got {len(rows)}"
 
@@ -414,7 +414,7 @@ async def test_spike_filter_keeps_long_gap(
     account: Account,
 ):
     """Return-near-start but long gap (>15 min) => keep all."""
-    await _wipe_positions(account.device_id)
+    await _wipe_positions(account)
 
     # A: Berlin
     ts_a = 1700000000
@@ -455,7 +455,7 @@ async def test_spike_filter_keeps_long_gap(
     )
     assert r.status_code == 200
 
-    rows = await _positions(account.device_id)
+    rows = await _positions(account)
     # All three should be kept (gap too long to be a spike)
     assert len(rows) == 3, f"Expected 3 positions, got {len(rows)}"
 
@@ -465,7 +465,7 @@ async def test_spike_filter_cross_request_removes_persisted_spike(
     account: Account,
 ):
     """Cross-request: A+B in request 1, C in request 2 => persisted B removed."""
-    await _wipe_positions(account.device_id)
+    await _wipe_positions(account)
 
     # Request 1: A and B (spike pattern start)
     ts_a = 1700000000
@@ -493,7 +493,7 @@ async def test_spike_filter_cross_request_removes_persisted_spike(
     assert r.status_code == 200
 
     # Verify A and B are stored
-    rows = await _positions(account.device_id)
+    rows = await _positions(account)
     assert len(rows) == 2
 
     # Request 2: C (completes the spike pattern, should trigger B removal)
@@ -509,7 +509,7 @@ async def test_spike_filter_cross_request_removes_persisted_spike(
     )
     assert r.status_code == 200
 
-    rows = await _positions(account.device_id)
+    rows = await _positions(account)
     # Should have A and C, but NOT B (persisted spike removed)
     assert len(rows) == 2, f"Expected 2 positions after cross-request filter, got {len(rows)}"
 
@@ -519,7 +519,7 @@ async def test_spike_filter_ignores_out_of_order_timestamp(
     account: Account,
 ):
     """Out-of-order C timestamp must not trigger persisted B deletion."""
-    await _wipe_positions(account.device_id)
+    await _wipe_positions(account)
 
     ts_a = 1700000000
     r = await osmand_client.get(
@@ -558,5 +558,5 @@ async def test_spike_filter_ignores_out_of_order_timestamp(
     )
     assert r.status_code == 200
 
-    rows = await _positions(account.device_id)
+    rows = await _positions(account)
     assert len(rows) == 3, f"Expected 3 positions (no spike deletion), got {len(rows)}"

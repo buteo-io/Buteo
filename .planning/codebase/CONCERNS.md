@@ -11,7 +11,7 @@
 ### 2. Tenant DB Migration Race on First Request
 - `TenantDatabaseManager.ensure_migrated` runs Alembic synchronously (via `asyncio.to_thread`) on the first request per tenant per runtime
 - Protected by `asyncio.Lock` per tenant — correct, but cold-start latency spike on first request
-- If the API restarts while a request is in-flight, migration state in `migrated_urls` is lost (idempotent so re-run is safe)
+- If the API restarts while a request is in-flight, migration state in `TenantDatabaseManager._migrated_urls` is lost (idempotent so re-run is safe)
 - **Risk**: Low (idempotent), but worth noting
 
 ### 3. No Refresh Token / Token Rotation
@@ -38,18 +38,6 @@
 - `ShareLink.token` is indexed (`unique=True`), so lookups are O(log n) — fine
 - Token stored as SHA-256 digest; pepper falls back to `JWT_SECRET` if `SHARE_TOKEN_PEPPER` unset — coupling of concerns
 - **Risk**: Low
-
-### 7. `CoreSessionLocal` Used Directly in Tests
-- Some tests (`test_trips_api.py`) call `CoreSessionLocal` directly to seed positions
-- This bypasses `TenantDatabaseManager` routing — works because test fixtures explicitly set `current_tenant_id` context var
-- Can silently break if tenant routing changes
-- **Risk**: Low-medium
-
-### 8. Analytics `detect_overnights` Called Twice for Trip Stats
-- `GET /trips/{id}/stats` calls `analytics.detect_overnights(pts)` inline (returns raw count)
-- Separate `POST /trips/{id}/overnight-spots/detect` runs `detect_and_persist_overnights` (full service)
-- Stats endpoint count and persisted count may diverge if not run together
-- **Risk**: Low (cosmetic), but confusing UX
 
 ### 9. No Frontend Error Boundary
 - No React `ErrorBoundary` component found

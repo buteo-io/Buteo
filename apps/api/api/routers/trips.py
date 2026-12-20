@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core import analytics
@@ -290,6 +290,7 @@ async def trip_stats(
     """Compute stats (distance, moving time, speed, overnights) for a trip window.
 
     For ongoing trips (``ended_at IS NULL``) the upper bound is "now".
+    ``overnights`` counts the trip's saved overnight spots, i.e. what the map shows.
     """
     t, _ = await own_trip(db, user, trip_id)
     end = _effective_end(t)
@@ -306,6 +307,11 @@ async def trip_stats(
         if 0 < dt < 3600 and (b.speed or 0) > 3:
             moving_s += int(dt)
     duration = int((end - t.started_at).total_seconds())
+    if t.overnights_detected_at is None:
+        # Never scanned, so no spots yet: the first scan saves one spot per merged stay.
+        overnights = len(merge_consecutive_overnights(analytics.detect_overnights(pts)))
+    else:
+        overnights = await db.scalar(select(func.count()).where(OvernightSpot.trip_id == t.id))
     logger.debug(
         "trip_stats user_id=%s trip_id=%s points=%d",
         user.id,
@@ -319,7 +325,7 @@ async def trip_stats(
         max_speed_kmh=max_speed,
         avg_speed_kmh=distance / (duration / 3600) if duration > 0 else 0.0,
         moving_avg_speed_kmh=distance / (moving_s / 3600) if moving_s > 0 else 0.0,
-        overnights=len(merge_consecutive_overnights(analytics.detect_overnights(pts))),
+        overnights=overnights,
         points=len(pts),
     )
 

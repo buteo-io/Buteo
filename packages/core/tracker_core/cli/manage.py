@@ -13,8 +13,6 @@ from sqlalchemy import select
 from tracker_core.custom_logger import configure_logging
 from tracker_core.features import VALID_FEATURES, Feature
 from tracker_core.internal.appctx.config import AppConfig
-from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
-from tracker_core.store.core_db import init_core_db as init_db
 from tracker_core.store.identity_db import (
     GPSDevice,
     IdentitySessionLocal,
@@ -23,7 +21,7 @@ from tracker_core.store.identity_db import (
 )
 from tracker_core.store.models import Device, Entity, User
 from tracker_core.store.security import hash_password
-from tracker_core.store.tenant_db_manager import current_tenant_id, tenant_db_manager
+from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 
 def _run(coro):
@@ -44,17 +42,15 @@ def init_db_cmd(tenant_id: str | None) -> None:
     async def _():
         await init_identity_db()
         if tenant_id:
-            url = tenant_db_manager.get_tenant_url(tenant_id)
             click.echo(f"Migrating tenant {tenant_id}...")
-            await init_db(url)
+            await tenant_db_manager.ensure_migrated(tenant_id)
         else:
             click.echo("No tenant-id specified. Migrating ALL active tenant databases...")
             async with IdentitySessionLocal() as id_s:
                 tenants = (await id_s.scalars(select(Tenant).where(Tenant.is_active))).all()
             for t in tenants:
-                url = tenant_db_manager.get_tenant_url(t.tenant_id)
                 click.echo(f"Migrating tenant {t.tenant_id}...")
-                await init_db(url)
+                await tenant_db_manager.ensure_migrated(t.tenant_id)
         click.echo("ok")
 
     _run(_())
@@ -106,13 +102,8 @@ def create_user(email: str, password: str, tenant_id: str | None) -> None:
             id_s.add(tenant)
             await id_s.commit()
 
-        # Bootstrap tenant's schema
-        tenant_url = tenant_db_manager.get_tenant_url(target_tenant_id)
-        await init_db(tenant_url)
-
-        # Create user + entity in tenant database
-        current_tenant_id.set(target_tenant_id)
-        async with SessionLocal() as s:
+        # Create user + entity in tenant database (first session bootstraps its schema)
+        async with tenant_db_manager.get_tenant_session(target_tenant_id) as s:
             existing_user = await s.scalar(select(User).where(User.email == norm))
             if existing_user:
                 raise click.ClickException(f"user already exists: {norm}")
@@ -182,8 +173,7 @@ def create_device(email: str, imei: str, name: str, entity_name: str | None = No
             tenant_id = tenant.tenant_id
 
         # 2. Add device metadata to tenant database
-        current_tenant_id.set(tenant_id)
-        async with SessionLocal() as s:
+        async with tenant_db_manager.get_tenant_session(tenant_id) as s:
             u = await s.scalar(select(User).where(User.email == norm))
             if not u:
                 raise click.ClickException(f"local user {norm} not found inside tenant DB")
@@ -235,8 +225,7 @@ def revoke_device(imei: str) -> None:
             await id_s.commit()
 
         # Revoke inside tenant database
-        current_tenant_id.set(tenant_id)
-        async with SessionLocal() as s:
+        async with tenant_db_manager.get_tenant_session(tenant_id) as s:
             d = await s.scalar(select(Device).where(Device.imei == imei))
             if d:
                 d.revoked_at = datetime.now(tz=UTC)
@@ -262,8 +251,7 @@ def deactivate_user(email: str) -> None:
             await id_s.commit()
             tenant_id = tenant.tenant_id
 
-        current_tenant_id.set(tenant_id)
-        async with SessionLocal() as s:
+        async with tenant_db_manager.get_tenant_session(tenant_id) as s:
             u = await s.scalar(select(User).where(User.email == norm))
             if u:
                 u.is_active = False
@@ -289,8 +277,7 @@ def activate_user(email: str) -> None:
             await id_s.commit()
             tenant_id = tenant.tenant_id
 
-        current_tenant_id.set(tenant_id)
-        async with SessionLocal() as s:
+        async with tenant_db_manager.get_tenant_session(tenant_id) as s:
             u = await s.scalar(select(User).where(User.email == norm))
             if u:
                 u.is_active = True

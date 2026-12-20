@@ -8,21 +8,21 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
 from tracker_core.store.models import Position
+from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account
 
 
-async def _seed(device_id: int, n: int = 3) -> list[datetime]:
+async def _seed(account: Account, n: int = 3) -> list[datetime]:
     base = datetime.now(tz=UTC) - timedelta(minutes=n)
     out: list[datetime] = []
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         for i in range(n):
             time_id = base + timedelta(minutes=i)
             s.add(
                 Position(
-                    device_id=device_id,
+                    device_id=account.device_id,
                     time_id=time_id,
                     lon=13.0 + i * 0.001,
                     lat=52.0 + i * 0.001,
@@ -47,7 +47,7 @@ async def test_latest_returns_most_recent(
     authed: httpx.AsyncClient,
     account: Account,
 ):
-    await _seed(account.device_id, n=3)
+    await _seed(account, n=3)
     r = await authed.get(f"/devices/{account.device_pid}/positions/latest")
     assert r.status_code == 200
     body = r.json()
@@ -59,7 +59,7 @@ async def test_history_returns_chronological(
     authed: httpx.AsyncClient,
     account: Account,
 ):
-    await _seed(account.device_id, n=4)
+    await _seed(account, n=4)
     r = await authed.get(f"/devices/{account.device_pid}/positions")
     assert r.status_code == 200
     rows = r.json()
@@ -72,7 +72,7 @@ async def test_history_respects_limit(
     authed: httpx.AsyncClient,
     account: Account,
 ):
-    await _seed(account.device_id, n=5)
+    await _seed(account, n=5)
     r = await authed.get(f"/devices/{account.device_pid}/positions?limit=2")
     assert r.status_code == 200
     assert len(r.json()) == 2
@@ -82,7 +82,7 @@ async def test_history_respects_window(
     authed: httpx.AsyncClient,
     account: Account,
 ):
-    times = await _seed(account.device_id, n=4)
+    times = await _seed(account, n=4)
     cutoff = times[2].isoformat()
     # Use httpx ``params=`` so the timestamp's ``+00:00`` is URL-encoded.
     r = await authed.get(

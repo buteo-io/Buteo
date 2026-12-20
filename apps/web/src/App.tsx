@@ -143,6 +143,8 @@ export default function App() {
   // map. Throws on failure. `quiet` skips the cooldown/race toasts.
   const loadTripOntoMap = async (tripId: string, quiet = false) => {
     const d = await overnightSpots.detect(tripId);
+    // Stats count saved spots; best effort like the initial stats load.
+    if (d.status === "updated") trips.refreshStats(tripId).catch(() => {});
     if (d.status === "updated" && d.created > 0) {
       showToast(t("toasts.overnightSpotsDetected", { count: d.created }));
     } else if (!quiet && d.status === "cooldown") {

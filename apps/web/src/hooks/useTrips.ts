@@ -47,6 +47,12 @@ export function useTrips(onError?: (msg: string) => void) {
     void reload();
   }, [reload]);
 
+  // Refetches one trip's stats, e.g. after overnight detection saved spots.
+  const refreshStats = useCallback(async (id: string) => {
+    const s = await api.tripStats(id);
+    setStats((prev) => ({ ...prev, [id]: s }));
+  }, []);
+
   const create = useCallback(
     async (body: TripBody) => {
       const created = await api.createTrip(body);
@@ -89,11 +95,23 @@ export function useTrips(onError?: (msg: string) => void) {
       loading,
       error,
       reload,
+      refreshStats,
       create,
       update,
       remove,
       end,
     }),
-    [data, stats, loading, error, reload, create, update, remove, end],
+    [
+      data,
+      stats,
+      loading,
+      error,
+      reload,
+      refreshStats,
+      create,
+      update,
+      remove,
+      end,
+    ],
   );
 }

@@ -11,8 +11,6 @@ from pathlib import Path
 import httpx
 import pytest
 from sqlalchemy import delete, select
-from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
-from tracker_core.store.core_db import init_core_db
 from tracker_core.store.identity_db import (
     GPSDevice,
     IdentitySessionLocal,
@@ -58,9 +56,6 @@ async def _provision_no_underscores(
         )
         id_s.add(tenant)
         await id_s.commit()
-
-    tenant_url = tenant_db_manager.get_tenant_url(tenant_id)
-    await init_core_db(tenant_url)
 
     imei = _unique_imei()
     async with tenant_db_manager.get_tenant_session(tenant_id) as s:
@@ -116,13 +111,9 @@ async def _purge_custom(tenant_id: str) -> None:
 async def account() -> AsyncIterator[Account]:
     """Custom test account with no underscores in tenant_id."""
     acc = await _provision_no_underscores("alice-media@test.example")
-    from tracker_core.store.tenant_db_manager import current_tenant_id
-
-    token = current_tenant_id.set(acc.tenant_id)
     try:
         yield acc
     finally:
-        current_tenant_id.reset(token)
         await _purge_custom(acc.tenant_id)
 
 
@@ -152,7 +143,7 @@ async def test_public_share_media_privacy_bypass_fixed(
     # 2. Add an overnight spot directly in the DB
     # CASE A: Spot within the delay window (recent)
     recent_stay = datetime.now(UTC) - timedelta(hours=10)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         from tracker_core.store.models import Trip as TripModel
 
         trip_db = (
@@ -212,7 +203,7 @@ async def test_public_share_media_privacy_bypass_fixed(
 
     # 7. Add another spot outside the delay window (older)
     old_stay = datetime.now(UTC) - timedelta(hours=96)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         from tracker_core.store.models import Trip as TripModel
 
         trip_db = (
@@ -293,7 +284,7 @@ async def test_public_share_downsampling(
     trip_id = trip["id"]
     trip_public_id = trip["id"]
 
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         from tracker_core.store.models import Position
         from tracker_core.store.models import Trip as TripModel
 
@@ -436,7 +427,7 @@ async def test_public_share_password_protection(
     trip_public_id = trip["id"]
 
     # 2. Add an overnight spot
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         from tracker_core.store.models import Trip as TripModel
 
         trip_db = (
@@ -572,16 +563,27 @@ async def test_share_link_round_trips_tenant_extraction(
 
 
 @pytest.mark.asyncio
-async def test_share_with_unknown_tenant_does_not_create_db(client: httpx.AsyncClient):
+async def test_share_with_unknown_tenant_does_not_create_db(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
     """An unknown tenant prefix in a share token must 404 without provisioning a tenant DB."""
     bogus_tenant = f"bogus{uuid.uuid4().hex}"
     url = tenant_db_manager.get_tenant_url(bogus_tenant)
+    opened: list[str] = []
+    real_session = tenant_db_manager.get_tenant_session
+
+    def spy_session(tenant_id: str):
+        opened.append(tenant_id)
+        return real_session(tenant_id)
+
+    monkeypatch.setattr(tenant_db_manager, "get_tenant_session", spy_session)
 
     for path in (f"/share/{bogus_tenant}_secret", f"/share/{bogus_tenant}_secret/media/med{uuid.uuid4()}"):
         res = await client.get(path)
         assert res.status_code == 404, res.text
 
-    assert url not in tenant_db_manager.migrated_urls
+    assert bogus_tenant not in opened
     if url.startswith("sqlite"):
         assert not Path(url.split("///", 1)[1]).exists()
 
@@ -604,7 +606,7 @@ async def test_share_link_default_blur_snaps_to_50m(
     )
     assert trip_res.status_code == 200, trip_res.text
 
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         from tracker_core.store.models import Position
 
         s.add(Position(device_id=account.device_id, time_id=start + timedelta(minutes=1), lon=13.40123, lat=52.52037))
