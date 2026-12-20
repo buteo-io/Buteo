@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
-from tracker_core.timeutil import as_utc
+from tracker_core.timeutil import align_tz, as_utc
 
 PLUS_2 = timezone(timedelta(hours=2))
 
@@ -23,3 +23,26 @@ def test_as_utc(given, expected):
         # equality ignores offsets, so also pin the wall-clock fields and tzinfo
         assert result.tzinfo == UTC
         assert result.replace(tzinfo=None) == expected.replace(tzinfo=None)
+
+
+NAIVE = datetime(2025, 6, 1, 8, 0)
+AWARE = datetime(2025, 6, 1, 8, 0, tzinfo=UTC)
+AWARE_PLUS_2 = datetime(2025, 6, 1, 10, 0, tzinfo=PLUS_2)
+
+
+@pytest.mark.parametrize(
+    ("dt", "reference", "expected"),
+    [
+        (NAIVE, NAIVE, NAIVE),
+        (NAIVE, AWARE, AWARE),
+        (AWARE, NAIVE, NAIVE),
+        (AWARE, AWARE, AWARE),
+        (AWARE_PLUS_2, NAIVE, datetime(2025, 6, 1, 10, 0)),  # stripped, not converted
+    ],
+    ids=["naive_naive", "naive_aware", "aware_naive", "aware_aware", "offset_stripped"],
+)
+def test_align_tz(dt, reference, expected):
+    result = align_tz(dt, reference)
+    assert result == expected
+    assert result.tzinfo == expected.tzinfo
+    assert result.replace(tzinfo=None) == expected.replace(tzinfo=None)
