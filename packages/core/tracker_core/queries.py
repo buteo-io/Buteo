@@ -5,10 +5,11 @@ Kept tiny on purpose: only patterns that appeared in 3+ places.
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tracker_core.store.models import Position
@@ -28,17 +29,29 @@ async def positions_in_window(
     from_: datetime | None = None,
     to: datetime | None = None,
     limit: int | None = None,
+    max_points: int | None = None,
 ) -> list[Position]:
     """Return positions for a device, ordered by time ascending.
 
     Optional time bounds and row limit. Same query previously duplicated in
-    positions / analytics / share / trips routers.
+    positions / analytics / share / trips routers. ``max_points`` downsamples
+    evenly instead of truncating: above it, every ``ceil(total / max_points)``-th
+    row is kept, starting with the first.
     """
     q = select(Position).where(Position.device_id == device_id, Position.is_filtered.is_(False))
     if from_ is not None:
         q = q.where(Position.time_id >= from_)
     if to is not None:
         q = q.where(Position.time_id <= to)
+    if max_points is not None:
+        total = (await db.scalar(select(func.count()).select_from(q.subquery()))) or 0
+        if total > max_points:
+            step = math.ceil(total / max_points)
+            ranked = q.with_only_columns(
+                Position.id.label("pos_id"),
+                func.row_number().over(order_by=Position.time_id).label("row_num"),
+            ).subquery()
+            q = select(Position).where(Position.id.in_(select(ranked.c.pos_id).where(ranked.c.row_num % step == 1)))
     q = q.order_by(Position.time_id.asc())
     if limit is not None:
         q = q.limit(limit)

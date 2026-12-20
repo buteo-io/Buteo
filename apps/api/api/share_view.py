@@ -1,0 +1,313 @@
+"""Privacy rules for public share links, applied in one place.
+
+``resolve`` turns a share token into a :class:`ShareView`: link lookup,
+active check and password gate. The view fixes the effective time window
+(trip bounds, share range, delay cutoff) once and exposes only data that is
+already selected, cut off and blurred. ``can_serve`` is the single rule for
+whether a place / spot (and so its media) may be shown.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import math
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from fastapi import HTTPException, Request, Response, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+from tracker_core.internal.appctx.config import AppConfig
+from tracker_core.queries import positions_in_window
+from tracker_core.store.ids import PrefixUUID
+from tracker_core.store.models import (
+    OvernightSpotMedia,
+    Place,
+    PlaceMedia,
+    ShareLink,
+)
+from tracker_core.store.security import hash_share_token, verify_password
+
+from .media_utils import Media, MediaOwner
+from .ownership import resolve_media_owner
+from .schemas import UTCModel
+
+LINK_NOT_FOUND = "Share link not found or inactive"
+MAX_SHARE_POINTS = 20_000
+_UNLOCK_TTL = timedelta(days=7)
+
+
+class PublicPlaceMediaOut(BaseModel):
+    """Public place media info."""
+
+    id: PrefixUUID
+    media_type: str
+    mime_type: str
+
+
+class PublicOvernightSpotMediaOut(BaseModel):
+    """Public overnight spot media info."""
+
+    id: PrefixUUID
+    media_type: str
+    mime_type: str
+
+
+class PublicPlaceOut(BaseModel):
+    """Public place info (no user-identifying data)."""
+
+    id: PrefixUUID
+    name: str
+    notes: str | None = None
+    lon: float
+    lat: float
+    place_category: str
+    media: list[PublicPlaceMediaOut] = []
+
+
+class PublicOvernightSpotOut(BaseModel):
+    """Public overnight spot info."""
+
+    id: PrefixUUID
+    name: str
+    notes: str | None = None
+    lon: float
+    lat: float
+    nights_count: int
+    media: list[PublicOvernightSpotMediaOut] = []
+
+
+class PublicPositionOut(UTCModel):
+    """Position with optional coordinate degradation."""
+
+    time_id: datetime
+    lon: float
+    lat: float
+
+
+class PublicShareOut(UTCModel):
+    """Public share data."""
+
+    trip_name: str
+    trip_description: str | None
+    started_at: datetime
+    ended_at: datetime | None
+    blur_meters: int
+    positions: list[PublicPositionOut]
+    places: list[PublicPlaceOut]
+    overnight_spots: list[PublicOvernightSpotOut] = Field(default_factory=list)
+
+
+def _degrade_coordinate(coord: float, meters: int, lat: float | None = None) -> float:
+    """Snap a coordinate to an N-meter grid (0 = untouched). Longitude scales by ``lat``."""
+    if meters == 0:
+        return coord
+    degrees_per_meter = 1 / (111320 * math.cos(math.radians(lat))) if lat is not None else 1 / 111320
+    degrees = meters * degrees_per_meter
+    return round(coord / degrees) * degrees
+
+
+def _align_timezone(dt: datetime, reference: datetime) -> datetime:
+    """Align datetime tz-awareness to match reference for safe comparisons."""
+    if reference.tzinfo is None and dt.tzinfo is not None:
+        return dt.replace(tzinfo=None)
+    if reference.tzinfo is not None and dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt
+
+
+def _effective_share_window(link: ShareLink, now_utc: datetime) -> tuple[datetime, datetime]:
+    """Clamp effective share window to trip bounds + delay cutoff."""
+    trip = link.trip
+    trip_start = trip.started_at
+    trip_end = trip.ended_at or _align_timezone(now_utc, trip_start)
+
+    start = trip_start
+    if link.share_started_at is not None:
+        start = max(trip_start, _align_timezone(link.share_started_at, trip_start))
+
+    end = trip_end
+    if link.share_ended_at is not None:
+        end = min(trip_end, _align_timezone(link.share_ended_at, trip_end))
+
+    if link.delay_hours > 0:
+        cutoff = _align_timezone(now_utc - timedelta(hours=link.delay_hours), end)
+        end = min(end, cutoff)
+
+    return start, end
+
+
+# --- password unlock cookie -------------------------------------------------
+
+
+def _unlock_cookie_name(link: ShareLink) -> str:
+    return f"share_unlock_{link.public_id}"
+
+
+def _sign(link_public_id: str, timestamp_seconds: int) -> str:
+    payload = f"{link_public_id}:{timestamp_seconds}"
+    return hmac.new(AppConfig.jwt_secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def _verify_unlock_cookie_value(link_public_id: str, cookie_value: str) -> bool:
+    try:
+        cookie_parts = cookie_value.split(":")
+        if len(cookie_parts) != 2:
+            return False
+        timestamp_string, signature_hex = cookie_parts
+        timestamp_seconds = int(timestamp_string)
+        if datetime.now(UTC).timestamp() > timestamp_seconds:
+            return False
+        return hmac.compare_digest(signature_hex, _sign(link_public_id, timestamp_seconds))
+    except Exception:
+        return False
+
+
+def unlock(link: ShareLink, password: str, response: Response) -> None:
+    """Check ``password`` and set the unlock cookie on ``response``; 401 if wrong."""
+    if link.password_hash is None or not verify_password(password, link.password_hash):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Incorrect password")
+    timestamp_seconds = int((datetime.now(UTC) + _UNLOCK_TTL).timestamp())
+    response.set_cookie(
+        key=_unlock_cookie_name(link),
+        value=f"{timestamp_seconds}:{_sign(link.public_id, timestamp_seconds)}",
+        max_age=int(_UNLOCK_TTL.total_seconds()),
+        httponly=True,
+        secure=AppConfig.auth_cookie_secure and not AppConfig.dev_insecure_cookies,
+        samesite="lax",
+        path="/",
+    )
+
+
+def _check_unlocked(link: ShareLink, request: Request) -> None:
+    if link.password_hash is None:
+        return
+    cookie_value = request.cookies.get(_unlock_cookie_name(link))
+    if not cookie_value or not _verify_unlock_cookie_value(link.public_id, cookie_value):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="PASSWORD_REQUIRED")
+
+
+# --- lookup -----------------------------------------------------------------
+
+
+async def lookup(db: AsyncSession, token: str) -> ShareLink:
+    """Return the active link for ``token`` or raise 404. No password check."""
+    link = await db.scalar(
+        select(ShareLink)
+        .options(
+            selectinload(ShareLink.trip),
+            selectinload(ShareLink.selected_places),
+            selectinload(ShareLink.selected_overnight_spots),
+        )
+        .where(ShareLink.token == hash_share_token(token)),
+    )
+    if not link or not link.is_active:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, LINK_NOT_FOUND)
+    return link
+
+
+async def resolve(db: AsyncSession, token: str, request: Request) -> ShareView:
+    """Look up an active link, enforce its password, and fix its time window."""
+    link = await lookup(db, token)
+    _check_unlocked(link, request)
+    start, end = _effective_share_window(link, datetime.now(UTC))
+    return ShareView(db, link, start, end)
+
+
+# --- the view ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ShareView:
+    """What a share link may reveal. Every accessor returns filtered, blurred data."""
+
+    db: AsyncSession
+    link: ShareLink
+    start: datetime
+    end: datetime
+
+    def _blur(self, lon: float, lat: float) -> tuple[float, float]:
+        meters = self.link.blur_meters
+        return _degrade_coordinate(lon, meters, lat=lat), _degrade_coordinate(lat, meters)
+
+    def can_serve(self, owner: MediaOwner) -> bool:
+        """Selected place, or selected spot whose last stay is not after the window end."""
+        if isinstance(owner, Place):
+            return any(p.id == owner.id for p in self.link.selected_places)
+        if not any(s.id == owner.id for s in self.link.selected_overnight_spots):
+            return False
+        return owner.last_stay_at is None or _align_timezone(owner.last_stay_at, self.end) <= self.end
+
+    async def media(self, media_id: PrefixUUID) -> tuple[Media, MediaOwner] | None:
+        """Media row + owner if this link may serve it, else ``None``."""
+        media, owner = await resolve_media_owner(self.db, media_id, share_link_id=self.link.id)
+        if media is None or owner is None or not self.can_serve(owner):
+            return None
+        return media, owner
+
+    async def positions(self) -> list[PublicPositionOut]:
+        if self.end < self.start:
+            return []
+        rows = await positions_in_window(
+            self.db, self.link.trip.device_id, self.start, self.end, max_points=MAX_SHARE_POINTS
+        )
+        out = []
+        for p in rows:
+            lon, lat = self._blur(p.lon, p.lat)
+            out.append(PublicPositionOut(time_id=p.time_id, lon=lon, lat=lat))
+        return out
+
+    async def places(self) -> list[PublicPlaceOut]:
+        places = [p for p in self.link.selected_places if self.can_serve(p)]
+        media = await self._media_by(PlaceMedia, PlaceMedia.place_id, [p.id for p in places])
+        out = []
+        for place in places:
+            lon, lat = self._blur(place.lon, place.lat)
+            out.append(
+                PublicPlaceOut(
+                    id=place.public_id,
+                    name=place.name,
+                    notes=place.notes,
+                    lon=lon,
+                    lat=lat,
+                    place_category=place.place_category,
+                    media=[
+                        PublicPlaceMediaOut(id=m.public_id, media_type=m.media_type, mime_type=m.mime_type)
+                        for m in media.get(place.id, [])
+                    ],
+                ),
+            )
+        return out
+
+    async def spots(self) -> list[PublicOvernightSpotOut]:
+        spots = [s for s in self.link.selected_overnight_spots if self.can_serve(s)]
+        media = await self._media_by(OvernightSpotMedia, OvernightSpotMedia.overnight_spot_id, [s.id for s in spots])
+        out = []
+        for spot in spots:
+            lon, lat = self._blur(spot.lon, spot.lat)
+            out.append(
+                PublicOvernightSpotOut(
+                    id=spot.public_id,
+                    name=spot.name,
+                    notes=spot.notes,
+                    lon=lon,
+                    lat=lat,
+                    nights_count=spot.nights_count,
+                    media=[
+                        PublicOvernightSpotMediaOut(id=m.public_id, media_type=m.media_type, mime_type=m.mime_type)
+                        for m in media.get(spot.id, [])
+                    ],
+                ),
+            )
+        return out
+
+    async def _media_by(self, model, owner_col, owner_ids: list[int]) -> dict[int, list]:
+        if not owner_ids:
+            return {}
+        grouped: dict[int, list] = {}
+        for m in (await self.db.scalars(select(model).where(owner_col.in_(owner_ids)))).all():
+            grouped.setdefault(getattr(m, owner_col.key), []).append(m)
+        return grouped
