@@ -30,6 +30,7 @@ from tracker_core.store.models import (
     ShareLink,
 )
 from tracker_core.store.security import hash_share_token, verify_password
+from tracker_core.timeutil import align_tz
 
 from .media_utils import Media, MediaOwner
 from .ownership import resolve_media_owner
@@ -110,31 +111,22 @@ def _degrade_coordinate(coord: float, meters: int, lat: float | None = None) -> 
     return round(coord / degrees) * degrees
 
 
-def _align_timezone(dt: datetime, reference: datetime) -> datetime:
-    """Align datetime tz-awareness to match reference for safe comparisons."""
-    if reference.tzinfo is None and dt.tzinfo is not None:
-        return dt.replace(tzinfo=None)
-    if reference.tzinfo is not None and dt.tzinfo is None:
-        return dt.replace(tzinfo=UTC)
-    return dt
-
-
 def _effective_share_window(link: ShareLink, now_utc: datetime) -> tuple[datetime, datetime]:
     """Clamp effective share window to trip bounds + delay cutoff."""
     trip = link.trip
     trip_start = trip.started_at
-    trip_end = trip.ended_at or _align_timezone(now_utc, trip_start)
+    trip_end = trip.ended_at or align_tz(now_utc, trip_start)
 
     start = trip_start
     if link.share_started_at is not None:
-        start = max(trip_start, _align_timezone(link.share_started_at, trip_start))
+        start = max(trip_start, align_tz(link.share_started_at, trip_start))
 
     end = trip_end
     if link.share_ended_at is not None:
-        end = min(trip_end, _align_timezone(link.share_ended_at, trip_end))
+        end = min(trip_end, align_tz(link.share_ended_at, trip_end))
 
     if link.delay_hours > 0:
-        cutoff = _align_timezone(now_utc - timedelta(hours=link.delay_hours), end)
+        cutoff = align_tz(now_utc - timedelta(hours=link.delay_hours), end)
         end = min(end, cutoff)
 
     return start, end
@@ -239,7 +231,7 @@ class ShareView:
             return any(p.id == owner.id for p in self.link.selected_places)
         if not any(s.id == owner.id for s in self.link.selected_overnight_spots):
             return False
-        return owner.last_stay_at is None or _align_timezone(owner.last_stay_at, self.end) <= self.end
+        return owner.last_stay_at is None or align_tz(owner.last_stay_at, self.end) <= self.end
 
     async def media(self, media_id: PrefixUUID) -> tuple[Media, MediaOwner] | None:
         """Media row + owner if this link may serve it, else ``None``."""

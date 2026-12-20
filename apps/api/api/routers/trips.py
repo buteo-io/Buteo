@@ -18,6 +18,7 @@ from tracker_core.queries import positions_in_window_capped
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import Device, Entity, OvernightSpot, Place, Trip, User
 from tracker_core.store.models import place_trips as place_trips_t
+from tracker_core.timeutil import align_tz
 
 from .. import media_utils
 from ..deps import current_user, get_db, own_device, own_trip, require_feature
@@ -101,8 +102,7 @@ def _effective_end(t: Trip) -> datetime:
     """Upper bound for stats / positions queries. NOW for ongoing trips."""
     if t.ended_at is not None:
         return t.ended_at
-    now = datetime.now(tz=UTC)
-    return now if t.started_at.tzinfo is not None else now.replace(tzinfo=None)
+    return align_tz(datetime.now(tz=UTC), t.started_at)
 
 
 async def _commit_or_409_ongoing(db: AsyncSession) -> None:
@@ -245,10 +245,7 @@ async def end_trip(
     if t.ended_at is not None:
         return _out(t, d.public_id)
     end = (body.ended_at if body else None) or datetime.now(tz=UTC)
-    if t.started_at.tzinfo is None and end.tzinfo is not None:
-        end = end.replace(tzinfo=None)
-    elif t.started_at.tzinfo is not None and end.tzinfo is None:
-        end = end.replace(tzinfo=UTC)
+    end = align_tz(end, t.started_at)
     if end <= t.started_at:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
