@@ -3,14 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  api,
-  Place,
-  Trip,
-  TripStats,
-  OvernightSpot,
-  MAX_ANALYTICS_POINTS,
-} from "./api";
+import { api, Place, OvernightSpot, MAX_ANALYTICS_POINTS } from "./api";
 import { useAuth } from "./auth";
 import { useTheme } from "./hooks/useTheme";
 import { ColorMode } from "./components/Map";
@@ -24,6 +17,7 @@ import { useLivePoll } from "./hooks/useLivePoll";
 import { useHistory } from "./hooks/useHistory";
 import { usePlaces } from "./hooks/usePlaces";
 import { useShareLinks } from "./hooks/useShareLinks";
+import { useTrips } from "./hooks/useTrips";
 import { useOvernightSpots } from "./hooks/useOvernightSpots";
 import { DetailsModal } from "./modals/DetailsModal";
 import { GalleryModal } from "./modals/GalleryModal";
@@ -69,8 +63,6 @@ export default function App() {
   } = useMapState();
 
   // server data
-  const [userTrips, setUserTrips] = useState<Trip[]>([]);
-  const [tripStats, setTripStats] = useState<Record<string, TripStats>>({});
 
   // ui state
   const [tab, setTab] = useState<Tab>("map");
@@ -115,30 +107,8 @@ export default function App() {
 
   // ---- initial loads --------------------------------------------------------
 
-  const refreshTrips = useCallback(async () => {
-    try {
-      const ts = await api.trips();
-      setUserTrips(ts);
-      const stats = await Promise.all(
-        ts.map((t) =>
-          api
-            .tripStats(t.id)
-            .then((s) => [t.id, s] as const)
-            .catch(() => null),
-        ),
-      );
-      const next: Record<string, TripStats> = {};
-      for (const r of stats) if (r) next[r[0]] = r[1];
-      setTripStats(next);
-    } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : String(e));
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshTrips();
-  }, [refreshTrips]);
   const places = usePlaces(setErr);
+  const trips = useTrips(setErr);
   const shareLinks = useShareLinks(setErr);
   // data = spots of the trip in the edit modal; load errors are ignored there.
   const overnightSpots = useOvernightSpots(
@@ -148,8 +118,8 @@ export default function App() {
   // ---- derived data ---------------------------------------------------------
 
   const selectedTrip = useMemo(
-    () => userTrips.find((t) => t.id === selectedTripId) ?? null,
-    [userTrips, selectedTripId],
+    () => trips.data.find((t) => t.id === selectedTripId) ?? null,
+    [trips.data, selectedTripId],
   );
 
   const activeSegment = selectedTripId ? "trip" : mode;
@@ -296,7 +266,7 @@ export default function App() {
       }
     });
     return () => m.onOvernightAction(null);
-  }, [map, userTrips]);
+  }, [map, trips.data]);
 
   useEffect(() => {
     const m = map.current;
@@ -343,7 +313,7 @@ export default function App() {
 
   const onExportTripGpx = async (tripId: string, includeMetadata: boolean) => {
     try {
-      const trip = userTrips.find((t) => t.id === tripId);
+      const trip = trips.data.find((t) => t.id === tripId);
       if (!trip) return;
       const blob = await api.exportTripGpx(tripId, includeMetadata);
       const url = URL.createObjectURL(blob);
@@ -432,8 +402,8 @@ export default function App() {
         )}
         {tab === "trips" && (
           <TripsPanel
-            trips={userTrips}
-            stats={tripStats}
+            trips={trips.data}
+            stats={trips.stats}
             devices={devices}
             places={places.data}
             shareLinks={shareLinks.data}
@@ -493,9 +463,8 @@ export default function App() {
             }}
             onEnd={async (tTrip) => {
               try {
-                await api.endTrip(tTrip.id);
+                await trips.end(tTrip.id);
                 showToast(t("toasts.tripEnded", { name: tTrip.name }));
-                void refreshTrips();
                 if (selectedTripId === tTrip.id && mode === "history") {
                   try {
                     history.clear();
@@ -569,7 +538,7 @@ export default function App() {
         {tab === "share" && (
           <SharePanel
             shareLinks={shareLinks.data}
-            trips={userTrips}
+            trips={trips.data}
             onRefresh={shareLinks.reload}
             onToast={showToast}
             prefilledTripId={prefilledTripId}
@@ -581,7 +550,7 @@ export default function App() {
           />
         )}
         {tab === "export" && (
-          <ExportPanel trips={userTrips} onExport={onExportTripGpx} />
+          <ExportPanel trips={trips.data} onExport={onExportTripGpx} />
         )}
         {tab === "settings" && <SettingsPanel email={me?.email} />}
         {/* Render dynamic plugin panels */}
@@ -829,7 +798,7 @@ export default function App() {
 
       <EntityDetailsModal
         state={detailsModal}
-        trips={userTrips}
+        trips={trips.data}
         onClose={() => setDetailsModal(null)}
         onEdit={(entity, type) => {
           setDetailsModal(null);
@@ -861,7 +830,7 @@ export default function App() {
 
       <PlaceModal
         state={placeModal}
-        trips={userTrips}
+        trips={trips.data}
         onClose={() => setPlaceModal(null)}
         onMediaClick={(media, i) => {
           setGalleryMedia(media);
@@ -926,7 +895,7 @@ export default function App() {
         onClose={() => setTripModal(null)}
         onDelete={async (id) => {
           try {
-            await api.deleteTrip(id);
+            await trips.remove(id);
             if (selectedTripId === id) {
               setSelectedTripId(null);
               setPlacesFilterByTrip(false);
@@ -937,22 +906,19 @@ export default function App() {
             if (expandedTripId === id) {
               setExpandedTripId(null);
             }
-            void refreshTrips();
           } catch (e: unknown) {
             setErr(e instanceof Error ? e.message : String(e));
           }
         }}
         onSubmit={async (body, id) => {
           if (id == null) {
-            await api.createTrip(body);
+            await trips.create(body);
             setTripModal(null);
             setTab("trips");
-            void refreshTrips();
             showToast(t("toasts.tripCreated"));
           } else {
-            await api.updateTrip(id, body);
+            await trips.update(id, body);
             setTripModal(null);
-            void refreshTrips();
             // Refresh the map track if the edited trip is currently open;
             // its time range (and therefore its positions) may have changed.
             if (selectedTripId === id && mode === "history") {
