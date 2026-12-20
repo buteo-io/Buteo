@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from math import asin, cos, radians, sin, sqrt
 
@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from tracker_core.store.models import Device, Position
 from tracker_core.store.tenant_db_manager import get_tenant_by_imei, tenant_db_manager
+from tracker_core.timeutil import as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -38,13 +39,6 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * EARTH_KM * asin(sqrt(h))
 
 
-def _to_utc(dt: datetime) -> datetime:
-    """Normalize datetime to UTC, handling naive datetimes from SQLite."""
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC)
-
-
 def _is_isolated_spike(a: PositionData, b: PositionData, c: PositionData, device_id: int | None = None) -> bool:
     """Check if middle point B is an isolated spike (A->B->C out-and-back).
 
@@ -53,9 +47,9 @@ def _is_isolated_spike(a: PositionData, b: PositionData, c: PositionData, device
     - Both legs far (>=10 km)
     - A and C close again (<=1.5 km)
     """
-    a_utc = _to_utc(a.time_id)
-    b_utc = _to_utc(b.time_id)
-    c_utc = _to_utc(c.time_id)
+    a_utc = as_utc(a.time_id)
+    b_utc = as_utc(b.time_id)
+    c_utc = as_utc(c.time_id)
 
     dt_ab = (b_utc - a_utc).total_seconds()
     dt_bc = (c_utc - b_utc).total_seconds()

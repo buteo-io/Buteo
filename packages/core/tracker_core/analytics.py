@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from math import asin, cos, radians, sin, sqrt
 
 from tracker_core.store.models import Position
+from tracker_core.timeutil import as_utc
 
 EARTH_KM = 6371.0088
 
@@ -226,8 +227,7 @@ def to_gpx(
     yield '<gpx version="1.1" creator="gps-tracker" xmlns="http://www.topografix.com/GPX/1/1">\n'
     yield f"<trk><name>{_xml_escape(name)}</name><trkseg>\n"
     for p in positions:
-        t = p.time_id if p.time_id.tzinfo is not None else p.time_id.replace(tzinfo=UTC)
-        time_str = t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        time_str = as_utc(p.time_id).strftime("%Y-%m-%dT%H:%M:%SZ")
         yield f'<trkpt lat="{p.lat}" lon="{p.lon}"><time>{time_str}</time></trkpt>\n'
     yield "</trkseg></trk></gpx>\n"
 
@@ -236,11 +236,10 @@ def to_csv(positions: Iterable[Position]) -> Generator[str, None, None]:
     """Serialise positions to RFC 4180-ish CSV. Trailing newline included."""
     yield "time_id,lat,lon,altitude,speed_kmh,satellites\n"
     for p in positions:
-        t = p.time_id if p.time_id.tzinfo is not None else p.time_id.replace(tzinfo=UTC)
         yield (
             ",".join(
                 [
-                    t.astimezone(UTC).isoformat(),
+                    as_utc(p.time_id).isoformat(),
                     f"{p.lat}",
                     f"{p.lon}",
                     "" if p.altitude is None else f"{p.altitude}",

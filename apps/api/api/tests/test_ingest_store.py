@@ -10,6 +10,7 @@ from tracker_core.store.identity_db import GPSDevice, IdentitySessionLocal
 from tracker_core.store.ingest import AuthStatus, DeviceAuth, PositionData, authorize, ingest_fixes
 from tracker_core.store.models import Device, Position
 from tracker_core.store.tenant_db_manager import tenant_db_manager
+from tracker_core.timeutil import as_utc
 
 from .conftest import Account
 
@@ -75,5 +76,5 @@ async def test_ingest_fixes_stores_under_device_tenant(account: Account, other_a
     assert await _positions(other_account.tenant_id) == []
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         d = await s.get(Device, account.device_id)
-        last_seen = d.last_seen_at.replace(tzinfo=UTC) if d.last_seen_at.tzinfo is None else d.last_seen_at
+        last_seen = as_utc(d.last_seen_at)
     assert last_seen == datetime.fromtimestamp(1700000060, tz=UTC)
