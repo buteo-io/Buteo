@@ -26,6 +26,7 @@ class TenantDatabaseManager:
     """Manages cached database engines and session makers per tenant.
 
     :meth:`get_tenant_session` is the only way to open a tenant DB session.
+    :meth:`ensure_migrated` stays public for callers that only migrate (``manage.py init-db``).
     """
 
     def __init__(self) -> None:

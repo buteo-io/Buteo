@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -12,6 +13,10 @@ from alembic import command
 from sqlalchemy import text
 from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.tenant_db_manager import tenant_db_manager
+
+from .test_share_link_migration import _cfg
+
+_INDEX_SQL = "SELECT sql FROM sqlite_master WHERE type='index' AND name='ux_trips_one_ongoing_per_device'"
 
 
 @pytest.fixture
@@ -46,9 +51,23 @@ async def test_migrates_once_per_runtime(tenant_id: str, monkeypatch: pytest.Mon
 
 async def test_fresh_tenant_db_has_one_ongoing_trip_index(tenant_id: str):
     async with tenant_db_manager.get_tenant_session(tenant_id) as s:
-        sql = await s.scalar(
-            text("SELECT sql FROM sqlite_master WHERE type='index' AND name='ux_trips_one_ongoing_per_device'"),
-        )
+        sql = await s.scalar(text(_INDEX_SQL))
     assert sql is not None
     assert "UNIQUE" in sql.upper()
+    assert "WHERE ENDED_AT IS NULL" in " ".join(sql.upper().split())
+
+
+@pytest.mark.parametrize("has_index", [True, False])
+def test_0004_upgrades_db_with_or_without_index(tmp_path: Path, has_index: bool):
+    db_path = tmp_path / "tenant.db"
+    cfg = _cfg(db_path)
+    command.upgrade(cfg, "0003")
+    if not has_index:
+        with sqlite3.connect(db_path) as conn:
+            conn.execute("DROP INDEX ux_trips_one_ongoing_per_device")
+
+    command.upgrade(cfg, "head")
+
+    with sqlite3.connect(db_path) as conn:
+        (sql,) = conn.execute(_INDEX_SQL).fetchone()
     assert "WHERE ENDED_AT IS NULL" in " ".join(sql.upper().split())
