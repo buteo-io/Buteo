@@ -38,7 +38,6 @@ Each test gets a fully isolated tenant:
 ## Known Gaps / Observations
 - No dedicated frontend tests (no Playwright, Vitest, or Jest setup found)
 - `conftest.py` imports from both `api` and `ingest` packages — requires both in path
-- `CoreSessionLocal` used directly in some tests to seed positions (bypasses tenant routing — OK for test fixtures)
 - Rate limiter disabled globally in test suite (`_auth_module.limiter.enabled = False`)
 
 ## Running Tests

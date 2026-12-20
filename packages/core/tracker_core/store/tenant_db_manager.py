@@ -1,7 +1,6 @@
 """Tenant-specific dynamic database connection routing and session management."""
 
 import asyncio
-import contextvars
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -17,21 +16,22 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import NullPool, StaticPool
 
 from tracker_core.internal.appctx.config import AppConfig
+from tracker_core.store.core_db import init_core_db
 
 logger = logging.getLogger(__name__)
 _SQLITE_BUSY_TIMEOUT_MS = 6_000
 
-# Request/test context variable carrying active tenant_id
-current_tenant_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("current_tenant_id", default=None)
-
 
 class TenantDatabaseManager:
-    """Manages cached database engines and session makers per tenant."""
+    """Manages cached database engines and session makers per tenant.
+
+    :meth:`get_tenant_session` is the only way to open a tenant DB session.
+    """
 
     def __init__(self) -> None:
         self._engines: dict[str, AsyncEngine] = {}
         self._sessionmakers: dict[str, async_sessionmaker[AsyncSession]] = {}
-        self.migrated_urls: set[str] = set()
+        self._migrated_urls: set[str] = set()
         self._migration_locks: dict[str, asyncio.Lock] = {}
 
     async def clear_cache(self) -> None:
@@ -40,7 +40,7 @@ class TenantDatabaseManager:
             await engine.dispose()
         self._engines.clear()
         self._sessionmakers.clear()
-        self.migrated_urls.clear()
+        self._migrated_urls.clear()
         self._migration_locks.clear()
 
     def get_tenant_url(self, tenant_id: str) -> str:
@@ -58,7 +58,7 @@ class TenantDatabaseManager:
             f"@{AppConfig.postgres_db_host}:{AppConfig.postgres_db_port}/tracker_tenant_{tenant_id}"
         )
 
-    def get_tenant_engine(self, tenant_id: str) -> AsyncEngine:
+    def _engine(self, tenant_id: str) -> AsyncEngine:
         """Get or create cached async engine for tenant."""
         if tenant_id in self._engines:
             return self._engines[tenant_id]
@@ -87,12 +87,12 @@ class TenantDatabaseManager:
         self._engines[tenant_id] = engine
         return engine
 
-    def get_tenant_sessionmaker(self, tenant_id: str) -> async_sessionmaker[AsyncSession]:
+    def _sessionmaker(self, tenant_id: str) -> async_sessionmaker[AsyncSession]:
         """Get or create cached sessionmaker for tenant."""
         if tenant_id in self._sessionmakers:
             return self._sessionmakers[tenant_id]
 
-        engine = self.get_tenant_engine(tenant_id)
+        engine = self._engine(tenant_id)
         maker = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
         self._sessionmakers[tenant_id] = maker
         return maker
@@ -100,24 +100,23 @@ class TenantDatabaseManager:
     async def ensure_migrated(self, tenant_id: str) -> None:
         """Ensure core database migrations are run for this tenant (only once per runtime)."""
         url = self.get_tenant_url(tenant_id)
-        if url in self.migrated_urls:
+        if url in self._migrated_urls:
             return
 
         lock = self._migration_locks.setdefault(tenant_id, asyncio.Lock())
         async with lock:
-            if url in self.migrated_urls:
+            if url in self._migrated_urls:
                 return
-
-            from tracker_core.store.core_db import init_core_db
 
             logger.info("Auto-migrating core database for tenant %s", tenant_id)
             await init_core_db(url)
+            self._migrated_urls.add(url)
 
     @asynccontextmanager
     async def get_tenant_session(self, tenant_id: str) -> AsyncIterator[AsyncSession]:
         """Async context manager yielding session for tenant."""
         await self.ensure_migrated(tenant_id)
-        maker = self.get_tenant_sessionmaker(tenant_id)
+        maker = self._sessionmaker(tenant_id)
         async with maker() as session:
             yield session
 

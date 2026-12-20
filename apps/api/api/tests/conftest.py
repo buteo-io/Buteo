@@ -23,7 +23,6 @@ from api.main import create_app as _create_api_app
 from api.routers import auth as _auth_module
 from ingest.osmand import api as _osmand_module
 from ingest.osmand.api import create_app as _create_osmand_app
-from tracker_core.store.core_db import init_core_db
 from tracker_core.store.identity_db import (
     GPSDevice,
     IdentitySessionLocal,
@@ -89,11 +88,7 @@ async def _provision(email: str, password: str = "pw1234abcd!!") -> Account:
         id_s.add(tenant)
         await id_s.commit()
 
-    # 2. Run core schema migrations on dynamic tenant database URL
-    tenant_url = tenant_db_manager.get_tenant_url(tenant_id)
-    await init_core_db(tenant_url)
-
-    # 3. Create local User and Device inside the dynamic tenant database
+    # 2. Create local User and Device inside the tenant database (first session migrates it)
     imei = _unique_imei()
     async with tenant_db_manager.get_tenant_session(tenant_id) as s:
         u = User(email=email)
@@ -108,7 +103,7 @@ async def _provision(email: str, password: str = "pw1234abcd!!") -> Account:
         await s.refresh(u)
         await s.refresh(d)
 
-    # 4. Create GPSDevice routing in central Identity DB
+    # 3. Create GPSDevice routing in central Identity DB
     async with IdentitySessionLocal() as id_s:
         gps_device = GPSDevice(
             imei=imei,
@@ -154,13 +149,9 @@ async def _purge(tenant_id: str) -> None:
 async def account() -> AsyncIterator[Account]:
     """Primary test account. Cleaned up after the test."""
     acc = await _provision("alice@test.example")
-    from tracker_core.store.tenant_db_manager import current_tenant_id
-
-    token = current_tenant_id.set(acc.tenant_id)
     try:
         yield acc
     finally:
-        current_tenant_id.reset(token)
         await _purge(acc.tenant_id)
 
 
@@ -168,13 +159,9 @@ async def account() -> AsyncIterator[Account]:
 async def other_account() -> AsyncIterator[Account]:
     """Second account for cross-tenant isolation tests."""
     acc = await _provision("bob@test.example")
-    from tracker_core.store.tenant_db_manager import current_tenant_id
-
-    token = current_tenant_id.set(acc.tenant_id)
     try:
         yield acc
     finally:
-        current_tenant_id.reset(token)
         await _purge(acc.tenant_id)
 
 

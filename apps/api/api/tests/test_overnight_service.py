@@ -6,8 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 from sqlalchemy import select, update
-from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
 from tracker_core.store.models import OvernightSpot, OvernightSpotMedia, Position, Trip
+from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account
 
@@ -32,7 +32,7 @@ async def _trip(authed: httpx.AsyncClient, account: Account) -> tuple[str, int]:
         },
     )
     assert r.status_code == 200, r.text
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         trip_db_id = (await s.execute(select(Trip.id).where(Trip.public_id == r.json()["id"]))).scalar_one()
     return r.json()["id"], trip_db_id
 
@@ -50,8 +50,8 @@ def _spot(account: Account, trip_id: int, name: str, lat: float, last_stay: date
     )
 
 
-async def _names(trip_db_id: int) -> list[str]:
-    async with SessionLocal() as s:
+async def _names(account: Account, trip_db_id: int) -> list[str]:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         return sorted((await s.scalars(select(OvernightSpot.name).where(OvernightSpot.trip_id == trip_db_id))).all())
 
 
@@ -60,7 +60,7 @@ async def test_rescan_keeps_spots_with_user_content(authed: httpx.AsyncClient, a
     far = 45.1  # ~11 km away from the detected night
     inside = BASE + timedelta(hours=8)
     outside = BASE - timedelta(days=5)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         _night(s, account.device_id, BASE, 0.0, 45.0)
         with_media = _spot(account, trip_db_id, "Overnight #1", far, outside)
         with_media_inside = _spot(account, trip_db_id, "Overnight #6", far, inside)
@@ -96,7 +96,7 @@ async def test_rescan_keeps_spots_with_user_content(authed: httpx.AsyncClient, a
     assert r.json()["created"] == 1
 
     # #2 and #3 are untouched auto spots → removed; the rest survive; new one named after max index
-    assert await _names(trip_db_id) == [
+    assert await _names(account, trip_db_id) == [
         "Overnight #1",
         "Overnight #4",
         "Overnight #6",
@@ -107,7 +107,7 @@ async def test_rescan_keeps_spots_with_user_content(authed: httpx.AsyncClient, a
 
 async def test_two_stays_do_not_share_one_spot(authed: httpx.AsyncClient, account: Account):
     tid, trip_db_id = await _trip(authed, account)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         # two nights 200 m apart (not merged), stored spot halfway, ~100 m from each
         _night(s, account.device_id, BASE, 0.0, 45.0)
         _night(s, account.device_id, BASE + timedelta(days=1), 0.0, 45.0 + 200 * M_LAT)
@@ -117,12 +117,12 @@ async def test_two_stays_do_not_share_one_spot(authed: httpx.AsyncClient, accoun
     r = await authed.post(f"/trips/{tid}/overnight-spots/detect")
     assert r.status_code == 200, r.text
     assert r.json()["created"] == 1
-    assert await _names(trip_db_id) == ["Overnight #1", "Overnight #2"]
+    assert await _names(account, trip_db_id) == ["Overnight #1", "Overnight #2"]
 
 
 async def test_stay_matches_nearest_spot(authed: httpx.AsyncClient, account: Account):
     tid, trip_db_id = await _trip(authed, account)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         _night(s, account.device_id, BASE, 0.0, 45.0)
         # both within radius; the farther one comes first
         s.add(_spot(account, trip_db_id, "Overnight #1", 45.0 + 140 * M_LAT, BASE))
@@ -133,12 +133,12 @@ async def test_stay_matches_nearest_spot(authed: httpx.AsyncClient, account: Acc
     r = await authed.post(f"/trips/{tid}/overnight-spots/detect")
     assert r.status_code == 200, r.text
     assert r.json()["created"] == 0
-    assert await _names(trip_db_id) == ["Overnight #2"]
+    assert await _names(account, trip_db_id) == ["Overnight #2"]
 
 
 async def test_rescan_is_stable_for_revisits(authed: httpx.AsyncClient, account: Account):
     tid, trip_db_id = await _trip(authed, account)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         # same place on night 1 and night 3, away in between → two separate stays
         _night(s, account.device_id, BASE, 0.0, 45.0)
         s.add(Position(device_id=account.device_id, time_id=BASE + timedelta(days=1, hours=2), lon=0.0, lat=45.1))
@@ -146,7 +146,7 @@ async def test_rescan_is_stable_for_revisits(authed: httpx.AsyncClient, account:
         await s.commit()
 
     for expected_created in (2, 0):
-        async with SessionLocal() as s:
+        async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
             await s.execute(
                 update(Trip).where(Trip.id == trip_db_id).values(overnights_last_checked_position_time=None)
             )
@@ -154,12 +154,12 @@ async def test_rescan_is_stable_for_revisits(authed: httpx.AsyncClient, account:
         r = await authed.post(f"/trips/{tid}/overnight-spots/detect")
         assert r.status_code == 200, r.text
         assert r.json()["created"] == expected_created
-        assert await _names(trip_db_id) == ["Overnight #1", "Overnight #2"]
+        assert await _names(account, trip_db_id) == ["Overnight #1", "Overnight #2"]
 
 
 async def test_rescan_keeps_spot_selected_in_share_link(authed: httpx.AsyncClient, account: Account):
     tid, trip_db_id = await _trip(authed, account)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         _night(s, account.device_id, BASE, 0.0, 45.0)
         shared = _spot(account, trip_db_id, "Overnight #1", 45.1, BASE + timedelta(hours=8))
         s.add_all([shared, _spot(account, trip_db_id, "Overnight #2", 45.1, BASE + timedelta(hours=8))])
@@ -174,12 +174,12 @@ async def test_rescan_keeps_spot_selected_in_share_link(authed: httpx.AsyncClien
 
     r = await authed.post(f"/trips/{tid}/overnight-spots/detect")
     assert r.status_code == 200, r.text
-    assert await _names(trip_db_id) == ["Overnight #1", "Overnight #3"]
+    assert await _names(account, trip_db_id) == ["Overnight #1", "Overnight #3"]
 
 
 async def test_trip_stats_counts_merged_stays(authed: httpx.AsyncClient, account: Account):
     tid, _ = await _trip(authed, account)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         # two nights at the same place, away during the day in between → one merged stay
         _night(s, account.device_id, BASE, 0.0, 45.0)
         s.add(Position(device_id=account.device_id, time_id=BASE + timedelta(hours=12), lon=0.0, lat=45.1))

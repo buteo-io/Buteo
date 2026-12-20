@@ -12,8 +12,8 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 from sqlalchemy import select
-from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
 from tracker_core.store.models import OvernightSpot, Position, Trip
+from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from . import test_public_share_media as _share_media
 from .conftest import Account
@@ -45,7 +45,7 @@ async def _setup(authed: httpx.AsyncClient, account: Account) -> dict:
     assert r.status_code == 200, r.text
     trip_pid = r.json()["id"]
 
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         trip = (await s.execute(select(Trip).where(Trip.public_id == trip_pid))).scalar_one()
         s.add(Position(device_id=trip.device_id, time_id=start + timedelta(days=1), lon=13.40123, lat=52.52037))
         s.add(Position(device_id=trip.device_id, time_id=datetime.now(UTC) - timedelta(hours=1), lon=13.5, lat=52.6))

@@ -10,7 +10,6 @@ from api import share_view
 from api.deps import get_share_db
 from fastapi import HTTPException, Request, Response
 from sqlalchemy import select
-from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
 from tracker_core.store.identity_db import IdentitySessionLocal
 from tracker_core.store.models import (
     OvernightSpot,
@@ -23,7 +22,7 @@ from tracker_core.store.models import (
     User,
 )
 from tracker_core.store.security import hash_password, hash_share_token, share_token_tenant
-from tracker_core.store.tenant_db_manager import current_tenant_id
+from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from . import test_public_share_media as _share_media
 from .conftest import Account
@@ -98,7 +97,7 @@ async def _seed(s, account: Account, **link_kw) -> dict:
 
 @pytest.mark.asyncio
 async def test_spot_after_delay_cutoff_is_hidden_and_not_servable(account: Account):
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         ctx = await _seed(s, account)
         view = await share_view.resolve(s, TOKEN, _request())
 
@@ -113,7 +112,7 @@ async def test_spot_after_delay_cutoff_is_hidden_and_not_servable(account: Accou
 
 @pytest.mark.asyncio
 async def test_unselected_place_or_spot_never_leaks(account: Account):
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         ctx = await _seed(s, account, delay_hours=0)
         view = await share_view.resolve(s, TOKEN, _request())
 
@@ -135,7 +134,7 @@ def _snap(coord: float, meters: int, lat: float | None = None) -> float:
 @pytest.mark.parametrize("blur", [0, 500])
 async def test_every_coordinate_blurred_iff_blur_on(account: Account, blur: int):
     raw = {"pos": (13.40123, 52.52037), "sel": (10.12345, 47.12345), "old": (11.12345, 48.12345)}
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         await _seed(s, account, blur_meters=blur)
         view = await share_view.resolve(s, TOKEN, _request())
         got = {
@@ -152,7 +151,7 @@ async def test_every_coordinate_blurred_iff_blur_on(account: Account, blur: int)
 
 @pytest.mark.asyncio
 async def test_password_gate(account: Account):
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         await _seed(s, account, password_hash=hash_password("pw"))
         link = await share_view.lookup(s, TOKEN)
 
@@ -178,7 +177,7 @@ async def test_password_gate(account: Account):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("token", [TOKEN, "tnttest_other"])
 async def test_inactive_or_unknown_link_404(account: Account, token: str):
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         await _seed(s, account, is_active=False)
         for call in (share_view.lookup(s, token), share_view.resolve(s, token, _request())):
             with pytest.raises(HTTPException) as e:
@@ -190,7 +189,7 @@ async def test_inactive_or_unknown_link_404(account: Account, token: str):
 async def test_past_share_end_clamps_window(account: Account):
     """No link expiry exists: an ended share range still resolves, clamped."""
     share_end = datetime.now(UTC) - timedelta(days=8)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         await _seed(s, account, delay_hours=0, share_started_at=share_end - timedelta(days=1), share_ended_at=share_end)
         view = await share_view.resolve(s, TOKEN, _request())
         assert view.end == share_end.replace(tzinfo=view.end.tzinfo)
@@ -214,7 +213,6 @@ async def test_share_db_routes_token_to_its_tenant(account: Account):
             async with IdentitySessionLocal() as id_s:
                 gen = get_share_db(f"{acc.tenant_id}_secret", id_s)
                 session = await anext(gen)
-                assert current_tenant_id.get() == acc.tenant_id
                 assert await session.scalar(select(User.email)) == acc.email
                 await gen.aclose()
     finally:

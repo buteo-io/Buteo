@@ -14,7 +14,6 @@ from tracker_core.store.security import hash_password
 
 @pytest.fixture
 async def client():
-    from tracker_core.store.core_db import init_core_db
     from tracker_core.store.identity_db import (
         IdentitySessionLocal,
         Tenant,
@@ -38,10 +37,6 @@ async def client():
         )
         id_s.add(tenant)
         await id_s.commit()
-
-    # Migrate tenant database
-    tenant_url = tenant_db_manager.get_tenant_url(tenant_id)
-    await init_core_db(tenant_url)
 
     # Create local User inside dynamic database
     async with tenant_db_manager.get_tenant_session(tenant_id) as s:

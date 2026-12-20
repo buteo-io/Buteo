@@ -15,8 +15,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import Headers
 from tracker_core.internal.appctx.config import AppConfig
-from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
 from tracker_core.store.models import OvernightSpot, Trip
+from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account
 
@@ -173,7 +173,7 @@ async def test_spot_media_and_trip_delete_keep_files_when_commit_fails(
         },
     )
     trip_id = r.json()["id"]
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         trip = (await s.execute(select(Trip).where(Trip.public_id == trip_id))).scalar_one()
         spot = OvernightSpot(
             user_id=account.user_id,

@@ -46,7 +46,7 @@ Browser      ──HTTPS──────▶  frontend (Nginx)              │
 - **Identity DB** (single, shared): `tenants` + `gps_devices` tables
 - **Tenant DB** (one per user): isolated SQLite file or PostgreSQL schema
 - `TenantDatabaseManager` resolves `tenant_id` from JWT claim → routes session to correct DB engine
-- `contextvars.ContextVar[str]` carries `current_tenant_id` within each async request context
+- `tenant_db_manager.get_tenant_session(tenant_id)` is the only way to open a tenant session; callers pass the tenant id explicitly (no ambient context)
 
 ## Auth Flow
 1. `POST /auth/login` → verify in identity DB → issue HS256 JWT → set `httpOnly` cookie

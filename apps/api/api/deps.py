@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
@@ -44,23 +43,11 @@ async def get_current_tenant_id(request: Request) -> str:
     )
 
 
-@asynccontextmanager
-async def _tenant_session(tenant_id: str) -> AsyncIterator[AsyncSession]:
-    from tracker_core.store.tenant_db_manager import current_tenant_id
-
-    token = current_tenant_id.set(tenant_id)
-    try:
-        async with tenant_db_manager.get_tenant_session(tenant_id) as session:
-            yield session
-    finally:
-        current_tenant_id.reset(token)
-
-
 async def get_db(
     tenant_id: str = Depends(get_current_tenant_id),
 ) -> AsyncIterator[AsyncSession]:
     """Yield an :class:`AsyncSession` scoped to the JWT tenant's database. Closed on return."""
-    async with _tenant_session(tenant_id) as session:
+    async with tenant_db_manager.get_tenant_session(tenant_id) as session:
         yield session
 
 
@@ -80,7 +67,7 @@ async def get_share_db(
     )
     if not known:
         raise HTTPException(status.HTTP_404_NOT_FOUND, LINK_NOT_FOUND)
-    async with _tenant_session(tenant_id) as session:
+    async with tenant_db_manager.get_tenant_session(tenant_id) as session:
         yield session
 
 
