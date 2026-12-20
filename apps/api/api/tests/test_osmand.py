@@ -10,6 +10,7 @@ from sqlalchemy import delete, select, update
 from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
 from tracker_core.store.identity_db import GPSDevice, IdentitySessionLocal
 from tracker_core.store.models import Device, Position
+from tracker_core.timeutil import as_utc
 
 from .conftest import Account
 
@@ -60,7 +61,7 @@ async def test_osmand_get_persists_fix(
     assert p.lon == pytest.approx(13.4)
     assert p.speed == pytest.approx(10 * 1.852)  # knots → km/h
     assert p.altitude == pytest.approx(42)
-    p_time = p.time_id.replace(tzinfo=UTC) if p.time_id.tzinfo is None else p.time_id
+    p_time = as_utc(p.time_id)
     assert p_time == datetime.fromtimestamp(1700000000, tz=UTC)
 
 
@@ -124,7 +125,7 @@ async def test_osmand_iso_timestamp(osmand_client: httpx.AsyncClient, account: A
     )
     assert r.status_code == 200
     rows = await _positions(account.device_id)
-    p_time = rows[0].time_id.replace(tzinfo=UTC) if rows[0].time_id.tzinfo is None else rows[0].time_id
+    p_time = as_utc(rows[0].time_id)
     assert p_time == datetime(2024, 5, 1, 12, 0, 0, tzinfo=UTC)
 
 
@@ -269,7 +270,7 @@ async def test_osmand_updates_last_seen(
     assert r.status_code == 200
     async with SessionLocal() as s:
         d = await s.get(Device, account.device_id)
-        d_last_seen = d.last_seen_at.replace(tzinfo=UTC) if d.last_seen_at.tzinfo is None else d.last_seen_at
+        d_last_seen = as_utc(d.last_seen_at)
         assert d_last_seen == datetime.fromtimestamp(1700000000, tz=UTC)
 
 
@@ -348,7 +349,7 @@ async def test_spike_filter_removes_isolated_out_and_back(
     rows = await _positions(account.device_id)
     # Should have A and C, but NOT B (spike filtered)
     assert len(rows) == 2, f"Expected 2 positions (A,C), got {len(rows)}: {[r.time_id for r in rows]}"
-    times = {r.time_id.replace(tzinfo=UTC) if r.time_id.tzinfo is None else r.time_id for r in rows}
+    times = {as_utc(r.time_id) for r in rows}
     dt_a = datetime.fromtimestamp(ts_a, tz=UTC)
     dt_b = datetime.fromtimestamp(ts_b, tz=UTC)
     dt_c = datetime.fromtimestamp(ts_c, tz=UTC)
