@@ -155,3 +155,39 @@ async def test_rescan_is_stable_for_revisits(authed: httpx.AsyncClient, account:
         assert r.status_code == 200, r.text
         assert r.json()["created"] == expected_created
         assert await _names(trip_db_id) == ["Overnight #1", "Overnight #2"]
+
+
+async def test_rescan_keeps_spot_selected_in_share_link(authed: httpx.AsyncClient, account: Account):
+    tid, trip_db_id = await _trip(authed, account)
+    async with SessionLocal() as s:
+        _night(s, account.device_id, BASE, 0.0, 45.0)
+        shared = _spot(account, trip_db_id, "Overnight #1", 45.1, BASE + timedelta(hours=8))
+        s.add_all([shared, _spot(account, trip_db_id, "Overnight #2", 45.1, BASE + timedelta(hours=8))])
+        await s.commit()
+        shared_public_id = shared.public_id
+
+    r = await authed.post(
+        "/share-links",
+        json={"trip_id": tid, "name": "Shared", "overnight_spot_ids": [str(shared_public_id)]},
+    )
+    assert r.status_code == 201, r.text
+
+    r = await authed.post(f"/trips/{tid}/overnight-spots/detect")
+    assert r.status_code == 200, r.text
+    assert await _names(trip_db_id) == ["Overnight #1", "Overnight #3"]
+
+
+async def test_trip_stats_counts_merged_stays(authed: httpx.AsyncClient, account: Account):
+    tid, _ = await _trip(authed, account)
+    async with SessionLocal() as s:
+        # two nights at the same place, away during the day in between → one merged stay
+        _night(s, account.device_id, BASE, 0.0, 45.0)
+        s.add(Position(device_id=account.device_id, time_id=BASE + timedelta(hours=12), lon=0.0, lat=45.1))
+        _night(s, account.device_id, BASE + timedelta(days=1), 0.0, 45.0)
+        await s.commit()
+
+    r = await authed.post(f"/trips/{tid}/overnight-spots/detect")
+    assert r.status_code == 200, r.text
+    assert r.json()["created"] == 1
+    stats = (await authed.get(f"/trips/{tid}/stats")).json()
+    assert stats["overnights"] == 1
