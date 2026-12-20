@@ -15,6 +15,7 @@ from tracker_core.store.ingest import (
     authorize,
     ingest_fixes,
 )
+from tracker_core.timeutil import as_utc
 
 logger = logging.getLogger(__name__)
 # 1 knot = 1.852 km/h. OsmAnd protocol transmits speed in knots; we store km/h.
@@ -72,8 +73,7 @@ def _parse_timestamp(raw: str | None) -> datetime:
             ts = datetime.fromisoformat(iso)
         except ValueError as e:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad timestamp") from e
-        if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=UTC)
+        ts = as_utc(ts)
     upper = datetime.now(tz=UTC) + _FUTURE_SLACK
     if ts < _MIN_TS or ts > upper:
         raise HTTPException(
