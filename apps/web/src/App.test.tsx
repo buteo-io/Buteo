@@ -223,6 +223,8 @@ describe("App", () => {
     expect(apiMock.tripPositions).toHaveBeenCalledWith("t1");
     expect(mapFn("setHistory")).toHaveBeenLastCalledWith([pos]);
     expect(screen.getByText("Detected 2 overnight spots")).toBeInTheDocument();
+    // stats count saved spots, so the trip list refetches them after a scan
+    await waitFor(() => expect(apiMock.tripStats).toHaveBeenCalledTimes(2));
     expect(document.querySelector(".map-active-trip-name")).toHaveTextContent(
       "Norway",
     );

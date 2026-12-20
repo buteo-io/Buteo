@@ -72,6 +72,16 @@ describe("useTrips", () => {
     },
   );
 
+  it("refreshStats refetches one trip's stats without reloading the list", async () => {
+    const result = await loaded();
+    api.tripStats.mockResolvedValue({ distance_km: 2 });
+    await act(async () => {
+      await result.current.refreshStats("t1");
+    });
+    expect(result.current.stats).toEqual({ t1: { distance_km: 2 } });
+    expect(api.trips).toHaveBeenCalledTimes(1);
+  });
+
   it("mutation errors propagate and skip the refetch", async () => {
     const result = await loaded();
     api.deleteTrip.mockRejectedValue(new Error("403"));
