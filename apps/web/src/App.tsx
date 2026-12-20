@@ -23,6 +23,7 @@ import { pluginRegistry } from "./plugins/registry";
 import { PinnedTip } from "./components/PinnedTip";
 import { useLivePoll } from "./hooks/useLivePoll";
 import { useShareLinks } from "./hooks/useShareLinks";
+import { useOvernightSpots } from "./hooks/useOvernightSpots";
 import { DetailsModal } from "./modals/DetailsModal";
 import { GalleryModal } from "./modals/GalleryModal";
 import {
@@ -84,9 +85,6 @@ export default function App() {
   >(null);
   const [galleryIdx, setGalleryIdx] = useState<number | null>(null);
   const [tripModal, setTripModal] = useState<TripModalState>(null);
-  const [tripModalOvernightSpots, setTripModalOvernightSpots] = useState<
-    OvernightSpot[]
-  >([]);
   const [overnightSpotModal, setOvernightSpotModal] =
     useState<OvernightSpotModalState>(null);
   const [detailsModal, setDetailsModal] =
@@ -152,6 +150,10 @@ export default function App() {
     void refreshTrips();
   }, [refreshPlaces, refreshTrips]);
   const shareLinks = useShareLinks(setErr);
+  // data = spots of the trip in the edit modal; load errors are ignored there.
+  const overnightSpots = useOvernightSpots(
+    tripModal?.mode === "edit" ? tripModal.trip.id : null,
+  );
 
   // ---- derived data ---------------------------------------------------------
 
@@ -481,7 +483,7 @@ export default function App() {
                   ),
                 });
 
-                const detection = await api.detectTripOvernightSpots(trip.id);
+                const detection = await overnightSpots.detect(trip.id);
                 if (detection.status === "updated" && detection.created > 0) {
                   showToast(
                     t("toasts.overnightSpotsDetected", {
@@ -520,9 +522,7 @@ export default function App() {
                   try {
                     setHistoryPts([]);
                     map.current?.setOvernightSpots([]);
-                    const detection = await api.detectTripOvernightSpots(
-                      tTrip.id,
-                    );
+                    const detection = await overnightSpots.detect(tTrip.id);
                     if (
                       detection.status === "updated" &&
                       detection.created > 0
@@ -551,16 +551,7 @@ export default function App() {
                 setErr(e instanceof Error ? e.message : String(e));
               }
             }}
-            onEdit={async (t) => {
-              setTripModalOvernightSpots([]);
-              setTripModal({ mode: "edit", trip: t });
-              try {
-                const spots = await api.tripOvernightSpots(t.id);
-                setTripModalOvernightSpots(spots);
-              } catch {
-                /* fetch errors ignored; modal still opens without overnight spots */
-              }
-            }}
+            onEdit={(t) => setTripModal({ mode: "edit", trip: t })}
             onShare={(trip, shareLinkId) => {
               if (shareLinkId) {
                 setPrefilledShareLinkId(shareLinkId);
@@ -945,7 +936,7 @@ export default function App() {
           }
         }}
         onSubmit={async (body, id) => {
-          const updated = await api.updateOvernightSpot(id, body);
+          const updated = await overnightSpots.update(id, body);
           showToast(t("toasts.overnightSpotUpdated", { name: updated.name }));
           setOvernightSpotModal(null);
           // Refresh overnight spots on map if trip is open
@@ -961,7 +952,7 @@ export default function App() {
       <TripModal
         state={tripModal}
         device={device}
-        overnightSpots={tripModalOvernightSpots}
+        overnightSpots={overnightSpots.data}
         onClose={() => setTripModal(null)}
         onDelete={async (id) => {
           try {
@@ -998,7 +989,7 @@ export default function App() {
               try {
                 setHistoryPts([]);
                 map.current?.setOvernightSpots([]);
-                const detection = await api.detectTripOvernightSpots(id);
+                const detection = await overnightSpots.detect(id);
                 if (detection.status === "updated" && detection.created > 0) {
                   showToast(
                     t("toasts.overnightSpotsDetected", {
