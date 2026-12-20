@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import logging
-import shutil
 from datetime import UTC, datetime
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
@@ -15,12 +13,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core import analytics
 from tracker_core.features import Feature
-from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.queries import positions_in_window_capped
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import Device, Entity, OvernightSpot, Place, Trip, User
 from tracker_core.store.models import place_trips as place_trips_t
 
+from .. import media_utils
 from ..deps import current_user, get_db, own_device, own_trip, require_feature
 from ..schemas import PositionOut, UTCModel
 from .analytics import _attach
@@ -275,28 +273,10 @@ async def delete_trip(
         select(OvernightSpot).where(OvernightSpot.trip_id == t.id),
     )
     spots = spots_stmt.scalars().all()
-    data_dir = AppConfig.data_dir or "/data"
-    for spot in spots:
-        media_dir = Path(data_dir) / "uploads" / str(spot.user_id) / str(spot.public_id)
-        if media_dir.exists() and media_dir.is_dir():
-            try:
-                shutil.rmtree(media_dir)
-                logger.info(
-                    "trip_delete_media_dir user_id=%s spot_id=%s path=%s",
-                    user.id,
-                    spot.public_id,
-                    media_dir,
-                )
-            except Exception as e:
-                logger.error(
-                    "trip_delete_media_dir_failed user_id=%s spot_id=%s path=%s error=%s",
-                    user.id,
-                    spot.public_id,
-                    media_dir,
-                    e,
-                )
     await db.delete(t)
     await db.commit()
+    for spot in spots:
+        media_utils.purge(spot)
     logger.info("trip_delete user_id=%s trip_id=%s", user.id, trip_id)
 
 

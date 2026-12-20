@@ -17,6 +17,8 @@ from tracker_core.store.tenant_db_manager import tenant_db_manager
 # Re-export ownership helpers so existing `from ..deps import own_device` works.
 from .ownership import (  # noqa: F401
     own_device,
+    own_media,
+    own_overnight_spot,
     own_place,
     own_trip,
 )

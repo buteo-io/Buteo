@@ -3,35 +3,25 @@
 from __future__ import annotations
 
 import logging
-import uuid
 from datetime import datetime
-from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.features import Feature
-from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.overnight_service import detect_and_persist_overnights
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import (
-    Device,
-    Entity,
     OvernightSpot,
     OvernightSpotMedia,
     Trip,
     User,
 )
 
-from ..deps import current_user, get_db, own_trip, require_feature
+from .. import media_utils
+from ..deps import current_user, get_db, own_overnight_spot, own_trip, require_feature
 from ..limiter import limiter
-from ..media_utils import (
-    ALLOWED_IMAGE_MIMES,
-    ALLOWED_MIMES,
-    ALLOWED_VIDEO_MIMES,
-    save_upload_file,
-)
 from ..schemas import UTCModel
 
 logger = logging.getLogger(__name__)
@@ -88,31 +78,6 @@ def _media_out(m: OvernightSpotMedia) -> OvernightSpotMediaOut:
         size_bytes=m.size_bytes,
         created_at=m.created_at.isoformat(),
     )
-
-
-def _get_media_dir(spot: OvernightSpot) -> Path:
-    data_dir = AppConfig.data_dir or "/data"
-    return Path(data_dir) / "uploads" / str(spot.user_id) / str(spot.public_id)
-
-
-async def _own_overnight_spot(
-    db: AsyncSession,
-    user: User,
-    spot_id: PrefixUUID,
-) -> tuple[OvernightSpot, PrefixUUID]:
-    """Fetch overnight spot and verify ownership via trip -> device -> user."""
-    row = (
-        await db.execute(
-            select(OvernightSpot, Trip.public_id)
-            .join(Trip, Trip.id == OvernightSpot.trip_id)
-            .join(Device, Device.id == Trip.device_id)
-            .join(Entity, Entity.id == Device.entity_id)
-            .where(OvernightSpot.public_id == spot_id, Entity.user_id == user.id),
-        )
-    ).first()
-    if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "overnight spot not found")
-    return row
 
 
 def _out(
@@ -211,7 +176,7 @@ async def update_overnight_spot(
     _: None = Depends(require_feature(Feature.CAN_WRITE)),
 ):
     """Update overnight spot name and notes. Cannot delete overnight spots."""
-    spot, trip_public_id = await _own_overnight_spot(db, user, spot_id)
+    spot, trip_public_id = await own_overnight_spot(db, user, spot_id)
     spot.name = body.name
     spot.notes = body.notes
     await db.commit()
@@ -239,7 +204,7 @@ async def list_overnight_spot_media(
     db: AsyncSession = Depends(get_db),
 ):
     """List all media for an overnight spot."""
-    spot, _ = await _own_overnight_spot(db, user, spot_id)
+    spot, _ = await own_overnight_spot(db, user, spot_id)
     rows = (
         await db.scalars(
             select(OvernightSpotMedia)
@@ -264,55 +229,11 @@ async def upload_overnight_spot_media(
     _: None = Depends(require_feature(Feature.CAN_WRITE)),
 ):
     """Upload media (image/video) to an overnight spot."""
-    spot, _ = await _own_overnight_spot(db, user, spot_id)
-
-    if file.content_type not in ALLOWED_MIMES:
-        raise HTTPException(400, "file type not allowed")
-
-    if file.content_type in ALLOWED_IMAGE_MIMES:
-        max_size = AppConfig.max_image_size_mb * 1024 * 1024
-    elif file.content_type in ALLOWED_VIDEO_MIMES:
-        max_size = AppConfig.max_video_size_mb * 1024 * 1024
-    else:
-        max_size = AppConfig.max_audio_size_mb * 1024 * 1024
-
-    if file.content_type in ALLOWED_IMAGE_MIMES:
-        media_type = "image"
-    elif file.content_type in ALLOWED_VIDEO_MIMES:
-        media_type = "video"
-    else:
-        media_type = "audio"
-    ext = {
-        "image/jpeg": "jpg",
-        "image/png": "png",
-        "image/webp": "webp",
-        "image/heic": "heic",
-        "image/heif": "heif",
-        "video/mp4": "mp4",
-        "video/quicktime": "mov",
-        "video/x-msvideo": "avi",
-        "audio/mpeg": "mp3",
-        "audio/mp3": "mp3",
-        "audio/wav": "wav",
-        "audio/ogg": "ogg",
-        "audio/webm": "webm",
-        "audio/x-m4a": "m4a",
-    }.get(file.content_type, "bin")
-    stored_filename = f"{uuid.uuid4()}.{ext}"
-
-    media_dir = _get_media_dir(spot)
-    media_dir.mkdir(parents=True, exist_ok=True)
-    file_path = media_dir / stored_filename
-    size_bytes = await save_upload_file(file, file_path, max_size, file.content_type)
-
+    spot, _ = await own_overnight_spot(db, user, spot_id)
     m = OvernightSpotMedia(
         overnight_spot_id=spot.id,
         user_id=user.id,
-        filename_original=file.filename or "unknown",
-        filename_stored=stored_filename,
-        media_type=media_type,
-        mime_type=file.content_type,
-        size_bytes=size_bytes,
+        **await media_utils.save(spot, file),
     )
     db.add(m)
     await db.commit()
@@ -334,7 +255,7 @@ async def delete_overnight_spot_media(
     _: None = Depends(require_feature(Feature.CAN_WRITE)),
 ):
     """Delete a media item from an overnight spot."""
-    spot, _ = await _own_overnight_spot(db, user, spot_id)
+    spot, _ = await own_overnight_spot(db, user, spot_id)
     m = await db.scalar(
         select(OvernightSpotMedia).where(
             OvernightSpotMedia.public_id == media_id,
@@ -345,13 +266,9 @@ async def delete_overnight_spot_media(
     if not m:
         raise HTTPException(404, "media not found")
 
-    media_dir = _get_media_dir(spot)
-    file_path = media_dir / m.filename_stored
-    if file_path.exists():
-        file_path.unlink()
-
     await db.delete(m)
     await db.commit()
+    media_utils.delete(spot, m)
     logger.info(
         "overnight_spot_media_delete user_id=%s spot_id=%s media_id=%s",
         user.id,

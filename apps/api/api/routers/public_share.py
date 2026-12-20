@@ -6,7 +6,6 @@ import hashlib
 import hmac
 import logging
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse
@@ -19,17 +18,16 @@ from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import (
     OvernightSpot,
     OvernightSpotMedia,
-    Place,
     PlaceMedia,
     Position,
     ShareLink,
-    share_link_overnight_spots,
-    share_link_places,
 )
 from tracker_core.store.security import hash_share_token, verify_password
 
+from .. import media_utils
 from ..deps import get_db
 from ..limiter import limiter
+from ..ownership import resolve_media_owner
 from ..schemas import UTCModel
 
 logger = logging.getLogger(__name__)
@@ -443,70 +441,20 @@ async def serve_share_media(
 
     _check_share_password_auth(link, request)
 
-    # Check PlaceMedia first
-    media_stmt = await db.execute(
-        select(PlaceMedia).where(PlaceMedia.public_id == media_id),
-    )
-    media = media_stmt.scalar_one_or_none()
-    entity = None
-
-    if media:
-        place_stmt = await db.execute(
-            select(Place)
-            .join(share_link_places, share_link_places.c.place_id == Place.id)
-            .where(
-                Place.id == media.place_id,
-                share_link_places.c.share_link_id == link.id,
-            ),
-        )
-        place = place_stmt.scalar_one_or_none()
-        if place:
-            entity = place
-
-    # Check OvernightSpotMedia if not found in places
-    if not entity:
-        media_stmt = await db.execute(
-            select(OvernightSpotMedia).where(OvernightSpotMedia.public_id == media_id),
-        )
-        media = media_stmt.scalar_one_or_none()
-        if media:
-            spot_stmt = await db.execute(
-                select(OvernightSpot)
-                .join(
-                    share_link_overnight_spots,
-                    share_link_overnight_spots.c.overnight_spot_id == OvernightSpot.id,
-                )
-                .where(
-                    OvernightSpot.id == media.overnight_spot_id,
-                    share_link_overnight_spots.c.share_link_id == link.id,
-                ),
-            )
-            spot = spot_stmt.scalar_one_or_none()
-            if spot:
-                # Calculate effective share window end
-                now_utc = datetime.now(UTC)
-                _, end = _effective_share_window(link, now_utc)
-
-                # If OvernightSpotMedia, check delay limit
-                if spot.last_stay_at is not None:
-                    spot_last_stay = _align_timezone(spot.last_stay_at, end)
-                    if spot_last_stay > end:
-                        raise HTTPException(
-                            status.HTTP_404_NOT_FOUND,
-                            "Media not found",
-                        )
-
-                entity = spot
-
+    media, entity = await resolve_media_owner(db, media_id, share_link_id=link.id)
     if not media or not entity:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Media not found")
 
-    data_dir = AppConfig.data_dir or "/data"
-    media_dir = Path(data_dir) / "uploads" / str(entity.user_id) / str(entity.public_id)
-    file_path = media_dir / media.filename_stored
+    # Overnight spots stay hidden until the share window (incl. delay) has passed their last stay.
+    if isinstance(entity, OvernightSpot) and entity.last_stay_at is not None:
+        _, end = _effective_share_window(link, datetime.now(UTC))
+        if _align_timezone(entity.last_stay_at, end) > end:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Media not found")
 
-    if not file_path.resolve().is_relative_to(Path(data_dir).resolve()):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
+    try:
+        file_path = media_utils.path(entity, media)
+    except media_utils.MediaPathError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found") from None
 
     if not file_path.exists():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
