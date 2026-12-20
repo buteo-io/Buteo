@@ -19,3 +19,7 @@ export function fmtDuration(s: number): string {
   const m = Math.round((s - h * 3600) / 60);
   return `${h}h ${m}m`;
 }
+
+export function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
