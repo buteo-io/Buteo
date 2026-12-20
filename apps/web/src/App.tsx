@@ -1,40 +1,48 @@
-// Top-level orchestrator. Owns global app state and wires children together.
-// All UI lives in components/ and panels/.
+// Top-level orchestrator: calls the per-domain data hooks, wires them to the
+// map and to children, and renders the layout. UI lives in components/,
+// panels/ and modals/; server data lives in hooks/.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, Place, OvernightSpot, MAX_ANALYTICS_POINTS } from "./api";
+import { api, Place, OvernightSpot } from "./api";
 import { useAuth } from "./auth";
 import { useTheme } from "./hooks/useTheme";
-import { ColorMode } from "./components/Map";
 import { useDateRange } from "./contexts/DateRangeContext";
 import { useEntity } from "./contexts/EntityContext";
 import { useMapState } from "./contexts/MapStateContext";
 import { Sidebar, Tab } from "./components/Sidebar";
 import { pluginRegistry } from "./plugins/registry";
 import { PinnedTip } from "./components/PinnedTip";
+import { DeviceSwitcher } from "./components/DeviceSwitcher";
+import { MapModeButtons } from "./components/MapModeButtons";
+import { TrackColorControls } from "./components/TrackColorControls";
 import { useLivePoll } from "./hooks/useLivePoll";
+import { useMapBindings } from "./hooks/useMapBindings";
 import { useHistory } from "./hooks/useHistory";
 import { useModalState } from "./hooks/useModalState";
+import { useOvernightSpots } from "./hooks/useOvernightSpots";
 import { usePlaces } from "./hooks/usePlaces";
 import { useShareLinks } from "./hooks/useShareLinks";
 import { useTrips } from "./hooks/useTrips";
-import { useOvernightSpots } from "./hooks/useOvernightSpots";
+import { DateRangeModal } from "./modals/DateRangeModal";
 import { DetailsModal } from "./modals/DetailsModal";
+import { EntityDetailsModal } from "./modals/EntityDetailsModal";
 import { GalleryModal } from "./modals/GalleryModal";
 import { OvernightSpotModal } from "./modals/OvernightSpotModal";
 import { PlaceModal } from "./modals/PlaceModal";
 import { TripModal } from "./modals/TripModal";
-import { EntityDetailsModal } from "./modals/EntityDetailsModal";
-import { Modal } from "./components/Modal";
-import { MapGearIcon } from "./components/MapGearIcon";
+import { AlarmsPanel } from "./panels/AlarmsPanel";
 import { DevicesPanel } from "./panels/DevicesPanel";
 import { ExportPanel } from "./panels/ExportPanel";
 import { PlacesPanel } from "./panels/PlacesPanel";
 import { SettingsPanel } from "./panels/SettingsPanel";
 import { SharePanel } from "./panels/SharePanel";
 import { TripsPanel } from "./panels/TripsPanel";
-import { getRangePresets, toLocalInput } from "./utils/time";
+import { errorMessage } from "./utils/format";
+import { toLocalInput } from "./utils/time";
+
+const toCoords = (pts: { lon: number; lat: number }[]) =>
+  pts.map((p) => [p.lon, p.lat] as [number, number]);
 
 export default function App() {
   useTheme(); // Initialize global theme
@@ -57,13 +65,22 @@ export default function App() {
     setDetailsPos,
   } = useMapState();
 
-  // server data
+  // ---- ui state -------------------------------------------------------------
 
-  // ui state
   const [tab, setTab] = useState<Tab>("map");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pickPlace, setPickPlace] = useState(false);
-  const [deviceModalOpen, setDeviceModalOpen] = useState(false);
-  const [colorDropdownOpen, setColorDropdownOpen] = useState(false);
+  // Selected trip drives the optional "only places linked to this trip"
+  // filter on the Places panel + map.
+  const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
+  const [expandedTripId, setExpandedTripId] = useState<string | null>(null);
+  const [placesFilterByTrip, setPlacesFilterByTrip] = useState(false);
+  const [prefilledTripId, setPrefilledTripId] = useState<string | null>(null);
+  const [prefilledShareLinkId, setPrefilledShareLinkId] = useState<
+    string | null
+  >(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const {
     modal,
     gallery,
@@ -72,20 +89,29 @@ export default function App() {
     openGallery,
     closeGallery,
   } = useModalState();
-  // Selected trip drives the optional "only places linked to this trip"
-  // filter on the Places panel + map.
-  const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
-  const [expandedTripId, setExpandedTripId] = useState<string | null>(null);
-  const [prefilledTripId, setPrefilledTripId] = useState<string | null>(null);
-  const [prefilledShareLinkId, setPrefilledShareLinkId] = useState<
-    string | null
-  >(null);
-  const [placesFilterByTrip, setPlacesFilterByTrip] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
 
-  // panel open/close.
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  // ---- server data ----------------------------------------------------------
+
+  const places = usePlaces(setErr);
+  const trips = useTrips(setErr);
+  const shareLinks = useShareLinks(setErr);
+  // data = spots of the trip in the edit modal; load errors are ignored there.
+  const overnightSpots = useOvernightSpots(
+    modal.kind === "trip" && modal.state.mode === "edit"
+      ? modal.state.trip.id
+      : null,
+  );
+  const history = useHistory(device?.id ?? null, fromIso, toIso, setErr);
+  const latest = useLivePoll({
+    deviceId: device?.id ?? null,
+    deviceName: device?.name ?? null,
+    imei: device?.imei,
+    enabled: mode === "live",
+    map,
+    onError: setErr,
+  });
+
+  // ---- helpers --------------------------------------------------------------
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -97,16 +123,58 @@ export default function App() {
     setSidebarOpen(false);
   }, []);
 
-  // ---- initial loads --------------------------------------------------------
+  const resetTripSelection = useCallback(() => {
+    setSelectedTripId(null);
+    setExpandedTripId(null);
+    setPlacesFilterByTrip(false);
+    map.current?.setOvernightSpots([]);
+  }, [map]);
 
-  const places = usePlaces(setErr);
-  const trips = useTrips(setErr);
-  const shareLinks = useShareLinks(setErr);
-  // data = spots of the trip in the edit modal; load errors are ignored there.
-  const overnightSpots = useOvernightSpots(
-    modal.kind === "trip" && modal.state.mode === "edit"
-      ? modal.state.trip.id
-      : null,
+  const loadHistory = useCallback(async () => {
+    if (!device) return;
+    setErr(null);
+    const pts = await history.reload();
+    if (mode === "history" && pts?.length && map.current) {
+      map.current.fitTo(toCoords(pts));
+    }
+  }, [device, history, mode, map]);
+
+  // Re-runs overnight detection, then puts the trip's track and spots on the
+  // map. Throws on failure. `quiet` skips the cooldown/race toasts.
+  const loadTripOntoMap = async (tripId: string, quiet = false) => {
+    const d = await overnightSpots.detect(tripId);
+    if (d.status === "updated" && d.created > 0) {
+      showToast(t("toasts.overnightSpotsDetected", { count: d.created }));
+    } else if (!quiet && d.status === "cooldown") {
+      showToast(t("toasts.cooldown"));
+    } else if (!quiet && d.status === "race_lost") {
+      showToast(t("toasts.raceLost"));
+    }
+    const pts = await history.loadTrip(tripId);
+    const spots = await api.tripOvernightSpots(tripId);
+    map.current?.setOvernightSpots(spots);
+    return pts;
+  };
+
+  const refreshMapSpots = async () => {
+    if (selectedTripId && map.current) {
+      const spots = await api.tripOvernightSpots(selectedTripId);
+      map.current.setOvernightSpots(spots);
+    }
+  };
+
+  const deletePlace = useCallback(
+    async (id: string, name: string) => {
+      try {
+        await places.remove(id);
+        showToast(t("toasts.placeDeleted", { name }));
+        closeModal("details");
+        map.current?.setSelectedMarker(null, null);
+      } catch (e: unknown) {
+        setErr(errorMessage(e));
+      }
+    },
+    [places, showToast, t, closeModal, map],
   );
 
   // ---- derived data ---------------------------------------------------------
@@ -118,110 +186,45 @@ export default function App() {
 
   const activeSegment = selectedTripId ? "trip" : mode;
 
-  // Places shown in the side list: only the trip filter applies. Hidden tags
-  // still appear so the user can un-hide them.
-  const listPlaces = useMemo(() => {
-    return places.data.filter((p) => {
-      if (placesFilterByTrip && selectedTripId) {
-        if (!p.trip_ids.includes(selectedTripId)) return false;
-      }
-      return true;
-    });
-  }, [places.data, placesFilterByTrip, selectedTripId]);
+  // Places shown on the map: only the trip filter applies.
+  const visiblePlaces = useMemo(
+    () =>
+      placesFilterByTrip && selectedTripId
+        ? places.data.filter((p) => p.trip_ids.includes(selectedTripId))
+        : places.data,
+    [places.data, placesFilterByTrip, selectedTripId],
+  );
 
-  // Places shown on the map: also filter out hidden categories / uncategorized.
-  const visiblePlaces = listPlaces;
-
-  // ---- device-scoped fetches ------------------------------------------------
-
-  const history = useHistory(device?.id ?? null, fromIso, toIso, setErr);
-  const loadHistory = useCallback(async () => {
-    if (!device) return;
-    setErr(null);
-    const pts = await history.reload();
-    if (mode === "history" && pts?.length && map.current) {
-      map.current.fitTo(pts.map((p) => [p.lon, p.lat] as [number, number]));
-    }
-  }, [device, history, mode, map]);
+  // ---- effects --------------------------------------------------------------
 
   useEffect(() => {
     if (!device) return;
-    setSelectedTripId(null);
-    setExpandedTripId(null);
-    setPlacesFilterByTrip(false);
-    map.current?.setOvernightSpots([]);
+    resetTripSelection();
     map.current?.clearHistory();
     void loadHistory();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [device?.id]);
 
-  const latest = useLivePoll({
-    deviceId: device?.id ?? null,
-    deviceName: device?.name ?? null,
-    imei: device?.imei,
-    enabled: mode === "live",
-    map,
-    onError: setErr,
-  });
-
-  // ---- map effects ----------------------------------------------------------
-
+  // Leaving live mode keeps the trip selection; entering it clears it.
   useEffect(() => {
-    map.current?.setPlaces(visiblePlaces);
-  }, [visiblePlaces, map]);
+    if (mode === "live") resetTripSelection();
+  }, [mode, resetTripSelection]);
 
-  useEffect(() => {
-    if (!map.current) return;
-    if (mode === "history") {
-      map.current.setHistory(history.data);
-      if (history.data.length) {
-        map.current.fitTo(
-          history.data.map((p) => [p.lon, p.lat] as [number, number]),
-        );
-      }
-    } else {
-      map.current.clearHistory();
-    }
-  }, [history.data, mode, map]);
-
-  // Live device marker is only meaningful in live mode. Drop it when the user
-  // switches to history (which includes opening a trip) so the stale "current
-  // position" doesn't bleed into past-route views.
-  useEffect(() => {
-    if (mode !== "live") {
-      map.current?.setDevice(null);
-    } else {
-      setSelectedTripId(null);
-      setExpandedTripId(null);
-      setPlacesFilterByTrip(false);
-      map.current?.setOvernightSpots([]);
-    }
-  }, [mode, map]);
-
-  useEffect(() => {
-    map.current?.setColorMode(colorMode);
-  }, [colorMode, map]);
-
-  useEffect(() => {
-    const m = map.current;
-    if (!m) return;
-    m.onHistoryClick((pos) => {
-      setPinned(pos);
-      setPinnedXY(pos ? m.project(pos.lon, pos.lat) : null);
-    });
-    return () => m.onHistoryClick(null);
-  }, [map, history.data, setPinned, setPinnedXY]);
-
-  useEffect(() => {
-    const m = map.current;
-    if (!m) return;
-    m.onPlaceAction(async (action, place) => {
+  const onPick = useMemo(
+    () =>
+      pickPlace
+        ? (lon: number, lat: number) => {
+            setPickPlace(false);
+            openModal({ kind: "place", state: { mode: "create", lon, lat } });
+          }
+        : null,
+    [pickPlace, openModal],
+  );
+  const onPlaceAction = useCallback(
+    async (action: "edit" | "delete" | "view", place: Place | null) => {
       if (action === "view") {
-        if (!place) {
-          closeModal("details");
-        } else {
-          openModal({ kind: "details", state: { type: "place", place } });
-        }
+        if (!place) closeModal("details");
+        else openModal({ kind: "details", state: { type: "place", place } });
       } else if (place) {
         if (action === "edit") {
           openModal({ kind: "place", state: { mode: "edit", place } });
@@ -229,79 +232,39 @@ export default function App() {
           action === "delete" &&
           confirm(t("places.confirmDelete", { name: place.name }))
         ) {
-          try {
-            await places.remove(place.id);
-            showToast(t("toasts.placeDeleted", { name: place.name }));
-            closeModal("details");
-            map.current?.setSelectedMarker(null, null);
-          } catch (e: unknown) {
-            setErr(e instanceof Error ? e.message : String(e));
-          }
+          await deletePlace(place.id, place.name);
         }
       }
-    });
-    return () => m.onPlaceAction(null);
-  }, [map, showToast, places, t, openModal, closeModal]);
-
-  useEffect(() => {
-    const m = map.current;
-    if (!m) return;
-    m.onOvernightAction((action, spot) => {
+    },
+    [deletePlace, t, openModal, closeModal],
+  );
+  const onOvernightAction = useCallback(
+    (action: "edit" | "view", spot: OvernightSpot | null) => {
       if (action === "view") {
-        if (!spot) {
-          closeModal("details");
-        } else {
+        if (!spot) closeModal("details");
+        else
           openModal({
             kind: "details",
             state: { type: "overnight-spot", spot },
           });
-        }
-      } else if (spot) {
-        if (action === "edit") {
-          openModal({ kind: "overnightSpot", spot });
-        }
+      } else if (spot && action === "edit") {
+        openModal({ kind: "overnightSpot", spot });
       }
-    });
-    return () => m.onOvernightAction(null);
-  }, [map, trips.data, openModal, closeModal]);
-
-  useEffect(() => {
-    const m = map.current;
-    if (!m) return;
-    if (!pinned) {
-      m.onMapMove(null);
-      return;
-    }
-    m.onMapMove(() => setPinnedXY(m.project(pinned.lon, pinned.lat)));
-    return () => m.onMapMove(null);
-  }, [pinned, map, setPinnedXY]);
-
-  useEffect(() => {
-    if (mode !== "history") {
-      setPinned(null);
-      setPinnedXY(null);
-    }
-  }, [mode, setPinned, setPinnedXY]);
-
-  useEffect(() => {
-    if (!map.current) return;
-    if (!pickPlace) {
-      map.current.onMapClick(null);
-      return;
-    }
-    map.current.onMapClick((lon, lat) => {
-      setPickPlace(false);
-      openModal({ kind: "place", state: { mode: "create", lon, lat } });
-    });
-  }, [pickPlace, map, openModal]);
+    },
+    [openModal, closeModal],
+  );
+  useMapBindings({
+    places: visiblePlaces,
+    track: history.data,
+    onPick,
+    onPlaceAction,
+    onOvernightAction,
+  });
 
   // ---- handlers -------------------------------------------------------------
 
   const onApplyRange = async () => {
-    setSelectedTripId(null);
-    setExpandedTripId(null);
-    setPlacesFilterByTrip(false);
-    map.current?.setOvernightSpots([]);
+    resetTripSelection();
     setMode("history");
     closeOverlay();
     closeModal("dateRange");
@@ -322,7 +285,7 @@ export default function App() {
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 100);
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(errorMessage(e));
     }
   };
 
@@ -334,19 +297,11 @@ export default function App() {
         tab={tab}
         setTab={(t) => {
           setPickPlace(false);
-          if (t === "map") {
-            setTab("map");
-            setSidebarOpen(false);
-          } else {
-            setTab(t);
-            setSidebarOpen(true);
-          }
+          setTab(t);
+          setSidebarOpen(t !== "map");
         }}
         open={sidebarOpen}
-        onClose={() => {
-          setTab("map");
-          setSidebarOpen(false);
-        }}
+        onClose={closeOverlay}
         email={me?.email}
         onLogout={logout}
         headerAction={
@@ -412,9 +367,7 @@ export default function App() {
             selectedTripId={expandedTripId}
             filterByTrip={placesFilterByTrip}
             onToggleFilterByTrip={() => setPlacesFilterByTrip((v) => !v)}
-            onClose={() => {
-              setExpandedTripId(null);
-            }}
+            onClose={() => setExpandedTripId(null)}
             onFlyToPlace={(p) => {
               map.current?.flyTo(p.lon, p.lat, 14);
               closeOverlay();
@@ -433,81 +386,35 @@ export default function App() {
                     trip.ended_at ? new Date(trip.ended_at) : new Date(),
                   ),
                 });
-
-                const detection = await overnightSpots.detect(trip.id);
-                if (detection.status === "updated" && detection.created > 0) {
-                  showToast(
-                    t("toasts.overnightSpotsDetected", {
-                      count: detection.created,
-                    }),
-                  );
-                } else if (detection.status === "cooldown") {
-                  showToast(t("toasts.cooldown"));
-                } else if (detection.status === "race_lost") {
-                  showToast(t("toasts.raceLost"));
-                }
-
-                const pts = await history.loadTrip(trip.id);
-
-                const spots = await api.tripOvernightSpots(trip.id);
-                if (map.current) {
-                  map.current.setOvernightSpots(spots);
-                }
-
-                if (pts.length && map.current) {
-                  map.current.fitTo(
-                    pts.map((p) => [p.lon, p.lat] as [number, number]),
-                  );
-                }
+                const pts = await loadTripOntoMap(trip.id);
+                if (pts.length) map.current?.fitTo(toCoords(pts));
               } catch (e: unknown) {
-                setErr(e instanceof Error ? e.message : String(e));
+                setErr(errorMessage(e));
               }
             }}
-            onEnd={async (tTrip) => {
+            onEnd={async (trip) => {
               try {
-                await trips.end(tTrip.id);
-                showToast(t("toasts.tripEnded", { name: tTrip.name }));
-                if (selectedTripId === tTrip.id && mode === "history") {
-                  try {
-                    history.clear();
-                    map.current?.setOvernightSpots([]);
-                    const detection = await overnightSpots.detect(tTrip.id);
-                    if (
-                      detection.status === "updated" &&
-                      detection.created > 0
-                    ) {
-                      showToast(
-                        t("toasts.overnightSpotsDetected", {
-                          count: detection.created,
-                        }),
-                      );
-                    }
-                    await history.loadTrip(tTrip.id);
-                    const spots = await api.tripOvernightSpots(tTrip.id);
-                    if (map.current) {
-                      map.current.setOvernightSpots(spots);
-                    }
-                    setRange({
-                      from: toLocalInput(new Date(tTrip.started_at)),
-                      to: toLocalInput(new Date()),
-                    });
-                  } catch (e: unknown) {
-                    setErr(e instanceof Error ? e.message : String(e));
-                  }
+                await trips.end(trip.id);
+                showToast(t("toasts.tripEnded", { name: trip.name }));
+                if (selectedTripId === trip.id && mode === "history") {
+                  history.clear();
+                  map.current?.setOvernightSpots([]);
+                  await loadTripOntoMap(trip.id, true);
+                  setRange({
+                    from: toLocalInput(new Date(trip.started_at)),
+                    to: toLocalInput(new Date()),
+                  });
                 }
               } catch (e: unknown) {
-                setErr(e instanceof Error ? e.message : String(e));
+                setErr(errorMessage(e));
               }
             }}
-            onEdit={(t) =>
-              openModal({ kind: "trip", state: { mode: "edit", trip: t } })
+            onEdit={(trip) =>
+              openModal({ kind: "trip", state: { mode: "edit", trip } })
             }
             onShare={(trip, shareLinkId) => {
-              if (shareLinkId) {
-                setPrefilledShareLinkId(shareLinkId);
-              } else {
-                setPrefilledTripId(trip.id);
-              }
+              if (shareLinkId) setPrefilledShareLinkId(shareLinkId);
+              else setPrefilledTripId(trip.id);
               setTab("share");
             }}
             onCopyShare={async (linkId) => {
@@ -522,23 +429,7 @@ export default function App() {
             }}
           />
         )}
-        {tab === "alarms" && (
-          <div
-            style={{
-              padding: "2rem 1.5rem",
-              textAlign: "center",
-              color: "var(--text-muted, #888)",
-            }}
-          >
-            <p style={{ fontSize: "1.5rem", marginBottom: "0.5rem" }}>🔔</p>
-            <p style={{ fontWeight: 600, marginBottom: "0.25rem" }}>
-              Alarms — coming soon
-            </p>
-            <p style={{ fontSize: "0.875rem" }}>
-              Geofence, motion, and power alerts will appear here.
-            </p>
-          </div>
-        )}
+        {tab === "alarms" && <AlarmsPanel />}
         {tab === "share" && (
           <SharePanel
             shareLinks={shareLinks.data}
@@ -570,204 +461,38 @@ export default function App() {
         <div className="map" ref={mapContainerRef} />
 
         <div className="map-device-control-group">
-          {device && (
-            <>
-              <button
-                type="button"
-                className="map-device-badge"
-                onClick={() => setDeviceModalOpen((prev) => !prev)}
-              >
-                {device.name}
-                <span className="dropdown-arrow">▼</span>
-              </button>
-              {deviceModalOpen && (
-                <>
-                  <div
-                    className="dropdown-backdrop"
-                    onClick={() => setDeviceModalOpen(false)}
-                  />
-                  <div className="map-device-dropdown">
-                    <div className="map-device-dropdown-subtitle">
-                      {t("devices.availableDevices")}
-                    </div>
-                    <div className="map-device-dropdown-list">
-                      {devices.length > 0 ? (
-                        devices.map((d) => (
-                          <button
-                            key={d.id}
-                            type="button"
-                            className={`map-device-dropdown-item ${device?.id === d.id ? "active" : ""}`}
-                            onClick={() => {
-                              setDevice(d);
-                              setDeviceModalOpen(false);
-                            }}
-                          >
-                            <span className="name">{d.name}</span>
-                            <span className="imei">{d.imei}</span>
-                          </button>
-                        ))
-                      ) : (
-                        <div
-                          className="empty"
-                          style={{
-                            textAlign: "center",
-                            padding: "12px 0",
-                            fontSize: "12px",
-                          }}
-                        >
-                          {t("devices.noDevices")}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </>
-              )}
-            </>
-          )}
-          <div className="map-mode-buttons">
-            <button
-              type="button"
-              className={`map-mode-btn live ${activeSegment === "live" ? "active" : ""}`}
-              onClick={async () => {
-                if (mode !== "live") {
-                  setMode("live");
-                } else {
-                  map.current?.openDevicePopup();
-                }
-                if (tab === "trips") {
-                  setTab("map");
-                  setSidebarOpen(false);
-                }
-              }}
-            >
-              <span
-                className="dot"
-                style={
-                  latest &&
-                  Date.now() - new Date(latest.time_id).getTime() >
-                    2 * 60 * 60 * 1000
-                    ? {
-                        background: "var(--bad)",
-                        boxShadow: "0 0 0 0 rgba(239,68,68,0.6)",
-                        animationName: "pulse-red",
-                      }
-                    : undefined
-                }
-              />
-              {t("devices.live")}
-            </button>
-            <button
-              type="button"
-              className={`map-mode-btn historic ${activeSegment === "history" ? "active" : ""}`}
-              onClick={() => {
-                openModal({ kind: "dateRange" });
-                if (tab === "trips") {
-                  setTab("map");
-                  setSidebarOpen(false);
-                }
-              }}
-            >
-              {t("devices.history")}
-            </button>
-            <button
-              type="button"
-              className={`map-mode-btn historic ${activeSegment === "trip" ? "active" : ""}`}
-              onClick={() => {
-                setTab("trips");
-                setSidebarOpen(true);
-              }}
-            >
-              {t("trip.title")}
-            </button>
-          </div>
+          <DeviceSwitcher
+            device={device}
+            devices={devices}
+            onPick={setDevice}
+          />
+          <MapModeButtons
+            active={activeSegment}
+            latest={latest}
+            onLive={() => {
+              if (mode !== "live") setMode("live");
+              else map.current?.openDevicePopup();
+              if (tab === "trips") closeOverlay();
+            }}
+            onHistory={() => {
+              openModal({ kind: "dateRange" });
+              if (tab === "trips") closeOverlay();
+            }}
+            onTrips={() => {
+              setTab("trips");
+              setSidebarOpen(true);
+            }}
+          />
           {selectedTrip && (
             <div className="map-active-trip-name">{selectedTrip.name}</div>
           )}
         </div>
 
-        {mode === "history" && history.data.length > 0 && (
-          <div className="map-settings-container">
-            <button
-              type="button"
-              className={`map-settings-btn ${colorDropdownOpen ? "active" : ""}`}
-              onClick={() => setColorDropdownOpen((prev) => !prev)}
-              aria-label="Map Settings"
-            >
-              <MapGearIcon />
-            </button>
-            {colorDropdownOpen && (
-              <div className="map-settings-dropdown">
-                <div className="map-settings-dropdown-header">
-                  {t("map.colorBy")}
-                </div>
-                <div className="map-settings-dropdown-list">
-                  {(
-                    ["none", "speed", "altitude", "weekday"] as ColorMode[]
-                  ).map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className={`map-settings-dropdown-item ${colorMode === id ? "active" : ""}`}
-                      onClick={() => {
-                        setColorMode(id);
-                        setColorDropdownOpen(false);
-                      }}
-                    >
-                      {t(`map.${id}`)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {mode === "history" &&
-          history.data.length > 0 &&
-          colorMode === "speed" && (
-            <Legend
-              title={t("map.speedUnit")}
-              stops={[
-                ["#1e3a8a", "0"],
-                ["#1d4ed8", "<30"],
-                ["#0891b2", "<60"],
-                ["#16a34a", "<90"],
-                ["#ca8a04", "<120"],
-                ["#dc2626", "120+"],
-              ]}
-            />
-          )}
-        {mode === "history" &&
-          history.data.length > 0 &&
-          colorMode === "altitude" && (
-            <Legend
-              title={t("map.altitudeUnit")}
-              stops={[
-                ["#0284c7", "<100"],
-                ["#16a34a", "<300"],
-                ["#ca8a04", "<700"],
-                ["#ea580c", "<1200"],
-                ["#dc2626", "<1800"],
-                ["#78716c", "1800+"],
-              ]}
-            />
-          )}
-        {mode === "history" &&
-          history.data.length > 0 &&
-          colorMode === "weekday" && (
-            <Legend
-              title={t("map.dayOfWeek")}
-              stops={[
-                ["#e63946", "Mon"],
-                ["#457b9d", "Tue"],
-                ["#2a9d8f", "Wed"],
-                ["#e9c46a", "Thu"],
-                ["#9b5de5", "Fri"],
-                ["#d62828", "Sat"],
-                ["#1d3557", "Sun"],
-              ]}
-            />
-          )}
+        <TrackColorControls
+          visible={mode === "history" && history.data.length > 0}
+          colorMode={colorMode}
+          setColorMode={setColorMode}
+        />
 
         {pinned && pinnedXY && mode === "history" && (
           <PinnedTip
@@ -805,45 +530,26 @@ export default function App() {
         trips={trips.data}
         onClose={() => closeModal("details")}
         onEdit={(entity, type) => {
-          closeModal("details");
           if (type === "place") {
             openModal({
               kind: "place",
               state: { mode: "edit", place: entity as Place },
             });
           } else {
-            openModal({
-              kind: "overnightSpot",
-              spot: entity as OvernightSpot,
-            });
+            openModal({ kind: "overnightSpot", spot: entity as OvernightSpot });
           }
         }}
-        onDelete={async (id) => {
-          try {
-            await places.remove(id);
-            showToast(
-              t("toasts.placeDeleted", {
-                name: places.data.find((p) => p.id === id)?.name ?? "",
-              }),
-            );
-            closeModal("details");
-            map.current?.setSelectedMarker(null, null);
-          } catch (e: unknown) {
-            setErr(e instanceof Error ? e.message : String(e));
-          }
-        }}
-        onMediaClick={(media, i) => {
-          openGallery(media, i);
-        }}
+        onDelete={(id) =>
+          deletePlace(id, places.data.find((p) => p.id === id)?.name ?? "")
+        }
+        onMediaClick={openGallery}
       />
 
       <PlaceModal
         state={modal.kind === "place" ? modal.state : null}
         trips={trips.data}
         onClose={() => closeModal("place")}
-        onMediaClick={(media, i) => {
-          openGallery(media, i);
-        }}
+        onMediaClick={openGallery}
         onMediaChange={places.setMedia}
         onSubmit={async (body, id) => {
           if (id == null) {
@@ -872,24 +578,13 @@ export default function App() {
       <OvernightSpotModal
         state={modal.kind === "overnightSpot" ? modal : null}
         onClose={() => closeModal("overnightSpot")}
-        onMediaClick={(media, i) => {
-          openGallery(media, i);
-        }}
-        onMediaChange={async () => {
-          if (selectedTripId && map.current) {
-            const spots = await api.tripOvernightSpots(selectedTripId);
-            map.current.setOvernightSpots(spots);
-          }
-        }}
+        onMediaClick={openGallery}
+        onMediaChange={refreshMapSpots}
         onSubmit={async (body, id) => {
           const updated = await overnightSpots.update(id, body);
           showToast(t("toasts.overnightSpotUpdated", { name: updated.name }));
           closeModal("overnightSpot");
-          // Refresh overnight spots on map if trip is open
-          if (selectedTripId && map.current) {
-            const spots = await api.tripOvernightSpots(selectedTripId);
-            map.current.setOvernightSpots(spots);
-          }
+          await refreshMapSpots();
         }}
       />
 
@@ -910,11 +605,9 @@ export default function App() {
               map.current?.setOvernightSpots([]);
               map.current?.clearHistory();
             }
-            if (expandedTripId === id) {
-              setExpandedTripId(null);
-            }
+            if (expandedTripId === id) setExpandedTripId(null);
           } catch (e: unknown) {
-            setErr(e instanceof Error ? e.message : String(e));
+            setErr(errorMessage(e));
           }
         }}
         onSubmit={async (body, id) => {
@@ -923,164 +616,37 @@ export default function App() {
             closeModal("trip");
             setTab("trips");
             showToast(t("toasts.tripCreated"));
-          } else {
-            await trips.update(id, body);
-            closeModal("trip");
-            // Refresh the map track if the edited trip is currently open;
-            // its time range (and therefore its positions) may have changed.
-            if (selectedTripId === id && mode === "history") {
-              try {
-                history.clear();
-                map.current?.setOvernightSpots([]);
-                const detection = await overnightSpots.detect(id);
-                if (detection.status === "updated" && detection.created > 0) {
-                  showToast(
-                    t("toasts.overnightSpotsDetected", {
-                      count: detection.created,
-                    }),
-                  );
-                } else if (detection.status === "cooldown") {
-                  showToast(t("toasts.cooldown"));
-                } else if (detection.status === "race_lost") {
-                  showToast(t("toasts.raceLost"));
-                }
-                await history.loadTrip(id);
-                const spots = await api.tripOvernightSpots(id);
-                if (map.current) {
-                  map.current.setOvernightSpots(spots);
-                }
-                setRange({
-                  from: toLocalInput(new Date(body.started_at)),
-                  to: toLocalInput(
-                    body.ended_at ? new Date(body.ended_at) : new Date(),
-                  ),
-                });
-              } catch (e: unknown) {
-                setErr(e instanceof Error ? e.message : String(e));
-              }
-            }
-            showToast(t("toasts.tripUpdated"));
+            return;
           }
+          await trips.update(id, body);
+          closeModal("trip");
+          // Refresh the map track if the edited trip is currently open;
+          // its time range (and therefore its positions) may have changed.
+          if (selectedTripId === id && mode === "history") {
+            try {
+              history.clear();
+              map.current?.setOvernightSpots([]);
+              await loadTripOntoMap(id);
+              setRange({
+                from: toLocalInput(new Date(body.started_at)),
+                to: toLocalInput(
+                  body.ended_at ? new Date(body.ended_at) : new Date(),
+                ),
+              });
+            } catch (e: unknown) {
+              setErr(errorMessage(e));
+            }
+          }
+          showToast(t("toasts.tripUpdated"));
         }}
       />
 
-      <Modal
+      <DateRangeModal
         open={modal.kind === "dateRange"}
-        title={t("devices.history")}
+        busy={history.loading}
         onClose={() => closeModal("dateRange")}
-        width={360}
-      >
-        <div className="range">
-          <div
-            className="presets"
-            style={{
-              display: "flex",
-              gap: "8px",
-              marginBottom: "12px",
-              flexWrap: "wrap",
-            }}
-          >
-            {getRangePresets(t).map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                className="chip"
-                style={{
-                  padding: "4px 10px",
-                  fontSize: "12px",
-                  borderRadius: "999px",
-                }}
-                onClick={() => setRange(preset.calc())}
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "8px",
-              marginBottom: "16px",
-            }}
-          >
-            <label style={{ fontWeight: 600, fontSize: "13px" }}>
-              {t("devices.from")}
-            </label>
-            <input
-              type="datetime-local"
-              value={range.from}
-              onChange={(e) =>
-                setRange((r) => ({ ...r, from: e.target.value }))
-              }
-              style={{
-                width: "100%",
-                padding: "8px",
-                borderRadius: "6px",
-                border: "1px solid var(--line)",
-                background: "var(--bg-1)",
-                color: "var(--text)",
-              }}
-            />
-            <label style={{ fontWeight: 600, fontSize: "13px" }}>
-              {t("devices.to")}
-            </label>
-            <input
-              type="datetime-local"
-              value={range.to}
-              onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))}
-              style={{
-                width: "100%",
-                padding: "8px",
-                borderRadius: "6px",
-                border: "1px solid var(--line)",
-                background: "var(--bg-1)",
-                color: "var(--text)",
-              }}
-            />
-          </div>
-          <button
-            className="primary"
-            onClick={onApplyRange}
-            disabled={history.loading}
-            style={{
-              width: "100%",
-              padding: "10px",
-              borderRadius: "6px",
-              fontWeight: 600,
-            }}
-          >
-            {history.loading ? t("common.loading") : t("devices.apply")}
-          </button>
-          <p
-            className="muted small"
-            style={{ marginTop: "12px", fontSize: "11px", lineHeight: "1.4" }}
-          >
-            Analytics + exports cap at {MAX_ANALYTICS_POINTS.toLocaleString()}{" "}
-            positions per request. Pick a smaller window if you hit the limit.
-          </p>
-        </div>
-      </Modal>
-    </div>
-  );
-}
-
-function Legend({
-  title,
-  stops,
-}: {
-  title: string;
-  stops: [string, string][];
-}) {
-  return (
-    <div className="legend">
-      <span className="legend-title">{title}</span>
-      {stops.map(([color, label]) => (
-        <div key={label} className="legend-row">
-          <i style={{ background: color }} />
-          <span>{label}</span>
-        </div>
-      ))}
+        onApply={onApplyRange}
+      />
     </div>
   );
 }
