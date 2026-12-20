@@ -400,3 +400,82 @@ describe("App", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
+
+describe("App trip flows on the open trip", () => {
+  async function openTrip() {
+    await renderApp();
+    openTab("Trips");
+    fireEvent.click(await screen.findByRole("button", { name: /Norway/ }));
+    await waitFor(() =>
+      expect(mapFn("setOvernightSpots")).toHaveBeenLastCalledWith([spot]),
+    );
+    apiMock.detectTripOvernightSpots.mockResolvedValue({
+      status: "cooldown",
+      created: 0,
+      updated: 0,
+      last_checked_position_time: null,
+    });
+  }
+
+  it("ending it reloads the track without the cooldown toast", async () => {
+    apiMock.trips.mockResolvedValue([{ ...trip, ended_at: null }]);
+    apiMock.endTrip = vi.fn().mockResolvedValue({ ...trip });
+    await openTrip();
+    fireEvent.click(screen.getByRole("button", { name: "Expand trip" }));
+    fireEvent.click(screen.getByRole("button", { name: "End trip now" }));
+    await waitFor(() => expect(apiMock.tripPositions).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(apiMock.tripOvernightSpots).toHaveBeenCalledTimes(2),
+    );
+    expect(apiMock.endTrip).toHaveBeenCalledWith("t1");
+    expect(apiMock.trips).toHaveBeenCalledTimes(2);
+    expect(
+      screen.queryByText("Detection on cooldown, will retry later"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("editing it saves and reloads the track", async () => {
+    apiMock.updateTrip = vi.fn().mockResolvedValue({ ...trip });
+    await openTrip();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit Trip" });
+    // the edit modal lists the trip's overnight spots
+    await waitFor(() =>
+      expect(apiMock.tripOvernightSpots).toHaveBeenCalledTimes(2),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() =>
+      expect(apiMock.updateTrip).toHaveBeenCalledWith(
+        "t1",
+        expect.objectContaining({ name: "Norway" }),
+      ),
+    );
+    await waitFor(() => expect(apiMock.tripPositions).toHaveBeenCalledTimes(2));
+    // The detection toast is immediately replaced by "Trip updated"
+    // (single toast slot), so the cooldown message is never visible.
+    expect(await screen.findByText("Trip updated")).toBeInTheDocument();
+    expect(apiMock.detectTripOvernightSpots).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(apiMock.trips).toHaveBeenCalledTimes(2);
+  });
+
+  it("deleting it clears the selection and the map track", async () => {
+    apiMock.deleteTrip = vi.fn().mockResolvedValue(undefined);
+    await openTrip();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit Trip" });
+    mapFn("clearHistory").mockClear();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(apiMock.deleteTrip).toHaveBeenCalledWith("t1"));
+    await waitFor(() =>
+      expect(
+        document.querySelector(".map-active-trip-name"),
+      ).not.toBeInTheDocument(),
+    );
+    expect(mapFn("setOvernightSpots")).toHaveBeenLastCalledWith([]);
+    expect(mapFn("clearHistory")).toHaveBeenCalled();
+    expect(apiMock.trips).toHaveBeenCalledTimes(2);
+  });
+});
