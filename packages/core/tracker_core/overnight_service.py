@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any, NamedTuple
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tracker_core.store.models import OvernightSpot, OvernightSpotMedia, Position, Trip, User
+from tracker_core.store.models import (
+    OvernightSpot,
+    OvernightSpotMedia,
+    Position,
+    Trip,
+    User,
+    share_link_overnight_spots,
+)
 
 from . import analytics
 from .queries import positions_in_window_capped
@@ -22,6 +30,85 @@ _DEFAULT_NAME = re.compile(r"Overnight #(\d+)")
 
 def _default_name(n: int) -> str:
     return f"Overnight #{n}"
+
+
+@dataclass(frozen=True)
+class SpotSnapshot:
+    """The fields of a stored OvernightSpot that reconciliation reads."""
+
+    id: int
+    name: str
+    lon: float
+    lat: float
+    nights_count: int
+    last_stay_at: datetime
+
+
+class DetectedOvernight(NamedTuple):
+    lon: float
+    lat: float
+    nights_count: int
+    last_stay_at: datetime
+
+
+@dataclass(frozen=True)
+class NewSpot:
+    name: str
+    lon: float
+    lat: float
+    nights_count: int
+    last_stay_at: datetime
+
+
+@dataclass
+class ReconcilePlan:
+    create: list[NewSpot] = field(default_factory=list)
+    update: list[tuple[int, dict[str, Any]]] = field(default_factory=list)
+    delete: list[int] = field(default_factory=list)
+
+
+def reconcile(
+    existing: list[SpotSnapshot],
+    detected: list[DetectedOvernight],
+    window: tuple[datetime, datetime],
+    protected_ids: set[int],
+) -> ReconcilePlan:
+    """Decide which spots to create, update and delete. Pure: no DB, no I/O.
+
+    Only spots whose last stay lies inside *window* can be matched. Any existing spot
+    that is not matched and not in *protected_ids* is deleted.
+    """
+    start, end = window
+    in_window = [s for s in existing if start <= s.last_stay_at <= end]
+    next_name_idx = max((int(m[1]) for s in existing if (m := _DEFAULT_NAME.fullmatch(s.name))), default=0) + 1
+
+    plan = ReconcilePlan()
+    matched: set[int] = set()
+    for d in detected:
+        spot = _find_nearby_overnight_spot(in_window, d.lon, d.lat, matched)
+        if spot:
+            matched.add(spot.id)
+            if spot.nights_count != d.nights_count or spot.last_stay_at != d.last_stay_at:
+                plan.update.append((spot.id, {"nights_count": d.nights_count, "last_stay_at": d.last_stay_at}))
+        else:
+            # New spots are never matched by a later stay in the same scan.
+            plan.create.append(NewSpot(_default_name(next_name_idx), d.lon, d.lat, d.nights_count, d.last_stay_at))
+            next_name_idx += 1
+
+    plan.delete = [s.id for s in existing if s.id not in matched and s.id not in protected_ids]
+    return plan
+
+
+def protected_spot_ids(spots: list[OvernightSpot], spots_with_media: set[int], shared_spot_ids: set[int]) -> set[int]:
+    """Spots with user content (media, notes, rename) or selected in a share link are never auto-deleted."""
+    return {
+        s.id
+        for s in spots
+        if s.id in spots_with_media
+        or s.id in shared_spot_ids
+        or (s.notes or "").strip()
+        or not _DEFAULT_NAME.fullmatch(s.name)
+    }
 
 
 @dataclass
@@ -41,8 +128,9 @@ async def detect_and_persist_overnights(
 
     Full-window rescan: always scans the entire trip window (started_at →
     effective end). Reconciles detected stops against existing DB rows —
-    updating counts, creating new spots, and deleting spots that are no longer
-    within the trip window. Cooldown applies only to ongoing trips.
+    updating counts, creating new spots, and deleting spots that are unmatched
+    (incl. outside the trip window) unless protected, see protected_spot_ids.
+    Cooldown applies only to ongoing trips.
     """
     now = datetime.now(tz=UTC)
     scan_end = trip.ended_at if trip.ended_at is not None else now
@@ -79,74 +167,59 @@ async def detect_and_persist_overnights(
     if not pts:
         return OvernightDetectResult(status="up_to_date", last_checked_position_time=marker)
 
-    # Run detection on full window
-    raw_overnights = analytics.detect_overnights(pts)
-    merged = _merge_consecutive_overnights(raw_overnights)
+    detected = merge_consecutive_overnights(analytics.detect_overnights(pts))
 
     existing_spots = list((await db.scalars(select(OvernightSpot).where(OvernightSpot.trip_id == trip.id))).all())
-    spots_with_media = (
-        set(
+    spots_with_media: set[int] = set()
+    shared_spot_ids: set[int] = set()
+    if existing_spots:
+        ids = [s.id for s in existing_spots]
+        spots_with_media = set(
             await db.scalars(
-                select(OvernightSpotMedia.overnight_spot_id).where(
-                    OvernightSpotMedia.overnight_spot_id.in_([s.id for s in existing_spots]),
+                select(OvernightSpotMedia.overnight_spot_id).where(OvernightSpotMedia.overnight_spot_id.in_(ids)),
+            ),
+        )
+        # Any link, active or not: an inactive link can be re-activated.
+        shared_spot_ids = set(
+            await db.scalars(
+                select(share_link_overnight_spots.c.overnight_spot_id).where(
+                    share_link_overnight_spots.c.overnight_spot_id.in_(ids),
                 ),
             ),
         )
-        if existing_spots
-        else set()
+    plan = reconcile(
+        [
+            SpotSnapshot(
+                id=s.id, name=s.name, lon=s.lon, lat=s.lat, nights_count=s.nights_count, last_stay_at=s.last_stay_at
+            )
+            for s in existing_spots
+        ],
+        detected,
+        (trip.started_at, scan_end),
+        protected_spot_ids(existing_spots, spots_with_media, shared_spot_ids),
     )
-    next_name_idx = max((int(m[1]) for s in existing_spots if (m := _DEFAULT_NAME.fullmatch(s.name))), default=0) + 1
 
-    def _deletable(spot: OvernightSpot) -> bool:
-        # Only untouched auto-generated spots; user content (media, notes, rename) is never auto-deleted.
-        return (
-            spot.id not in spots_with_media
-            and not (spot.notes or "").strip()
-            and _DEFAULT_NAME.fullmatch(spot.name) is not None
-        )
-
-    # Drop spots whose last_stay_at is now outside the trip window
-    deleted_count = 0
-    for spot in list(existing_spots):
-        if spot.last_stay_at < trip.started_at or spot.last_stay_at > scan_end:
-            existing_spots.remove(spot)
-            if _deletable(spot):
-                await db.delete(spot)
-                deleted_count += 1
-
-    # Reconcile detected spots against surviving existing spots
-    created_count = 0
-    updated_count = 0
-    matched: set[int] = set()
-
-    for lon, lat, nights, last_stay in merged:
-        existing = _find_nearby_overnight_spot(existing_spots, lon, lat, matched)
-        if existing:
-            matched.add(existing.id)
-            if existing.nights_count != nights or existing.last_stay_at != last_stay:
-                existing.nights_count = nights
-                existing.last_stay_at = last_stay
-                updated_count += 1
-        else:
-            spot = OvernightSpot(
+    by_id = {s.id: s for s in existing_spots}
+    for spot_id, changes in plan.update:
+        # Explicit keys: a renamed key fails loudly instead of setattr silently not persisting.
+        spot = by_id[spot_id]
+        spot.nights_count = changes["nights_count"]
+        spot.last_stay_at = changes["last_stay_at"]
+    for new in plan.create:
+        db.add(
+            OvernightSpot(
                 user_id=user.id,
                 trip_id=trip.id,
-                name=_default_name(next_name_idx),
-                lon=lon,
-                lat=lat,
-                nights_count=nights,
-                last_stay_at=last_stay,
-            )
-            # Not added to existing_spots: a new spot must not be matched by a later stay in this scan.
-            db.add(spot)
-            created_count += 1
-            next_name_idx += 1
-
-    # Existing spots that had no detected match are stale — delete them
-    for spot in existing_spots:
-        if spot.id not in matched and _deletable(spot):
-            await db.delete(spot)
-            deleted_count += 1
+                name=new.name,
+                lon=new.lon,
+                lat=new.lat,
+                nights_count=new.nights_count,
+                last_stay_at=new.last_stay_at,
+            ),
+        )
+    # Each delete lazy-loads the media cascade (autoflush); all of it stays in this transaction.
+    for spot_id in plan.delete:
+        await db.delete(by_id[spot_id])
 
     marker_filter = (
         Trip.overnights_last_checked_position_time.is_(None)
@@ -170,8 +243,8 @@ async def detect_and_persist_overnights(
 
     return OvernightDetectResult(
         status="updated",
-        created=created_count,
-        updated=updated_count,
+        created=len(plan.create),
+        updated=len(plan.update),
         last_checked_position_time=latest_trip_position_time,
     )
 
@@ -190,10 +263,10 @@ def _count_nights(o: analytics.OvernightStop) -> int:
     return max(1, nights)
 
 
-def _merge_consecutive_overnights(
+def merge_consecutive_overnights(
     overnights: list[analytics.OvernightStop],
-) -> list[tuple[float, float, int, datetime]]:
-    """Merge consecutive nights at same location. Returns [(lon, lat, nights, last_stay_at)]."""
+) -> list[DetectedOvernight]:
+    """Merge consecutive nights at same location. Each result is one stay, i.e. one overnight spot."""
     if not overnights:
         return []
 
@@ -219,17 +292,20 @@ def _merge_consecutive_overnights(
         # New location
         merged.append((o.lon, o.lat, o_nights, o.started_at, o.ended_at))
 
-    return [(lon, lat, nights, ended_at) for lon, lat, nights, _, ended_at in merged]
+    return [DetectedOvernight(lon, lat, nights, ended_at) for lon, lat, nights, _, ended_at in merged]
 
 
 def _find_nearby_overnight_spot(
-    spots: list[OvernightSpot],
+    spots: list[SpotSnapshot],
     lon: float,
     lat: float,
     matched: set[int],
-) -> OvernightSpot | None:
-    """Find the nearest not-yet-matched overnight spot within the overnight radius."""
-    best: OvernightSpot | None = None
+) -> SpotSnapshot | None:
+    """Find the nearest not-yet-matched overnight spot within the overnight radius.
+
+    Ties go to the last of equally distant spots (`<=`).
+    """
+    best: SpotSnapshot | None = None
     best_m = analytics.OVERNIGHT_RADIUS_M
     for s in spots:
         if s.id in matched:

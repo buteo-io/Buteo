@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core import analytics
 from tracker_core.features import Feature
+from tracker_core.overnight_service import merge_consecutive_overnights
 from tracker_core.queries import positions_in_window_capped
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import Device, Entity, OvernightSpot, Place, Trip, User
@@ -318,7 +319,7 @@ async def trip_stats(
         max_speed_kmh=max_speed,
         avg_speed_kmh=distance / (duration / 3600) if duration > 0 else 0.0,
         moving_avg_speed_kmh=distance / (moving_s / 3600) if moving_s > 0 else 0.0,
-        overnights=len(analytics.detect_overnights(pts)),
+        overnights=len(merge_consecutive_overnights(analytics.detect_overnights(pts))),
         points=len(pts),
     )
 
