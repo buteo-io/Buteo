@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+import pytest
 import tracker_core
 from alembic import command
 from alembic.config import Config
@@ -34,6 +35,9 @@ def test_blur_meters_server_default_up_and_down(tmp_path: Path) -> None:
 
     command.upgrade(cfg, "head")
     assert _insert_raw_and_read_blur(db_path, "up") == 50
+    # SQLite batch mode rebuilds the table; CHECK constraints must survive it.
+    with pytest.raises(sqlite3.IntegrityError), sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE share_links SET blur_meters = -1 WHERE public_id = 'up'")
 
     command.downgrade(cfg, "0002")
     assert _insert_raw_and_read_blur(db_path, "down") == 0
