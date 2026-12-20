@@ -13,6 +13,7 @@ from ingest.codec8.codec8 import (
     read_packet,
 )
 from sqlalchemy import select, update
+from tracker_core.store.identity_db import GPSDevice, IdentitySessionLocal
 from tracker_core.store.models import Device, Position
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
@@ -168,6 +169,15 @@ async def test_handshake_accepts_known_device_and_acks_record_count(account: Acc
 
 async def test_handshake_rejects_unknown_imei():
     sent = await _run_session("999999999999999")
+    assert sent == b"\x00"
+
+
+async def test_handshake_rejects_routed_imei_without_device_row(account: Account):
+    imei = "888888888888888"
+    async with IdentitySessionLocal() as id_s:
+        id_s.add(GPSDevice(imei=imei, tenant_id=account.tenant_id))
+        await id_s.commit()
+    sent = await _run_session(imei)
     assert sent == b"\x00"
 
 

@@ -161,6 +161,7 @@ async def test_owntracks_unknown_device(osmand_client: httpx.AsyncClient):
         json={"_type": "location", "lat": 10.0, "lon": 20.0, "tst": 1700000000},
     )
     assert r.status_code == 401
+    assert r.json()["detail"] == "unknown or inactive device/tenant"
 
 
 async def test_osmand_revoked_device(

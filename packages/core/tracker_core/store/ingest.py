@@ -1,6 +1,6 @@
 """Shared device authorization and persistence for GPS ingest.
 
-Both the OsmAnd HTTP ingest and the Codec8 TCP ingest parse incoming data into
+The OsmAnd/OwnTracks HTTP ingest and the Codec8 TCP ingest parse incoming data into
 :class:`PositionData` objects, call :func:`authorize` with the device IMEI and
 then :func:`ingest_fixes` to persist them.  Neither parser needs to know about
 tenants or the ORM schema; each maps :class:`AuthStatus` onto its transport.

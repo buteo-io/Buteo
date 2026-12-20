@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
 from sqlalchemy import select, update
 from tracker_core.store.identity_db import GPSDevice, IdentitySessionLocal
-from tracker_core.store.ingest import AuthStatus, PositionData, authorize, ingest_fixes
+from tracker_core.store.ingest import AuthStatus, DeviceAuth, PositionData, authorize, ingest_fixes
 from tracker_core.store.models import Device, Position
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
@@ -51,6 +52,11 @@ async def test_authorize_revoked(account: Account):
         await s.commit()
     auth = await authorize(account.device_imei)
     assert auth.status is AuthStatus.REVOKED
+
+
+async def test_ingest_fixes_rejects_non_ok_auth():
+    with pytest.raises(ValueError):
+        await ingest_fixes(DeviceAuth(AuthStatus.REVOKED), [_fix()])
 
 
 async def test_ingest_fixes_empty_list(account: Account):
