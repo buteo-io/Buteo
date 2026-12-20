@@ -443,7 +443,7 @@ class ShareLink(Base):
     delay_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=72)
 
     # Coordinate degradation in meters (0=original precision, 100, 500)
-    blur_meters: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    blur_meters: Mapped[int] = mapped_column(Integer, nullable=False, default=50, server_default=text("50"))
 
     # Active (publicly accessible) vs paused (configured but returns 404)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("1"))
