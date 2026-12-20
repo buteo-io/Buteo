@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, model_validator
+from tracker_core.timeutil import as_utc
 
 
 class UTCModel(BaseModel):
@@ -19,8 +20,8 @@ class UTCModel(BaseModel):
     def _stamp_utc(self) -> UTCModel:
         for field in self.__class__.model_fields:
             v = getattr(self, field)
-            if isinstance(v, datetime) and v.tzinfo is None:
-                setattr(self, field, v.replace(tzinfo=UTC))
+            if isinstance(v, datetime):
+                setattr(self, field, as_utc(v))
         return self
 
 
