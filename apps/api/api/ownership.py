@@ -2,7 +2,8 @@
 
 All endpoints address resources by their public UUID (``public_id``). These
 helpers resolve the row, assert the requesting user owns it, and return the
-ORM object — or raise 404 (never 403, to avoid leaking existence).
+ORM object — or raise 404 (not 403, to avoid leaking existence). Exception:
+``own_share_link`` keeps its historical 403 for another user's link.
 """
 
 from __future__ import annotations
