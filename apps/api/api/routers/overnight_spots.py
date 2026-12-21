@@ -22,7 +22,7 @@ from tracker_core.store.models import (
 from .. import media_utils
 from ..deps import current_user, get_db, own_overnight_spot, own_trip, require_feature
 from ..limiter import limiter
-from ..schemas import UTCModel
+from ..schemas import MediaOut, UTCModel, media_out
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ class OvernightSpotOut(UTCModel):
     nights_count: int
     last_stay_at: datetime
     created_at: datetime
-    media: list[OvernightSpotMediaOut] = Field(default_factory=list)
+    media: list[MediaOut] = Field(default_factory=list)
 
 
 class OvernightSpotUpdateIn(BaseModel):
@@ -56,28 +56,6 @@ class OvernightSpotDetectOut(UTCModel):
     created: int
     updated: int
     last_checked_position_time: datetime | None
-
-
-class OvernightSpotMediaOut(BaseModel):
-    """Overnight spot media output schema."""
-
-    id: PrefixUUID
-    filename_original: str
-    media_type: str
-    mime_type: str
-    size_bytes: int
-    created_at: str
-
-
-def _media_out(m: OvernightSpotMedia) -> OvernightSpotMediaOut:
-    return OvernightSpotMediaOut(
-        id=m.public_id,
-        filename_original=m.filename_original,
-        media_type=m.media_type,
-        mime_type=m.mime_type,
-        size_bytes=m.size_bytes,
-        created_at=m.created_at.isoformat(),
-    )
 
 
 def _out(
@@ -96,7 +74,7 @@ def _out(
         nights_count=spot.nights_count,
         last_stay_at=spot.last_stay_at,
         created_at=spot.created_at,
-        media=[_media_out(m) for m in (media_list or [])],
+        media=[media_out(m) for m in (media_list or [])],
     )
 
 
@@ -193,7 +171,7 @@ async def update_overnight_spot(
 
 @router.get(
     "/overnight-spots/{spot_id}/media",
-    response_model=list[OvernightSpotMediaOut],
+    response_model=list[MediaOut],
 )
 async def list_overnight_spot_media(
     spot_id: PrefixUUID,
@@ -212,10 +190,10 @@ async def list_overnight_spot_media(
             .order_by(OvernightSpotMedia.created_at.desc()),
         )
     ).all()
-    return [_media_out(m) for m in rows]
+    return [media_out(m) for m in rows]
 
 
-@router.post("/overnight-spots/{spot_id}/media", response_model=OvernightSpotMediaOut)
+@router.post("/overnight-spots/{spot_id}/media", response_model=MediaOut)
 @limiter.limit("10/minute;50/hour")
 async def upload_overnight_spot_media(
     request: Request,
@@ -237,7 +215,7 @@ async def upload_overnight_spot_media(
         "overnight_spot_media_upload",
         extra={"user_id": user.id, "spot_id": str(spot_id), "media_id": str(m.public_id)},
     )
-    return _media_out(m)
+    return media_out(m)
 
 
 @router.delete("/overnight-spots/{spot_id}/media/{media_id}", status_code=204)
