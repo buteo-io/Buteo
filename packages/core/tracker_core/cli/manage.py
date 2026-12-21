@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +24,8 @@ from tracker_core.store.models import Device, Entity, User
 from tracker_core.store.security import hash_password
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
+logger = logging.getLogger(__name__)
+
 
 def _run(coro):
     return asyncio.run(coro)
@@ -35,7 +38,10 @@ def cli() -> None:
 
 
 @cli.command("init-db")
-@click.option("--tenant-id", help="Migrate a specific tenant. If omitted, migrates ALL tenants (incl. inactive).")
+@click.option(
+    "--tenant-id",
+    help="Migrate a specific tenant. If omitted, migrates ALL tenants; failures on inactive ones are logged and skipped.",
+)
 def init_db_cmd(tenant_id: str | None) -> None:
     """Run alembic migrations on identity and tenant databases. Idempotent."""
 
@@ -51,7 +57,14 @@ def init_db_cmd(tenant_id: str | None) -> None:
                 tenants = (await id_s.scalars(select(Tenant))).all()
             for t in tenants:
                 click.echo(f"Migrating tenant {t.tenant_id}...")
-                await tenant_db_manager.ensure_migrated(t.tenant_id)
+                try:
+                    await tenant_db_manager.ensure_migrated(t.tenant_id)
+                except Exception as e:
+                    if t.is_active:
+                        raise
+                    # A dead inactive tenant must not keep api/ingest down for everyone.
+                    logger.exception("tenant_migrate_failed_inactive", extra={"tenant_id": t.tenant_id})
+                    click.echo(f"WARNING: skipped inactive tenant {t.tenant_id}: {e}", err=True)
         click.echo("ok")
 
     _run(_())

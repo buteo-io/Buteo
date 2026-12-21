@@ -366,3 +366,47 @@ def test_cli_tenant_db_commands() -> None:
         assert device.revoked_at is not None
     finally:
         runner.invoke(cli, ["delete-tenant", "--tenant-id", tenant_id])
+
+
+def test_init_db_skips_broken_inactive_tenant_but_fails_on_active(monkeypatch) -> None:
+    """A broken inactive tenant DB must not block startup; a broken active one must."""
+    runner = CliRunner()
+    ids = {"cli-init-inactive": False, "cli-init-active": True}
+    broken: set[str] = set()
+    migrated: list[str] = []
+
+    async def fake_ensure_migrated(tenant_id: str) -> None:
+        if tenant_id in broken:
+            raise RuntimeError("db is broken")
+        migrated.append(tenant_id)
+
+    async def seed(delete_only: bool = False) -> None:
+        async with IdentitySessionLocal() as id_s:
+            await id_s.execute(delete(Tenant).where(Tenant.tenant_id.in_(ids)))
+            if not delete_only:
+                for tid, active in ids.items():
+                    id_s.add(
+                        Tenant(
+                            tenant_id=tid,
+                            email=f"{tid}@example.com",
+                            password_hash="x",
+                            is_active=active,
+                            database_type="sqlite",
+                            database_name=f"tnt{tid}.db",
+                        ),
+                    )
+            await id_s.commit()
+
+    monkeypatch.setattr(tenant_db_manager, "ensure_migrated", fake_ensure_migrated)
+    asyncio.run(seed())
+    try:
+        broken.add("cli-init-inactive")
+        result = runner.invoke(cli, ["init-db"])
+        assert result.exit_code == 0, result.output
+        assert "cli-init-active" in migrated and "cli-init-inactive" not in migrated
+
+        broken.add("cli-init-active")
+        assert runner.invoke(cli, ["init-db"]).exit_code != 0
+        assert runner.invoke(cli, ["init-db", "--tenant-id", "cli-init-inactive"]).exit_code != 0
+    finally:
+        asyncio.run(seed(delete_only=True))
