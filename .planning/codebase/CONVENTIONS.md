@@ -32,7 +32,7 @@
 
 ## Auth / Security Conventions
 - `dummy_verify_password()` called on unknown-email login branch (timing-safe)
-- `JWT_SECRET` validated at startup: refuses known-default values, enforces 32+ chars
+- `JWT_SECRET` validated at startup: refuses known-default values and `replace-me*` placeholders, enforces 32+ chars
 - Cookie: `httpOnly=True`, `secure=True`, `samesite="strict"` in production
 - Share token stored as `SHA-256(pepper:token)` — plaintext never persisted
 - Share unlock cookie is an HMAC over link id, expiry and the link's current `password_hash`: changing or removing the password voids old cookies
