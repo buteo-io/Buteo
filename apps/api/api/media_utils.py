@@ -10,6 +10,7 @@ row via ``commit_new`` so a failed commit removes the just-saved file.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import shutil
 import uuid
@@ -102,7 +103,7 @@ async def save_upload_file(
     """Stream ``file`` to ``dest`` in chunks while enforcing size cap.
 
     The first chunk is validated against ``mime_type`` magic bytes before
-    anything is written. Writes run on a thread pool so the event loop is not
+    anything is written; only then is ``dest``'s parent directory created. Writes run on a thread pool so the event loop is not
     blocked by large uploads.
 
     Args:
@@ -217,7 +218,7 @@ async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
     try:
         size_bytes = await save_upload_file(upload, dest, max_mb * 1024 * 1024, mime)
     except BaseException:
-        dest.unlink(missing_ok=True)  # 413 mid-stream would otherwise leave a partial file
+        _remove_new(dest)  # 413 mid-stream would otherwise leave a partial file
         raise
     return {
         "filename_original": upload.filename or "unknown",
@@ -230,12 +231,20 @@ async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
 
 async def commit_new(db: AsyncSession, owner: MediaOwner, media: Media) -> None:
     """Add and commit a row whose file ``save`` just wrote; drop the file if the commit fails."""
+    dest = path(owner, media)  # before commit: a failed commit expires ``owner``
     db.add(media)
     try:
         await db.commit()
-    except BaseException:
-        delete(owner, media)
+    except Exception:  # not BaseException: cancelled after COMMIT, an orphan file beats a missing one
+        _remove_new(dest)
         raise
+
+
+def _remove_new(dest: Path) -> None:
+    """Drop a just-written file, and its owner folder if that is now empty."""
+    dest.unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        dest.parent.rmdir()
 
 
 def delete(owner: MediaOwner, media: Media) -> None:
