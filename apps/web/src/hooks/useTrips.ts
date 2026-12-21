@@ -16,11 +16,18 @@ export function useTrips(onError?: (msg: string) => void) {
   useEffect(() => {
     onErrorRef.current = onError;
   });
+  // Only the latest reload writes; ids refreshed by refreshStats while it is
+  // in flight keep their fresher stats.
+  const req = useRef(0);
+  const refreshed = useRef(new Set<string>());
 
   const reload = useCallback(async () => {
+    const id = ++req.current;
+    refreshed.current.clear();
     setLoading(true);
     try {
       const ts = await api.trips();
+      if (id !== req.current) return;
       setData(ts);
       // Stats are best effort: a trip whose stats fail is simply left out.
       const results = await Promise.all(
@@ -31,15 +38,20 @@ export function useTrips(onError?: (msg: string) => void) {
             .catch(() => null),
         ),
       );
+      if (id !== req.current) return;
       const next: Record<string, TripStats> = {};
       for (const r of results) if (r) next[r[0]] = r[1];
-      setStats(next);
+      setStats((prev) => {
+        for (const t of refreshed.current) if (t in prev) next[t] = prev[t];
+        return next;
+      });
       setError(null);
     } catch (e: unknown) {
+      if (id !== req.current) return;
       setError(errorMessage(e));
       onErrorRef.current?.(errorMessage(e));
     } finally {
-      setLoading(false);
+      if (id === req.current) setLoading(false);
     }
   }, []);
 
@@ -50,6 +62,7 @@ export function useTrips(onError?: (msg: string) => void) {
   // Refetches one trip's stats, e.g. after overnight detection saved spots.
   const refreshStats = useCallback(async (id: string) => {
     const s = await api.tripStats(id);
+    refreshed.current.add(id);
     setStats((prev) => ({ ...prev, [id]: s }));
   }, []);
 
