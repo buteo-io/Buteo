@@ -26,7 +26,7 @@ services:
       timeout: 3s
       retries: 20
 
-  # One-shot: migrate identity + all active tenant DBs before api/ingest start,
+  # One-shot: migrate identity + all tenant DBs before api/ingest start,
   # so the two never run the same Alembic migration concurrently.
   migrate:
     build:
