@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api, Media } from "../api";
 
 type Props = {
-  media: Media[];
+  media: Pick<Media, "id" | "filename_original" | "media_type">[];
   initialIdx: number;
   getMediaUrl?: (id: string) => string;
   onClose: () => void;

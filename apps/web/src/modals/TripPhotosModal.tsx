@@ -111,6 +111,7 @@ export function TripPhotosModal({ tripName, files, onClose, onUpload }: Props) {
               {noGeo && (
                 <span
                   className="photo-geo-badge"
+                  role="img"
                   title={t("trips.photoMissingLocation")}
                   aria-label={t("trips.photoMissingLocation")}
                 >
@@ -138,9 +139,6 @@ export function TripPhotosModal({ tripName, files, onClose, onUpload }: Props) {
               id: String(i),
               filename_original: files[i].name,
               media_type: "image",
-              mime_type: files[i].type,
-              size_bytes: files[i].size,
-              created_at: "",
             }))}
             initialIdx={viewing}
             getMediaUrl={(id) => urls[Number(id)]}
