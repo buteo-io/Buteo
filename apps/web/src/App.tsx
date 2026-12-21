@@ -156,6 +156,7 @@ export default function App() {
       showToast(t("toasts.raceLost"));
     }
     const pts = await history.loadTrip(tripId);
+    if (!pts) return pts; // a newer load replaced this trip
     const spots = await api.tripOvernightSpots(tripId);
     map.current?.setOvernightSpots(spots);
     return pts;
@@ -392,7 +393,7 @@ export default function App() {
                   ),
                 });
                 const pts = await loadTripOntoMap(trip.id);
-                if (pts.length) map.current?.fitTo(toCoords(pts));
+                if (pts?.length) map.current?.fitTo(toCoords(pts));
               } catch (e: unknown) {
                 setErr(errorMessage(e));
               }
