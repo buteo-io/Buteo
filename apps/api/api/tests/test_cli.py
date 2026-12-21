@@ -175,7 +175,11 @@ def test_delete_tenant_command() -> None:
     )
     assert result.exit_code == 0
 
-    uploads_dir = Path(AppConfig.data_dir) / "uploads" / tenant_id
+    async def user_id():
+        async with tenant_db_manager.get_tenant_session(tenant_id) as s:
+            return await s.scalar(select(User.id).where(User.email == email))
+
+    uploads_dir = Path(AppConfig.data_dir) / "uploads" / str(asyncio.run(user_id()))
     uploads_dir.mkdir(parents=True, exist_ok=True)
     dummy_file = uploads_dir / "test.txt"
     dummy_file.write_text("hello")

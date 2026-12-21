@@ -336,6 +336,9 @@ def delete_tenant(tenant_id: str) -> None:
             tenant = await id_s.scalar(select(Tenant).where(Tenant.tenant_id == tenant_id))
             if not tenant:
                 raise click.ClickException(f"tenant not found: {tenant_id}")
+            # Media lives under uploads/<user_id> (tenant-DB user ids); read before the DB goes away.
+            async with tenant_db_manager.get_tenant_session(tenant_id) as ts:
+                user_ids = list((await ts.scalars(select(User.id))).all())
             await id_s.delete(tenant)
             await id_s.commit()
 
@@ -351,9 +354,10 @@ def delete_tenant(tenant_id: str) -> None:
             shm_file.unlink(missing_ok=True)
 
         data_dir = AppConfig.data_dir or "/data"
-        uploads_dir = Path(data_dir) / "uploads" / tenant_id
-        if uploads_dir.exists() and uploads_dir.is_dir():
-            shutil.rmtree(uploads_dir)
+        for uid in user_ids:
+            uploads_dir = Path(data_dir) / "uploads" / str(uid)
+            if uploads_dir.is_dir():
+                shutil.rmtree(uploads_dir)
 
         click.echo("ok")
 
