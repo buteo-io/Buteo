@@ -16,9 +16,9 @@ Before deploying Buteo to a production server, ensure you have the following rea
 - **Traefik Reverse Proxy** running on the host as your edge router (or another reverse proxy like Nginx/Caddy configured to route TLS traffic).
 
 ### Network Configuration
-Buteo's production `docker-compose.yml` relies on an external Docker network named `traefik`. Create it prior to launching the stack:
+Buteo's production `docker-compose.yml` relies on an external Docker network named `proxy` (Traefik must be attached to it too). Create it prior to launching the stack:
 ```bash
-docker network create traefik
+docker network create proxy
 ```
 
 ---
@@ -31,10 +31,10 @@ A typical production directory layout on the server filesystem:
 /opt/buteo/
 ├── .env                  # Secrets and configuration parameters
 ├── docker-compose.yml    # Standard stack orchestrator
+├── scripts/              # From the repo; backup_db.py runs on the host
 └── data/                 # Mounted volume directory (automatically created)
     ├── identity.db       # Central identity registry SQLite database
-    ├── tenant_foo.db     # Isolated database for tenant "foo"
-    ├── tenant_bar.db     # Isolated database for tenant "bar"
+    ├── tnt<tenant_id>.db # One isolated database per tenant
     ├── backups/          # Database backup target directory
     └── uploads/          # Uploaded trip and place images/attachments
 ```
@@ -60,8 +60,9 @@ JWT_SECRET=8167fcf99a8c...d05e
 DOMAIN=track.yourdomain.com
 API_DOMAIN=api.track.yourdomain.com
 
-# Database Connection (e.g. SQLite local file)
-DATABASE_URL=sqlite+aiosqlite:////data/core.db
+# Host data directory (mounted at /data in the containers) and database type
+DATA_DIR=/opt/buteo/data
+DATABASE_TYPE=sqlite
 
 # Production Cookie Security (CRITICAL for HTTPS)
 AUTH_COOKIE_SECURE=true
@@ -75,7 +76,7 @@ FRONTEND_PORT=5124
 INGEST_CODEC8_PORT=5027
 INGEST_OSMAND_PORT=8766
 ```
-*(For complete configuration options, consult `@/Users/noahm/private/Buteo/docs/environment_variables.md`.)*
+*(For complete configuration options, consult [environment_variables.md](environment_variables.md).)*
 
 ---
 
@@ -135,7 +136,7 @@ docker compose run --rm api python -m tracker_core.cli.manage features revoke \
   --email demo@example.com --feature can_write
 ```
 
-A read-only account can authenticate and browse all data normally. Every mutating request (POST/PATCH/DELETE on trips, places, overnight spots, share links) returns **403 Forbidden**. GPS ingest is also rejected for tenants without `can_write`.
+A read-only account can authenticate and browse all data normally. Every mutating request (POST/PATCH/DELETE on trips, places, overnight spots, share links) returns **403 Forbidden**. GPS ingest is not affected: registered devices keep recording.
 
 To restore write access:
 ```bash
@@ -181,16 +182,17 @@ The `/share/{token}` public view endpoints are protected by slowapi rate limiter
 Location histories accumulate irreplaceable travel records. Back up your dataset regularly.
 
 ### SQLite Backups (Automatic & Consistent)
-Buteo includes an integrated backup utility that creates consistent, online backups of SQLite without locking operations:
+Buteo includes a backup script (`scripts/backup_db.py`) that creates consistent, online backups of SQLite without locking operations. It runs on the host (it is not part of the container images) and reads `DATA_DIR` from the repo-root `.env`; see [scripts/README_backup.md](../scripts/README_backup.md) for setup:
 ```bash
-docker compose run --rm api python scripts/backup_db.py
+python3 -m venv scripts/.venv && scripts/.venv/bin/pip install -r scripts/requirements_backup.txt
+scripts/.venv/bin/python scripts/backup_db.py
 ```
-This utility automatically detects and hot-copies the central `identity.db` and all individual `tenant_*.db` user databases, along with the `uploads/` media directory, to `/data/backups/hourly/`, `/data/backups/daily/`, etc., executing vacuum cycles, archiving media into uncompressed `.tar` files, and rotating old snapshots automatically.
+This utility automatically detects and hot-copies the central `identity.db` and all individual `tnt*.db` tenant databases, along with the `uploads/` media directory, to `/data/backups/hourly/`, `/data/backups/daily/`, etc., executing vacuum cycles, archiving media into uncompressed `.tar` files, and rotating old snapshots automatically.
 
 **Recommended Crontab Configuration:**
 Install a cronjob on the Docker host to back up your database every night at midnight:
 ```cron
-0 0 * * * cd /opt/buteo && /usr/bin/docker compose run --rm api python scripts/backup_db.py > /dev/null 2>&1
+0 0 * * * cd /opt/buteo && scripts/.venv/bin/python scripts/backup_db.py >> /var/log/buteo-backup.log 2>&1
 ```
 
 ---

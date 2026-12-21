@@ -67,14 +67,18 @@ Copy the example configuration to kickstart your environment:
 ```bash
 cp .env.example .env
 ```
-Set `DATA_DIR` in the `.env` file (SQLite is the supported database).
-*(Optionally tweak the `.env` file to customize your secret tokens and database paths).*
+Set `JWT_SECRET` (generate with `openssl rand -hex 32`; compose refuses to start without it) and `DATA_DIR` in the `.env` file (SQLite is the supported database).
+
+The compose file attaches to an external Docker network named `proxy` (shared with Traefik). Create it once if it does not exist:
+```bash
+docker network create proxy
+```
 
 ### 3. Launch the Stack
 ```bash
 docker compose up -d --build
 ```
-Your Buteo instance is now running! Navigate to **http://localhost:5124** in your web browser or the domain you've linked it to with your reverse-proxy.
+The one-shot `migrate` service sets up the databases before the API and ingest start. Your Buteo instance is now running! Navigate to **http://localhost:5124** (`FRONTEND_PORT`) in your web browser or the domain you've linked it to with your reverse-proxy.
 
 ### 4. Provision Your Account
 Create your first user account via the CLI manager:
@@ -118,7 +122,7 @@ We are active travelers and engineers building Buteo in the open.
 
 - [x] Responsive PWA (Progressive Web App) support for seamless mobile mapping ([Installation Guide](docs/pwa_installation.md))
 - [x] Multi-night overnight clustering and database cascades
-- [x] GPX, KML, and GeoJSON trip exports
+- [x] GPX and CSV trip exports
 - [ ] Offline-first maps for remote backcountry exploration
 - [ ] Multi-day storytelling logs automatically combining photos and telemetry
 - [ ] Native iOS & Android companion applications
@@ -136,11 +140,11 @@ Whether you're a developer, designer, copywriter, or outdoor enthusiast, we'd lo
 # Run local developer stack
 docker compose up -d --build
 
-# Run tests
-pytest apps/api/api/tests/
+# Run tests (needs DATA_DIR and JWT_SECRET, see CONTRIBUTING.md)
+pytest apps/api
 
 # Lint
-ruff check apps/api apps/ingest packages/core
+ruff check --config packages/core/pyproject.toml apps/api apps/ingest packages/core
 ```
 
 ### Join Us

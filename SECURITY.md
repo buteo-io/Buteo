@@ -6,12 +6,12 @@ We take security seriously. If you discover a vulnerability in Buteo, please rep
 
 ## Supported Versions
 
-We actively support and patch security issues in the latest major release of Buteo:
+Buteo is pre-1.0 (current version 0.1.0). Only the latest release receives security fixes:
 
 | Version | Supported |
 |---------|-----------|
-| >= 1.0.0| ✅ Yes     |
-| < 1.0.0 | ❌ No      |
+| latest 0.x release | ✅ Yes |
+| older releases     | ❌ No  |
 
 *Please update your deployment to the latest version to ensure security patches are active.*
 

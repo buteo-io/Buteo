@@ -119,7 +119,7 @@ services:
     environment:
       API_UPSTREAM: ${API_UPSTREAM:-api:8765}
     ports:
-      # Host port for local dev. Access at http://localhost:8080
+      # Host port for local dev. Access at http://localhost:5124 (FRONTEND_PORT)
       - "${FRONTEND_PORT:-5124}:80"
     depends_on:
       - api
