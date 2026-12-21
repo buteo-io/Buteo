@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 async def main() -> None:
-    logger.info("Starting ingest servers")
+    logger.info("ingest_servers_starting")
     osmand = uvicorn.Server(
         uvicorn.Config(
             osmand_app,
@@ -32,8 +32,8 @@ async def main() -> None:
             log_config=None,
         ),
     )
-    logger.info("listening for osmand", extra={"port": AppConfig.ingest_osmand_port})
-    logger.info("listening for codec8", extra={"port": AppConfig.ingest_codec8_port})
+    logger.info("osmand_listening", extra={"port": AppConfig.ingest_osmand_port})
+    logger.info("codec8_listening", extra={"port": AppConfig.ingest_codec8_port})
     await asyncio.gather(serve_codec8(), osmand.serve())
 
 
