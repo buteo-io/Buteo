@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, Place, OvernightSpot, MediaItem, Trip } from "../api";
+import { api, Place, OvernightSpot, Media, Trip } from "../api";
 import { Modal, Field } from "../components/Modal";
 import { PlaceTypeIcon } from "../components/PlaceTypeIcon";
 
@@ -18,7 +18,7 @@ type Props = {
     type: "place" | "overnight-spot",
   ) => void;
   onDelete?: (id: string) => Promise<void> | void;
-  onMediaClick?: (media: MediaItem[], initialIdx: number) => void;
+  onMediaClick?: (media: Media[], initialIdx: number) => void;
 };
 
 export function EntityDetailsModal({

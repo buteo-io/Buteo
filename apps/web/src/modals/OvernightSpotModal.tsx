@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { api, OvernightSpot, OvernightSpotMedia } from "../api";
+import { api, OvernightSpot, Media } from "../api";
 import { EntityModal } from "../components/EntityModal";
 
 export type OvernightSpotModalState = null | { spot: OvernightSpot };
@@ -11,8 +11,8 @@ type Props = {
     body: { name: string; notes: string | null },
     id: string,
   ) => Promise<void> | void;
-  onMediaClick?: (media: OvernightSpotMedia[], initialIdx: number) => void;
-  onMediaChange?: (spotId: string, media: OvernightSpotMedia[]) => void;
+  onMediaClick?: (media: Media[], initialIdx: number) => void;
+  onMediaChange?: (spotId: string, media: Media[]) => void;
 };
 
 export function OvernightSpotModal({
@@ -47,7 +47,7 @@ export function OvernightSpotModal({
   );
 
   return (
-    <EntityModal<OvernightSpot, OvernightSpotMedia>
+    <EntityModal<OvernightSpot, Media>
       mode="edit"
       entityType="overnight-spot"
       entity={state.spot}

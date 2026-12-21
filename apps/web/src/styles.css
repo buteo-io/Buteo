@@ -994,16 +994,6 @@ select:focus {
   --marker-color: #8b5cf6;
   background: var(--marker-color);
 }
-.overnight-marker {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #a78bfa;
-  border: 2px solid #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
-  cursor: pointer;
-}
-
 .overnight-spot-marker {
   --marker-color: #6366f1;
   width: 32px;
@@ -1085,10 +1075,6 @@ select:focus {
 .popup .popup-coords {
   color: var(--muted);
   font-size: 12px;
-}
-.popup .popup-notes {
-  margin-top: 8px;
-  font-size: 13px;
 }
 .popup-table {
   margin-top: 8px;
@@ -1209,6 +1195,56 @@ select:focus {
 .range .export-row button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* History range modal: roomier than the sidebar .range */
+.range.date-range .presets {
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.range.date-range .presets .chip {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 999px;
+}
+.date-range-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.range.date-range label {
+  font-weight: 600;
+}
+.range.date-range input {
+  padding: 8px;
+  background: var(--bg-1);
+}
+.range.date-range .primary {
+  width: 100%;
+  padding: 10px;
+}
+.range.date-range .date-range-note {
+  margin-top: 12px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.alarms-placeholder {
+  padding: 2rem 1.5rem;
+  text-align: center;
+  color: var(--text-muted, #888);
+}
+.alarms-placeholder-icon {
+  font-size: 1.5rem;
+  margin-bottom: 0.5rem;
+}
+.alarms-placeholder-title {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+.alarms-placeholder-text {
+  font-size: 0.875rem;
 }
 
 .tool {

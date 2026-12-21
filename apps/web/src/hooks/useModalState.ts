@@ -1,5 +1,5 @@
 import { useMemo, useReducer } from "react";
-import type { MediaItem, OvernightSpot } from "../api";
+import type { Media, OvernightSpot } from "../api";
 import type { EntityDetailsModalState } from "../modals/EntityDetailsModal";
 import type { PlaceModalState } from "../modals/PlaceModal";
 import type { TripModalState } from "../modals/TripModal";
@@ -14,14 +14,14 @@ export type Modal =
   | { kind: "dateRange" };
 
 // The gallery stacks on top of whichever modal opened it, so it has its own slot.
-export type Gallery = { media: MediaItem[]; idx: number } | null;
+export type Gallery = { media: Media[]; idx: number } | null;
 
 export type ModalState = { modal: Modal; gallery: Gallery };
 
 export type ModalAction =
   | { type: "open"; modal: Modal }
   | { type: "close"; kind: Modal["kind"] }
-  | { type: "openGallery"; media: MediaItem[]; idx: number }
+  | { type: "openGallery"; media: Media[]; idx: number }
   | { type: "closeGallery" };
 
 const NONE: Modal = { kind: "none" };
@@ -53,7 +53,7 @@ export function useModalState() {
     () => ({
       open: (modal: Modal) => dispatch({ type: "open", modal }),
       close: (kind: Modal["kind"]) => dispatch({ type: "close", kind }),
-      openGallery: (media: MediaItem[], idx: number) =>
+      openGallery: (media: Media[], idx: number) =>
         dispatch({ type: "openGallery", media, idx }),
       closeGallery: () => dispatch({ type: "closeGallery" }),
     }),

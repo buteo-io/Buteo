@@ -3,7 +3,6 @@ import type { Feature, LineString, Point } from "geojson";
 import maplibregl, {
   GeoJSONSource,
   LngLatLike,
-  Map as MLMap,
   Marker,
   Popup,
   StyleSpecification,
@@ -44,13 +43,6 @@ export type DevicePopupInfo = {
   position: Position;
 };
 
-export type Overnight = {
-  lon: number;
-  lat: number;
-  started_at: string;
-  duration_s: number;
-};
-
 export type ColorMode = "none" | "speed" | "altitude" | "weekday";
 
 type PlaceMarkerOptions = {
@@ -65,15 +57,9 @@ export type MapHandle = {
   // in place so toggling does not require re-fetching from the server.
   setColorMode: (mode: ColorMode) => void;
   setPlaces: (places: Place[], options?: PlaceMarkerOptions) => void;
-  setOvernights: (stops: Overnight[]) => void;
   setOvernightSpots: (
     spots: OvernightSpot[],
     options?: PlaceMarkerOptions,
-  ) => void;
-  setGeofence: (
-    lon: number | null,
-    lat: number | null,
-    radius_m: number | null,
   ) => void;
   flyTo: (lon: number, lat: number, zoom?: number) => void;
   fitTo: (coords: [number, number][]) => void;
@@ -89,7 +75,6 @@ export type MapHandle = {
   onOvernightAction: (cb: OvernightActionCb | null) => void;
   onMapMove: (cb: (() => void) | null) => void;
   project: (lon: number, lat: number) => { x: number; y: number };
-  getMap: () => MLMap | null;
 };
 
 type Cb = ((lon: number, lat: number) => void) | null;
@@ -144,11 +129,9 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
   // State, not just the ref, so consumers re-run their effects once the
   // handle exists (the map is created in an effect, after children's effects).
   const [ready, setReady] = useState(false);
-  const mapRef = useRef<MLMap | null>(null);
   const deviceMarkerRef = useRef<Marker | null>(null);
   const devicePopupRef = useRef<Popup | null>(null);
   const placeMarkersRef = useRef<Marker[]>([]);
-  const overnightMarkersRef = useRef<Marker[]>([]);
   const overnightSpotMarkersRef = useRef<Marker[]>([]);
   const clickCbRef = useRef<Cb>(null);
   const histClickCbRef = useRef<HistoryClickCb | null>(null);
@@ -182,7 +165,6 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
       }),
       "bottom-right",
     );
-    mapRef.current = map;
 
     let loaded = false;
     const pending: Array<() => void> = [];
@@ -224,28 +206,6 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
             "circle-stroke-width": 1,
             "circle-stroke-color": ["coalesce", ["get", "color"], "#1d4ed8"],
             "circle-stroke-opacity": 0.9,
-          },
-        });
-      }
-      if (!map.getSource("geofence")) {
-        map.addSource("geofence", {
-          type: "geojson",
-          data: { type: "FeatureCollection", features: [] },
-        });
-        map.addLayer({
-          id: "geofence-fill",
-          type: "fill",
-          source: "geofence",
-          paint: { "fill-color": "#ef4444", "fill-opacity": 0.08 },
-        });
-        map.addLayer({
-          id: "geofence-line",
-          type: "line",
-          source: "geofence",
-          paint: {
-            "line-color": "#ef4444",
-            "line-width": 2,
-            "line-dasharray": [2, 2],
           },
         });
       }
@@ -529,30 +489,6 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
       }
     };
 
-    const setOvernights = (stops: Overnight[]) => {
-      clearMarkers(overnightMarkersRef.current);
-      for (const s of stops) {
-        const el = document.createElement("div");
-        el.className = "overnight-marker";
-        const hours = (s.duration_s / 3600).toFixed(1);
-        const popup = new maplibregl.Popup({
-          offset: 18,
-          maxWidth: "400px",
-        }).setHTML(
-          `<div class="popup">
-            <div class="popup-title">Overnight stay</div>
-            <div class="popup-cat">${new Date(s.started_at).toLocaleString()}</div>
-            <div class="popup-notes">${hours} h</div>
-          </div>`,
-        );
-        const m = new maplibregl.Marker({ element: el, anchor: "center" })
-          .setLngLat([s.lon, s.lat])
-          .setPopup(popup)
-          .addTo(map);
-        overnightMarkersRef.current.push(m);
-      }
-    };
-
     const setOvernightSpots = (
       spots: OvernightSpot[],
       _options: PlaceMarkerOptions = {},
@@ -589,46 +525,6 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
       }
     };
 
-    const setGeofence = (
-      lon: number | null,
-      lat: number | null,
-      radius_m: number | null,
-    ) => {
-      whenReady(() => doSetGeofence(lon, lat, radius_m));
-    };
-    const doSetGeofence = (
-      lon: number | null,
-      lat: number | null,
-      radius_m: number | null,
-    ) => {
-      ensureLayers();
-      const src = map.getSource("geofence") as GeoJSONSource | undefined;
-      if (!src) return;
-      if (lon == null || lat == null || !radius_m) {
-        src.setData({ type: "FeatureCollection", features: [] });
-        return;
-      }
-      // build a ~circular polygon
-      const points: [number, number][] = [];
-      const steps = 64;
-      const R = 6371000;
-      const latRad = (lat * Math.PI) / 180;
-      for (let i = 0; i <= steps; i++) {
-        const brng = (i / steps) * 2 * Math.PI;
-        const dLat = (radius_m * Math.cos(brng)) / R;
-        const dLon = (radius_m * Math.sin(brng)) / (R * Math.cos(latRad));
-        points.push([
-          lon + (dLon * 180) / Math.PI,
-          lat + (dLat * 180) / Math.PI,
-        ]);
-      }
-      src.setData({
-        type: "Feature",
-        geometry: { type: "Polygon", coordinates: [points] },
-        properties: {},
-      });
-    };
-
     handleRef.current = {
       setDevice,
       setHistory,
@@ -639,9 +535,7 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
       },
       setColorMode,
       setPlaces,
-      setOvernights,
       setOvernightSpots,
-      setGeofence,
       flyTo: (lon, lat, zoom = 13) =>
         map.flyTo({ center: [lon, lat], zoom, duration: 700 }),
       fitTo: (coords) => {
@@ -671,17 +565,14 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
         const p = map.project([lon, lat]);
         return { x: p.x, y: p.y };
       },
-      getMap: () => mapRef.current,
     };
     setReady(true);
 
     return () => {
       map.remove();
-      mapRef.current = null;
       deviceMarkerRef.current = null;
       devicePopupRef.current = null;
       placeMarkersRef.current = [];
-      overnightMarkersRef.current = [];
       overnightSpotMarkersRef.current = [];
       handleRef.current = null;
       clickCbRef.current = null;

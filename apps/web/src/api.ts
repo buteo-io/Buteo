@@ -4,19 +4,28 @@
 //
 // Resource IDs in the public API are UUID strings (public_id), not integers.
 
+// Cookie-authenticated fetch that throws the API's error message on non-2xx.
+// No default headers: uploads must let the browser set the multipart type.
+async function raw(path: string, init?: RequestInit): Promise<Response> {
+  const r = await fetch(`/api${path}`, { ...init, credentials: "include" });
+  if (!r.ok) throw new Error(await readError(r));
+  return r;
+}
+
 async function http<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(init?.headers as Record<string, string> | undefined),
   };
-  const r = await fetch(`/api${path}`, {
-    ...init,
-    headers,
-    credentials: "include",
-  });
-  if (!r.ok) throw new Error(await readError(r));
+  const r = await raw(path, { ...init, headers });
   if (r.status === 204) return undefined as T;
   return (await r.json()) as T;
+}
+
+function upload<T>(path: string, file: File): Promise<T> {
+  const body = new FormData();
+  body.append("file", file);
+  return raw(path, { method: "POST", body }).then((r) => r.json());
 }
 
 // Hard ceiling enforced by the backend on analytics + export endpoints
@@ -97,35 +106,16 @@ export type Place = {
   // public ids of trips this place is linked to (many-to-many)
   trip_ids: string[];
   // media attached to this place
-  media?: PlaceMedia[];
+  media?: Media[];
 };
 
-export type PlaceMedia = {
+export type Media = {
   id: string;
   filename_original: string;
   media_type: "image" | "video";
   mime_type: string;
   size_bytes: number;
   created_at: string;
-};
-
-export type OvernightSpotMedia = {
-  id: string;
-  filename_original: string;
-  media_type: "image" | "video";
-  mime_type: string;
-  size_bytes: number;
-  created_at: string;
-};
-
-export type MediaItem = PlaceMedia | OvernightSpotMedia;
-
-export type Overnight = {
-  started_at: string;
-  ended_at: string;
-  lon: number;
-  lat: number;
-  duration_s: number;
 };
 
 export type OvernightSpot = {
@@ -139,7 +129,7 @@ export type OvernightSpot = {
   last_stay_at?: string;
   created_at?: string;
   // media attached to this overnight spot
-  media?: OvernightSpotMedia[];
+  media?: Media[];
 };
 
 export type OvernightSpotDetect = {
@@ -147,20 +137,6 @@ export type OvernightSpotDetect = {
   created: number;
   updated: number;
   last_checked_position_time: string | null;
-};
-
-export type AutoTrip = {
-  started_at: string;
-  ended_at: string;
-  distance_km: number;
-  duration_s: number;
-  max_speed_kmh: number;
-  avg_speed_kmh: number;
-  start_lon: number;
-  start_lat: number;
-  end_lon: number;
-  end_lat: number;
-  points: number;
 };
 
 export type Trip = {
@@ -182,27 +158,6 @@ export type TripStats = {
   moving_avg_speed_kmh: number;
   overnights: number;
   points: number;
-};
-
-export type Summary = {
-  trips: number;
-  distance_km: number;
-  duration_s: number;
-  max_speed_kmh: number;
-  avg_speed_kmh: number;
-  overnights: number;
-  points: number;
-};
-
-export type Mileage = {
-  granularity: "day" | "month" | "year";
-  total_km: number;
-  buckets: { label: string; km: number }[];
-};
-
-export type CategoryEntry = {
-  id: string;
-  name: string;
 };
 
 export type ShareLink = {
@@ -243,7 +198,6 @@ export const api = {
     }),
   logout: () => http<void>("/auth/logout", { method: "POST" }),
   me: () => http<Me>("/me"),
-  devices: () => http<Device[]>("/devices"),
   entities: () => http<Entity[]>("/entities"),
   latest: (id: string) =>
     http<Position | null>(`/devices/${id}/positions/latest`),
@@ -253,33 +207,6 @@ export const api = {
     http<void>(`/devices/${deviceId}/positions/${positionId}`, {
       method: "DELETE",
     }),
-  autoTrips: (id: string, from?: string, to?: string) =>
-    http<AutoTrip[]>(`/devices/${id}/trips${qs({ from, to })}`),
-  overnights: (id: string, from?: string, to?: string) =>
-    http<Overnight[]>(`/devices/${id}/overnights${qs({ from, to })}`),
-  summary: (id: string, from?: string, to?: string) =>
-    http<Summary>(`/devices/${id}/summary${qs({ from, to })}`),
-  mileage: (
-    id: string,
-    granularity: "day" | "month" | "year",
-    from?: string,
-    to?: string,
-  ) => http<Mileage>(`/devices/${id}/mileage${qs({ granularity, from, to })}`),
-  download: async (
-    id: string,
-    fmt: "gpx" | "csv",
-    from?: string,
-    to?: string,
-  ) => {
-    const r = await fetch(
-      `/api/devices/${id}/export.${fmt}${qs({ from, to })}`,
-      {
-        credentials: "include",
-      },
-    );
-    if (!r.ok) throw new Error(await readError(r));
-    return await r.blob();
-  },
 
   trips: () => http<Trip[]>("/trips"),
   createTrip: (body: Omit<Trip, "id">) =>
@@ -302,13 +229,9 @@ export const api = {
       method: "POST",
     }),
   exportTripGpx: async (tripId: string, includeMetadata: boolean) => {
-    const r = await fetch(
-      `/api/trips/${tripId}/export.gpx${qs({ include_metadata: includeMetadata ? "true" : "false" })}`,
-      {
-        credentials: "include",
-      },
+    const r = await raw(
+      `/trips/${tripId}/export.gpx${qs({ include_metadata: includeMetadata ? "true" : "false" })}`,
     );
-    if (!r.ok) throw new Error(await readError(r));
     return await r.blob();
   },
 
@@ -323,22 +246,9 @@ export const api = {
   deletePlace: (id: string) =>
     http<void>(`/places/${id}`, { method: "DELETE" }),
 
-  placeMedia: (placeId: string) =>
-    http<PlaceMedia[]>(`/places/${placeId}/media`),
-  uploadPlaceMedia: async (
-    placeId: string,
-    file: File,
-  ): Promise<PlaceMedia> => {
-    const formData = new FormData();
-    formData.append("file", file);
-    const r = await fetch(`/api/places/${placeId}/media`, {
-      method: "POST",
-      body: formData,
-      credentials: "include",
-    });
-    if (!r.ok) throw new Error(await readError(r));
-    return r.json();
-  },
+  placeMedia: (placeId: string) => http<Media[]>(`/places/${placeId}/media`),
+  uploadPlaceMedia: (placeId: string, file: File) =>
+    upload<Media>(`/places/${placeId}/media`, file),
   deletePlaceMedia: (placeId: string, mediaId: string) =>
     http<void>(`/places/${placeId}/media/${mediaId}`, { method: "DELETE" }),
   serveMedia: (mediaId: string) => `/api/media/${mediaId}/serve`,
@@ -353,21 +263,9 @@ export const api = {
     }),
 
   overnightSpotMedia: (spotId: string) =>
-    http<OvernightSpotMedia[]>(`/overnight-spots/${spotId}/media`),
-  uploadOvernightSpotMedia: async (
-    spotId: string,
-    file: File,
-  ): Promise<OvernightSpotMedia> => {
-    const formData = new FormData();
-    formData.append("file", file);
-    const r = await fetch(`/api/overnight-spots/${spotId}/media`, {
-      method: "POST",
-      body: formData,
-      credentials: "include",
-    });
-    if (!r.ok) throw new Error(await readError(r));
-    return r.json();
-  },
+    http<Media[]>(`/overnight-spots/${spotId}/media`),
+  uploadOvernightSpotMedia: (spotId: string, file: File) =>
+    upload<Media>(`/overnight-spots/${spotId}/media`, file),
   deleteOvernightSpotMedia: (spotId: string, mediaId: string) =>
     http<void>(`/overnight-spots/${spotId}/media/${mediaId}`, {
       method: "DELETE",
@@ -391,8 +289,6 @@ export const api = {
     }),
   rotateShareLink: (id: string) =>
     http<ShareLinkSecret>(`/share-links/${id}/rotate`, { method: "POST" }),
-  revokeShareLink: (id: string) =>
-    http<void>(`/share-links/${id}/revoke`, { method: "POST" }),
   deleteShareLink: (id: string) =>
     http<void>(`/share-links/${id}`, { method: "DELETE" }),
 };

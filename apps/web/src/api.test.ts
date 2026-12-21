@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { readError } from "./api";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { api, readError } from "./api";
 
 function mockResponse(
   status: number,
@@ -57,5 +57,47 @@ describe("readError", () => {
   it("returns raw text for JSON without detail", async () => {
     const r = mockResponse(400, "Bad Request", JSON.stringify({ foo: "bar" }));
     expect(await readError(r)).toBe(JSON.stringify({ foo: "bar" }));
+  });
+});
+
+describe("request shape", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stubFetch(res: () => Response) {
+    const f = vi.fn(async () => res());
+    vi.stubGlobal("fetch", f);
+    return f;
+  }
+
+  it("JSON calls send a JSON content-type and cookies", async () => {
+    const f = stubFetch(() => Response.json({ id: "u1" }));
+    expect(await api.me()).toEqual({ id: "u1" });
+    expect(f).toHaveBeenCalledWith("/api/me", {
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+    });
+  });
+
+  it("uploads send FormData without a content-type", async () => {
+    const f = stubFetch(() => Response.json({ id: "m1" }));
+    const file = new File(["x"], "a.jpg");
+    expect(await api.uploadPlaceMedia("p1", file)).toEqual({ id: "m1" });
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/places/p1/media");
+    expect(Object.keys(init).sort()).toEqual(["body", "credentials", "method"]);
+    expect(init.credentials).toBe("include");
+    expect((init.body as FormData).get("file")).toBeInstanceOf(File);
+  });
+
+  it("GPX export returns a blob and surfaces API errors", async () => {
+    const f = stubFetch(() => new Response("<gpx/>"));
+    const blob = await api.exportTripGpx("t1", true);
+    expect(blob.size).toBe(6);
+    expect(f).toHaveBeenCalledWith(
+      "/api/trips/t1/export.gpx?include_metadata=true",
+      { credentials: "include" },
+    );
+    stubFetch(() => Response.json({ detail: "nope" }, { status: 404 }));
+    await expect(api.exportTripGpx("t1", false)).rejects.toThrow("nope");
   });
 });

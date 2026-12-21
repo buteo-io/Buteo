@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, Place, PlaceMedia } from "../api";
+import { api, Place, Media } from "../api";
 import { errorMessage } from "../utils/format";
 
 /** The user's places. Loads on mount; `onError` receives load failures
@@ -48,7 +48,7 @@ export function usePlaces(onError?: (msg: string) => void) {
   }, []);
 
   // Media is uploaded by the place modal itself; mirror it locally.
-  const setMedia = useCallback((placeId: string, media: PlaceMedia[]) => {
+  const setMedia = useCallback((placeId: string, media: Media[]) => {
     setData((cur) => cur.map((p) => (p.id === placeId ? { ...p, media } : p)));
   }, []);
 

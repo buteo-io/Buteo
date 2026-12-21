@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Place, MediaItem, OvernightSpot } from "../api";
+import { Place, Media, OvernightSpot } from "../api";
 import { useTrackMap } from "../components/Map";
 import { GalleryModal } from "../modals/GalleryModal";
 import {
@@ -59,7 +59,7 @@ export default function PublicShare({ token }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [galleryMedia, setGalleryMedia] = useState<{
-    media: MediaItem[];
+    media: Media[];
     idx: number;
   } | null>(null);
   const [detailsModal, setDetailsModal] =
