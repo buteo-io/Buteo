@@ -35,13 +35,12 @@ services:
     command: ["python", "-m", "tracker_core.cli.manage", "init-db"]
     environment:
       DATA_DIR: /data
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env (use `openssl rand -hex 32`)}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
       - ${DATA_DIR:-./data}:/data
     networks:
       - internal
-    restart: "no"
 
   api:
     build:
