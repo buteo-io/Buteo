@@ -994,16 +994,6 @@ select:focus {
   --marker-color: #8b5cf6;
   background: var(--marker-color);
 }
-.overnight-marker {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #a78bfa;
-  border: 2px solid #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
-  cursor: pointer;
-}
-
 .overnight-spot-marker {
   --marker-color: #6366f1;
   width: 32px;
@@ -1085,10 +1075,6 @@ select:focus {
 .popup .popup-coords {
   color: var(--muted);
   font-size: 12px;
-}
-.popup .popup-notes {
-  margin-top: 8px;
-  font-size: 13px;
 }
 .popup-table {
   margin-top: 8px;
