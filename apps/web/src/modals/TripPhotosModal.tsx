@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Modal } from "../components/Modal";
+import { GalleryModal } from "./GalleryModal";
 import { GeoPhoto, GeoTag, readGeoTag } from "../utils/tripPhotos";
 
 type Props = {
@@ -10,12 +12,16 @@ type Props = {
   onUpload: (photos: GeoPhoto[]) => Promise<void>;
 };
 
-/** Preview picked photos, flag the ones without GPS, upload on confirm. */
+/** Preview picked photos, flag the ones without GPS, let the user drop or
+ *  enlarge single photos, upload on confirm. */
 export function TripPhotosModal({ tripName, files, onClose, onUpload }: Props) {
   const { t } = useTranslation();
   const [geos, setGeos] = useState<(GeoTag | null)[] | null>(null);
   const [urls, setUrls] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [removed, setRemoved] = useState<Set<number>>(new Set());
+  // Position in `kept` of the photo shown large, or null.
+  const [viewing, setViewing] = useState<number | null>(null);
 
   useEffect(() => {
     const u = files.map((f) => URL.createObjectURL(f));
@@ -31,17 +37,24 @@ export function TripPhotosModal({ tripName, files, onClose, onUpload }: Props) {
     };
   }, [files]);
 
-  const ready = files.flatMap((file, i) => {
+  const kept = files.flatMap((_, i) => (removed.has(i) ? [] : [i]));
+  const ready = kept.flatMap((i) => {
     const geo = geos?.[i];
-    return geo ? [{ file, geo }] : [];
+    return geo ? [{ file: files[i], geo }] : [];
   });
-  const missing = geos ? files.length - ready.length : 0;
+  const missing = geos ? kept.length - ready.length : 0;
+
+  const remove = (i: number) => {
+    if (kept.length === 1) return onClose();
+    setRemoved((r) => new Set(r).add(i));
+  };
 
   return (
     <Modal
       open
       title={t("trips.photosTitle", { name: tripName })}
-      onClose={busy ? () => {} : onClose}
+      // Escape while the large view is open closes only that view.
+      onClose={busy || viewing !== null ? () => {} : onClose}
       width={520}
       footer={
         <>
@@ -81,25 +94,58 @@ export function TripPhotosModal({ tripName, files, onClose, onUpload }: Props) {
         </div>
       )}
       <ul className="photo-grid">
-        {files.map((f, i) => {
+        {kept.map((i, pos) => {
+          const f = files[i];
           const noGeo = geos !== null && !geos[i];
           return (
             <li key={i} className={noGeo ? "no-geo" : undefined}>
-              {/* HEIC only previews in Safari; alt shows the name elsewhere. */}
-              {urls[i] && <img src={urls[i]} alt={f.name} />}
+              <button
+                type="button"
+                className="photo-view"
+                onClick={() => setViewing(pos)}
+                aria-label={t("trips.viewPhoto", { name: f.name })}
+              >
+                {/* HEIC only previews in Safari; alt shows the name elsewhere. */}
+                {urls[i] && <img src={urls[i]} alt={f.name} />}
+              </button>
               {noGeo && (
                 <span
                   className="photo-geo-badge"
+                  role="img"
                   title={t("trips.photoMissingLocation")}
                   aria-label={t("trips.photoMissingLocation")}
                 >
                   !
                 </span>
               )}
+              <button
+                type="button"
+                className="photo-remove"
+                onClick={() => remove(i)}
+                disabled={busy}
+                aria-label={t("trips.removePhoto", { name: f.name })}
+              >
+                ×
+              </button>
             </li>
           );
         })}
       </ul>
+      {/* Portal: the modal backdrop's filter would trap a fixed overlay. */}
+      {viewing !== null &&
+        createPortal(
+          <GalleryModal
+            media={kept.map((i) => ({
+              id: String(i),
+              filename_original: files[i].name,
+              media_type: "image",
+            }))}
+            initialIdx={viewing}
+            getMediaUrl={(id) => urls[Number(id)]}
+            onClose={() => setViewing(null)}
+          />,
+          document.body,
+        )}
     </Modal>
   );
 }

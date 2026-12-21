@@ -24,6 +24,8 @@
     "uploadPhotos_other": "{{count}} Fotos hochladen",
     "uploadingPhotos": "Fotos werden hochgeladen…",
     "photoPlaceName": "Foto · {{date}}",
+    "viewPhoto": "{{name}} ansehen",
+    "removePhoto": "{{name}} entfernen",
     "photoMissingLocation": "Kein Standort",
     "photosNoLocation_one": "1 Foto hat keinen Standort und wird übersprungen.",
     "photosNoLocation_other": "{{count}} Fotos haben keinen Standort und werden übersprungen.",

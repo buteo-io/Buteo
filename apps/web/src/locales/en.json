@@ -24,6 +24,8 @@
     "uploadPhotos_other": "Upload {{count}} photos",
     "uploadingPhotos": "Uploading photos…",
     "photoPlaceName": "Photo · {{date}}",
+    "viewPhoto": "View {{name}}",
+    "removePhoto": "Remove {{name}}",
     "photoMissingLocation": "No location",
     "photosNoLocation_one": "1 photo has no location and will be skipped.",
     "photosNoLocation_other": "{{count}} photos have no location and will be skipped.",
