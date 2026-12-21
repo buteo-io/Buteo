@@ -10,7 +10,6 @@ from urllib.parse import parse_qsl
 from fastapi import HTTPException, Request, status
 from tracker_core.store.ingest import (
     AuthStatus,
-    DeviceAuth,
     PositionData,
     authorize,
     ingest_fixes,
@@ -114,13 +113,7 @@ def _merge_json_payload(merged: dict[str, str], payload: object) -> None:
     if compat_qs is None:
         compat_qs = payload.get("_")
     if isinstance(compat_qs, str) and compat_qs:
-        merged.update(
-            {
-                k: v
-                for k, v in parse_qsl(compat_qs.lstrip("?"), keep_blank_values=True)
-                if v != ""
-            }
-        )
+        merged.update({k: v for k, v in parse_qsl(compat_qs.lstrip("?"), keep_blank_values=True) if v != ""})
 
     ident = payload.get("id") or payload.get("device_id") or payload.get("deviceid")
     _set_param(merged, "id", ident)
@@ -142,9 +135,7 @@ async def _params(request: Request) -> dict[str, str]:
     merged: dict[str, str] = {}
     if request.method == "POST":
         ctype = request.headers.get("content-type", "")
-        if ctype.startswith(
-            ("application/x-www-form-urlencoded", "multipart/form-data")
-        ):
+        if ctype.startswith(("application/x-www-form-urlencoded", "multipart/form-data")):
             try:
                 form = await request.form()
             except Exception:
@@ -182,9 +173,7 @@ def _owntracks_ident(request: Request, payload: dict[str, object]) -> str | None
     )
 
 
-def _parse_owntracks_fix(
-    request: Request, payload: object
-) -> tuple[str, PositionData] | None:
+def _parse_owntracks_fix(request: Request, payload: object) -> tuple[str, PositionData] | None:
     if not isinstance(payload, dict):
         logger.warning("owntracks_bad_type", extra={"type": type(payload).__name__})
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad owntracks payload")
@@ -192,9 +181,7 @@ def _parse_owntracks_fix(
     msg_type = _str(payload.get("_type"))
     if msg_type == "encrypted":
         logger.warning("owntracks_encrypted_unsupported")
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "encrypted owntracks payload unsupported"
-        )
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "encrypted owntracks payload unsupported")
     if msg_type != "location":
         return None
 
@@ -219,9 +206,7 @@ def _parse_owntracks_fix(
     try:
         ts = _parse_timestamp(_str(raw_ts))
     except HTTPException as e:
-        logger.warning(
-            "owntracks_bad_timestamp", extra={"raw_ts": raw_ts, "error": str(e.detail)}
-        )
+        logger.warning("owntracks_bad_timestamp", extra={"raw_ts": raw_ts, "error": str(e.detail)})
         raise
 
     speed_kmh = _flt(_str(payload.get("vel")))
@@ -229,9 +214,7 @@ def _parse_owntracks_fix(
         speed_kmh = 0
 
     altitude = _flt(_str(payload.get("alt")))
-    satellites = _int(
-        _str(payload.get("sat") or payload.get("sats") or payload.get("satellites"))
-    )
+    satellites = _int(_str(payload.get("sat") or payload.get("sats") or payload.get("satellites")))
 
     return ident, PositionData(
         time_id=ts,
@@ -243,23 +226,9 @@ def _parse_owntracks_fix(
     )
 
 
-async def _authorize(ident: str, unauthorized_tenant_event: str) -> DeviceAuth:
-    auth = await authorize(ident)
-    if auth.status is AuthStatus.UNKNOWN_TENANT:
-        logger.warning(unauthorized_tenant_event, extra={"ident": ident})
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "unknown or inactive device/tenant"
-        )
-    if auth.status is AuthStatus.UNKNOWN_DEVICE:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "unknown device")
-    if auth.status is AuthStatus.REVOKED:
-        raise HTTPException(status.HTTP_410_GONE, "device revoked")
-    return auth
-
-
 def _parse_fix(p: dict[str, str]) -> tuple[str, PositionData]:
     """Parse OsmAnd params into (ident, PositionData). Raises HTTPException on bad input."""
-    logger.debug("ingest raw params: %s", p)
+    logger.debug("ingest_raw_params", extra={"params": p})
     ident = p.get("id") or p.get("deviceid") or p.get("device_id")
     if not ident:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "missing id")
@@ -272,7 +241,7 @@ def _parse_fix(p: dict[str, str]) -> tuple[str, PositionData]:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "lat/lon out of range")
 
     ts = _parse_timestamp(p.get("timestamp") or p.get("time"))
-    logger.info("ingest parsed ts: %s (tzinfo=%s)", ts, ts.tzinfo)
+    logger.info("ingest_parsed_ts", extra={"ts": ts.isoformat()})
 
     speed_kn = _flt(p.get("speed"))
     speed_kmh = speed_kn * _KNOTS_TO_KMH if speed_kn is not None else None
@@ -291,12 +260,19 @@ def _parse_fix(p: dict[str, str]) -> tuple[str, PositionData]:
     )
 
 
-async def _ingest_one(p: dict[str, str]) -> None:
-    ident, fix = _parse_fix(p)
-    auth = await _authorize(ident, "traccar_unauthorized_tenant")
+async def _store_fix(protocol: str, ident: str, fix: PositionData) -> None:
+    """Authorize *ident* and store *fix*; logs ``{protocol}_unauthorized_tenant`` / ``{protocol}_stored``."""
+    auth = await authorize(ident)
+    if auth.status is AuthStatus.UNKNOWN_TENANT:
+        logger.warning(f"{protocol}_unauthorized_tenant", extra={"ident": ident})
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "unknown or inactive device/tenant")
+    if auth.status is AuthStatus.UNKNOWN_DEVICE:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "unknown device")
+    if auth.status is AuthStatus.REVOKED:
+        raise HTTPException(status.HTTP_410_GONE, "device revoked")
     written = await ingest_fixes(auth, [fix])
     logger.debug(
-        "traccar_stored",
+        f"{protocol}_stored",
         extra={
             "device_id": auth.device_id,
             "ident": ident,
@@ -306,6 +282,10 @@ async def _ingest_one(p: dict[str, str]) -> None:
             "written": written,
         },
     )
+
+
+async def _ingest_one(p: dict[str, str]) -> None:
+    await _store_fix("traccar", *_parse_fix(p))
 
 
 async def _ingest_one_owntracks(request: Request) -> bool:
@@ -326,26 +306,11 @@ async def _ingest_one_owntracks(request: Request) -> bool:
         logger.info(
             "owntracks_ignored",
             extra={
-                "reason": "non_location_payload"
-                if msg_type != "location"
-                else "unknown",
+                "reason": "non_location_payload" if msg_type != "location" else "unknown",
                 "msg_type": msg_type,
             },
         )
         return False
 
-    ident, fix = parsed
-    auth = await _authorize(ident, "owntracks_unauthorized_tenant")
-    written = await ingest_fixes(auth, [fix])
-    logger.debug(
-        "owntracks_stored",
-        extra={
-            "device_id": auth.device_id,
-            "ident": ident,
-            "lat": fix.lat,
-            "lon": fix.lon,
-            "time_id": fix.time_id.isoformat(),
-            "written": written,
-        },
-    )
+    await _store_fix("owntracks", *parsed)
     return True
