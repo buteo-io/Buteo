@@ -256,6 +256,7 @@
     "altitude": "Altitude",
     "satellites": "Satellites",
     "createdAt": "Created at",
+    "confirmDelete": "Delete this position permanently?",
     "coordinates": "Coordinates"
   },
   "popup": {
@@ -270,6 +271,7 @@
     "next": "Next"
   },
   "toasts": {
+    "positionDeleted": "Position deleted",
     "placeDeleted": "Deleted \"{{name}}\"",
     "overnightSpotsDetected_one": "Detected 1 overnight spot",
     "overnightSpotsDetected_other": "Detected {{count}} overnight spots",

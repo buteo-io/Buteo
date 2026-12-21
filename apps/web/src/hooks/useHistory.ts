@@ -61,8 +61,16 @@ export function useHistory(
     setData([]);
   }, []);
 
+  // Deletes one fix (e.g. a GPS outlier) and drops it from the shown track.
+  // Takes the device explicitly: an opened trip may belong to another device.
+  // Throws to the caller.
+  const remove = useCallback(async (devId: string, positionId: number) => {
+    await api.deletePosition(devId, positionId);
+    setData((pts) => pts.filter((p) => p.id !== positionId));
+  }, []);
+
   return useMemo(
-    () => ({ data, loading, error, reload, loadTrip, clear }),
-    [data, loading, error, reload, loadTrip, clear],
+    () => ({ data, loading, error, reload, loadTrip, clear, remove }),
+    [data, loading, error, reload, loadTrip, clear, remove],
   );
 }

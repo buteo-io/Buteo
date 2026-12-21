@@ -190,6 +190,10 @@ export default function App() {
     [trips.data, selectedTripId],
   );
 
+  // Device whose fixes the track shows: an opened trip may belong to a device
+  // other than the selected one.
+  const trackDeviceId = selectedTrip?.device_id ?? device?.id;
+
   const activeSegment = selectedTripId ? "trip" : mode;
 
   // Places shown on the map: only the trip filter applies.
@@ -594,7 +598,26 @@ export default function App() {
         }}
       />
 
-      <DetailsModal position={detailsPos} onClose={() => setDetailsPos(null)} />
+      <DetailsModal
+        position={detailsPos}
+        onClose={() => setDetailsPos(null)}
+        onDelete={
+          trackDeviceId
+            ? async (pos) => {
+                try {
+                  await history.remove(trackDeviceId, pos.id);
+                  setDetailsPos(null);
+                  showToast(t("toasts.positionDeleted"));
+                  // Best effort, like the stats load after overnight detection.
+                  if (selectedTrip)
+                    trips.refreshStats(selectedTrip.id).catch(() => {});
+                } catch (e: unknown) {
+                  setErr(errorMessage(e));
+                }
+              }
+            : undefined
+        }
+      />
 
       <TripModal
         state={modal.kind === "trip" ? modal.state : null}

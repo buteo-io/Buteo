@@ -21,6 +21,7 @@ const handle = () =>
   });
 
 const pt: Position = {
+  id: 1,
   time_id: "t",
   lon: 1,
   lat: 2,
@@ -68,6 +69,23 @@ describe("useMapBindings", () => {
     expect(m.setHistory).toHaveBeenCalledWith([pt]);
     expect(m.fitTo).toHaveBeenCalledWith([[1, 2]]);
     expect(m.setDevice).toHaveBeenCalledWith(null);
+  });
+
+  it("redraws without refitting when points were only removed", () => {
+    state.mode = "history";
+    const other = { ...pt, id: 2 };
+    const { rerender } = bind({ track: [pt, other] });
+    const m = state.map.current!;
+    vi.clearAllMocks();
+    rerender({
+      places,
+      track: [pt],
+      onPick: null,
+      onPlaceAction: noop,
+      onOvernightAction: noop,
+    });
+    expect(m.setHistory).toHaveBeenCalledWith([pt]);
+    expect(m.fitTo).not.toHaveBeenCalled();
   });
 
   it("registers and unregisters marker action callbacks", () => {

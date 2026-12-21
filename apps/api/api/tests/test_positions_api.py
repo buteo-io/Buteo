@@ -110,6 +110,34 @@ async def test_positions_404_on_unknown_device(authed: httpx.AsyncClient):
     assert r.status_code == 404
 
 
+async def test_delete_position_removes_only_that_fix(
+    authed: httpx.AsyncClient,
+    account: Account,
+):
+    await _seed(account, n=3)
+    rows = (await authed.get(f"/devices/{account.device_pid}/positions")).json()
+    victim = rows[1]["id"]
+    r = await authed.delete(f"/devices/{account.device_pid}/positions/{victim}")
+    assert r.status_code == 204, r.text
+    left = (await authed.get(f"/devices/{account.device_pid}/positions")).json()
+    assert [p["id"] for p in left] == [rows[0]["id"], rows[2]["id"]]
+    # gone now
+    r = await authed.delete(f"/devices/{account.device_pid}/positions/{victim}")
+    assert r.status_code == 404
+
+
+async def test_delete_position_404_on_other_users_device(
+    authed: httpx.AsyncClient,
+    other_authed: httpx.AsyncClient,
+    account: Account,
+):
+    await _seed(account, n=1)
+    pid = (await authed.get(f"/devices/{account.device_pid}/positions")).json()[0]["id"]
+    r = await other_authed.delete(f"/devices/{account.device_pid}/positions/{pid}")
+    assert r.status_code == 404
+    assert len((await authed.get(f"/devices/{account.device_pid}/positions")).json()) == 1
+
+
 async def test_positions_requires_auth(client: httpx.AsyncClient, account: Account):
     r = await client.get(f"/devices/{account.device_pid}/positions/latest")
     assert r.status_code == 401

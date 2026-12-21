@@ -5,9 +5,11 @@ import { Modal } from "../components/Modal";
 export function DetailsModal({
   position,
   onClose,
+  onDelete,
 }: {
   position: Position | null;
   onClose: () => void;
+  onDelete?: (position: Position) => void;
 }) {
   const { t } = useTranslation();
   if (!position) return null;
@@ -49,9 +51,30 @@ export function DetailsModal({
       onClose={onClose}
       title={t("detailsModal.title")}
       footer={
-        <button className="primary" onClick={onClose}>
-          {t("common.close")}
-        </button>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            width: "100%",
+            gap: "8px",
+          }}
+        >
+          <div>
+            {onDelete && (
+              <button
+                className="danger outline"
+                onClick={() => {
+                  if (confirm(t("detailsModal.confirmDelete"))) onDelete(p);
+                }}
+              >
+                {t("common.delete")}
+              </button>
+            )}
+          </div>
+          <button className="primary" onClick={onClose}>
+            {t("common.close")}
+          </button>
+        </div>
       }
     >
       <table className="kv">
