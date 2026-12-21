@@ -25,7 +25,7 @@ async function http<T>(path: string, init?: RequestInit): Promise<T> {
 function upload<T>(path: string, file: File): Promise<T> {
   const body = new FormData();
   body.append("file", file);
-  return raw(path, { method: "POST", body }).then((r) => r.json() as T);
+  return raw(path, { method: "POST", body }).then((r) => r.json());
 }
 
 // Hard ceiling enforced by the backend on analytics + export endpoints
