@@ -167,6 +167,19 @@ async def test_handshake_accepts_known_device_and_acks_record_count(account: Acc
     assert len(rows) == 3
 
 
+async def test_resent_packet_is_acked_but_not_stored_twice(account: Account):
+    ts = datetime(2025, 1, 2, 3, 4, 5, tzinfo=UTC)
+    pkt = encode_codec8_packet([_record(ts), _record(ts + timedelta(seconds=30))])
+
+    # Same packet twice, as a device does when our first ACK got lost.
+    sent = await _run_session(account.device_imei, pkt, pkt)
+
+    assert sent == b"\x01" + (2).to_bytes(4, "big") * 2
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        rows = (await s.scalars(select(Position).where(Position.device_id == account.device_id))).all()
+    assert len(rows) == 2
+
+
 async def test_handshake_rejects_unknown_imei():
     sent = await _run_session("999999999999999")
     assert sent == b"\x00"

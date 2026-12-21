@@ -22,6 +22,7 @@ Browser      ──HTTPS──────▶  frontend (Nginx)              │
 ### `apps/ingest` — Location Ingest (FastAPI + asyncio TCP)
 - Codec 8 TCP handler + OsmAnd/OwnTracks HTTP handler
 - Looks up IMEI → tenant in identity DB, then writes `Position` rows to tenant DB
+- `store_positions` skips fixes identical (device, time, lon, lat) to stored rows or earlier ones in the batch, so a Codec8 batch resent after a lost ACK is not stored twice; the Codec8 ACK always counts all records received
 - Does NOT handle auth migrations (API is responsible)
 
 ### `apps/web` — React SPA

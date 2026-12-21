@@ -391,7 +391,9 @@ async def handle_client(
             fixes = _parse_avl_packet(pkt)
             count = await ingest_fixes(auth, fixes)
             logger.debug("stored", extra={"imei": imei, "count": count})
-            writer.write(count.to_bytes(4, "big"))
+            # ACK every record received, not rows written: a short ACK (duplicates,
+            # spikes) makes the device resend the same batch forever.
+            writer.write(len(pkt.records).to_bytes(4, "big"))
             await writer.drain()
     except (asyncio.IncompleteReadError, ConnectionResetError):
         logger.info("disconnect_reset", extra={"peer": peer})

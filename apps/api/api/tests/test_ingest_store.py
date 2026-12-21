@@ -78,3 +78,18 @@ async def test_ingest_fixes_stores_under_device_tenant(account: Account, other_a
         d = await s.get(Device, account.device_id)
         last_seen = as_utc(d.last_seen_at)
     assert last_seen == datetime.fromtimestamp(1700000060, tz=UTC)
+
+
+async def test_ingest_fixes_skips_already_stored_and_in_batch_duplicates(account: Account):
+    auth = await authorize(account.device_imei)
+    assert await ingest_fixes(auth, [_fix(), _fix(), _fix(1700000060)]) == 2
+    # Resent batch (lost ACK) plus one new fix: only the new one is stored.
+    assert await ingest_fixes(auth, [_fix(), _fix(1700000060), _fix(1700000120)]) == 1
+    rows = await _positions(account.tenant_id)
+    assert sorted(as_utc(r.time_id).timestamp() for r in rows) == [1700000000, 1700000060, 1700000120]
+
+
+async def test_ingest_fixes_keeps_same_time_at_other_coords(account: Account):
+    auth = await authorize(account.device_imei)
+    moved = PositionData(time_id=_fix().time_id, lat=52.5001, lon=13.4)
+    assert await ingest_fixes(auth, [_fix(), moved]) == 2

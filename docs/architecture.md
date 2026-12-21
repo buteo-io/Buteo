@@ -113,9 +113,10 @@ sequenceDiagram
             Ingest-->>Dev: Reject / Disconnect / HTTP 401 or 410
         else Device Validated
             Note over Ingest: Extract coords, timestamp, speed, altitude, satellite stats
+            Note over Ingest: Skip fixes already stored (same time, lon, lat), e.g. a resent batch
             Note over Ingest: Apply Ingest outlier filtering (spike defense)
             Ingest->>TenantDB: Insert Position record
-            Ingest-->>Dev: Confirm Write (HTTP 200 / Codec ACK)
+            Ingest-->>Dev: Confirm Write (HTTP 200 / Codec ACK of all records received)
         end
     end
 ```
