@@ -8,7 +8,6 @@ from __future__ import annotations
 import math
 from datetime import datetime
 
-from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +20,10 @@ from tracker_core.store.models import Position
 # rows ~= 50 MB peak and covers ~12 days at 1 Hz, ~70 days at 5s, ~6 months
 # at 60s. Keep in sync with frontend-side messaging (api.ts MAX_RANGE_HINT).
 MAX_ANALYTICS_POINTS = 200_000
+
+
+class TooManyPositions(Exception):
+    """A window holds more positions than :data:`MAX_ANALYTICS_POINTS`."""
 
 
 async def positions_in_window(
@@ -64,7 +67,7 @@ async def positions_in_window_capped(
     from_: datetime | None = None,
     to: datetime | None = None,
 ) -> list[Position]:
-    """Like :func:`positions_in_window` but raise 413 over :data:`MAX_ANALYTICS_POINTS`.
+    """Like :func:`positions_in_window` but raise :class:`TooManyPositions` (HTTP 413 in the API) over :data:`MAX_ANALYTICS_POINTS`.
 
     Used by analytics + export endpoints whose memory cost scales linearly
     with row count. Stats/exports are useless if silently truncated, so we
@@ -72,9 +75,8 @@ async def positions_in_window_capped(
     """
     rows = await positions_in_window(db, device_id, from_, to, limit=MAX_ANALYTICS_POINTS + 1)
     if len(rows) > MAX_ANALYTICS_POINTS:
-        raise HTTPException(
-            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            (f"Window contains more than {MAX_ANALYTICS_POINTS:,} positions. Narrow the date range and try again."),
+        raise TooManyPositions(
+            f"Window contains more than {MAX_ANALYTICS_POINTS:,} positions. Narrow the date range and try again.",
         )
     return rows
 
