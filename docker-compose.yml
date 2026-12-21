@@ -96,9 +96,9 @@ services:
     volumes:
       - ${DATA_DIR:-./data}:/data
     ports:
-      # Codec 8 TCP (Teltonika FMC920). Bind to localhost; port-forward to expose.
+      # Codec 8 TCP (Teltonika FMC920). Published on all host interfaces; firewall if needed.
       - "${INGEST_CODEC8_PORT:-5027}:${INGEST_CODEC8_PORT:-5027}"
-      # OsmAnd / Traccar Client HTTP. Bind to localhost; reverse-proxy or VPN for external access.
+      # OsmAnd / Traccar Client HTTP. Published on all host interfaces (plain HTTP); prefer the Traefik HTTPS route.
       - "${INGEST_OSMAND_PORT:-8766}:${INGEST_OSMAND_PORT:-8766}"
     networks:
       - internal

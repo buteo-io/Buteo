@@ -136,7 +136,7 @@ docker compose run --rm api python -m tracker_core.cli.manage features revoke \
   --email demo@example.com --feature can_write
 ```
 
-A read-only account can authenticate and browse all data normally. Every mutating request (POST/PATCH/DELETE on trips, places, overnight spots, share links) returns **403 Forbidden**. GPS ingest is not affected: registered devices keep recording.
+A read-only account can authenticate and browse all data normally. Every mutating request (POST/PATCH/DELETE on trips, places, overnight spots, share links) returns **403 Forbidden**. GPS ingest is also rejected for tenants without `can_write`: their devices' fixes are dropped.
 
 To restore write access:
 ```bash
@@ -187,10 +187,10 @@ Buteo includes a backup script (`scripts/backup_db.py`) that creates consistent,
 python3 -m venv scripts/.venv && scripts/.venv/bin/pip install -r scripts/requirements_backup.txt
 scripts/.venv/bin/python scripts/backup_db.py
 ```
-This utility automatically detects and hot-copies the central `identity.db` and all individual `tnt*.db` tenant databases, along with the `uploads/` media directory, to `/data/backups/hourly/`, `/data/backups/daily/`, etc., executing vacuum cycles, archiving media into uncompressed `.tar` files, and rotating old snapshots automatically.
+This utility automatically detects and hot-copies the central `identity.db` and all individual `tnt*.db` tenant databases, along with the `uploads/` media directory, to `$DATA_DIR/backups/hourly/`, `$DATA_DIR/backups/daily/`, etc., executing vacuum cycles, archiving media into uncompressed `.tar` files, and rotating old snapshots automatically.
 
 **Recommended Crontab Configuration:**
-Install a cronjob on the Docker host to back up your database every night at midnight:
+The containers run as root, so files under `DATA_DIR` are root-owned. Install the cronjob in root's crontab on the Docker host (`sudo crontab -e`) to back up every night at midnight:
 ```cron
 0 0 * * * cd /opt/buteo && scripts/.venv/bin/python scripts/backup_db.py >> /var/log/buteo-backup.log 2>&1
 ```

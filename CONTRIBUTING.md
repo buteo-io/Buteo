@@ -23,22 +23,28 @@ Buteo uses a monorepo structure:
 1. **Clone repository and set up environment:**
    ```bash
    git clone https://github.com/buteo-io/Buteo.git
-   cd buteo
+   cd Buteo
    cp .env.example .env
    ```
 
-2. **Generate secure JWT secret:**
+2. **Generate secure JWT secret and set the data directory:**
    Edit `.env` and replace `JWT_SECRET` with the output of:
    ```bash
    openssl rand -hex 32
    ```
+   Set `DATA_DIR` to the absolute path of a host folder for databases and uploads (e.g. `$PWD/data`).
 
-3. **Start services:**
+3. **Create the external Docker network** the compose file attaches to (once):
+   ```bash
+   docker network create proxy
+   ```
+
+4. **Start services:**
    ```bash
    docker compose up -d --build
    ```
 
-4. **Initialize development user & tracker:**
+5. **Initialize development user & tracker:**
    ```bash
    docker compose run --rm api python -m tracker_core.cli.manage create-user --email you@example.com --password "your-secure-password"
    docker compose run --rm api python -m tracker_core.cli.manage create-device --email you@example.com --imei 123456789012345 --name "Dev Tracker"

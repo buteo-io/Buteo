@@ -190,7 +190,7 @@ Run commands either:
 | `activate-user --email` | Re-enable login | `python -m tracker_core.cli.manage activate-user --email you@example.com` |
 | `list-users` | List users | `python -m tracker_core.cli.manage list-users` |
 | `list-devices` | List devices | `python -m tracker_core.cli.manage list-devices` |
-| `delete-tenant --tenant-id` | Delete a tenant from the identity DB and remove its SQLite file | `python -m tracker_core.cli.manage delete-tenant --tenant-id <tenant_id>` |
+| `delete-tenant --tenant-id` | Delete a tenant from the identity DB and remove its SQLite file (media under `uploads/<user_id>/` is not removed) | `python -m tracker_core.cli.manage delete-tenant --tenant-id <tenant_id>` |
 | `features available` / `list` / `grant` / `revoke` | Inspect and change feature flags (`can_write`) | `python -m tracker_core.cli.manage features revoke --email demo@example.com --feature can_write` |
 
 ### `tracker_core.cli.seed_demo` Command

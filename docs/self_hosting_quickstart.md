@@ -114,7 +114,7 @@ docker compose run --rm api python -m tracker_core.cli.manage features revoke \
   --email demo@yourdomain.com --feature can_write
 ```
 
-A read-only account can log in and view all data normally, but every write operation (creating/editing/deleting trips, places, overnight spots, and share links) returns **403 Forbidden**. To re-enable writes at any time:
+A read-only account can log in and view all data normally, but every write operation (creating/editing/deleting trips, places, overnight spots, and share links) returns **403 Forbidden**. GPS ingest is also rejected for tenants without `can_write`, so the account's devices stop recording. To re-enable writes at any time:
 
 ```bash
 docker compose run --rm api python -m tracker_core.cli.manage features grant \
