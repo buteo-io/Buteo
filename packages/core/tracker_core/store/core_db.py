@@ -58,10 +58,11 @@ async def upgrade_to_head(name: str, database_url: str) -> None:
     cfg = Config()  # no .ini file: everything alembic needs is set here
     cfg.set_main_option("script_location", str(_ALEMBIC_DIR / f"{name}_alembic"))
     cfg.set_main_option("sqlalchemy.url", database_url)
-    logger.info(f"{name}_alembic_upgrade", extra={"url": make_url(database_url).render_as_string(hide_password=True)})
+    url = make_url(database_url).render_as_string(hide_password=True)
+    logger.info("alembic_upgrade", extra={"db": name, "url": url})
     # Alembic is sync; run in a thread so we don't block the loop on startup.
     await asyncio.to_thread(command.upgrade, cfg, "head")
-    logger.info(f"{name}_alembic_upgrade_complete")
+    logger.info("alembic_upgrade_complete", extra={"db": name})
 
 
 async def init_core_db(database_url: str) -> None:
