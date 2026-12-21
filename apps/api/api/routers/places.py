@@ -31,7 +31,7 @@ from tracker_core.store.models import (
 from .. import media_utils
 from ..deps import current_user, get_db, own_place, require_feature
 from ..limiter import limiter
-from ..schemas import UTCModel
+from ..schemas import MediaOut, UTCModel, media_out
 
 logger = logging.getLogger(__name__)
 
@@ -49,26 +49,6 @@ class PlaceIn(BaseModel):
     trip_ids: list[PrefixUUID] = Field(default_factory=list)
 
 
-class PlaceMediaOut(BaseModel):
-    id: PrefixUUID
-    filename_original: str
-    media_type: str
-    mime_type: str
-    size_bytes: int
-    created_at: str
-
-
-def _media_out(m: PlaceMedia) -> PlaceMediaOut:
-    return PlaceMediaOut(
-        id=m.public_id,
-        filename_original=m.filename_original,
-        media_type=m.media_type,
-        mime_type=m.mime_type,
-        size_bytes=m.size_bytes,
-        created_at=m.created_at.isoformat(),
-    )
-
-
 class PlaceOut(UTCModel):
     id: PrefixUUID
     name: str
@@ -77,7 +57,7 @@ class PlaceOut(UTCModel):
     notes: str | None = None
     place_category: str
     trip_ids: list[PrefixUUID] = Field(default_factory=list)
-    media: list[PlaceMediaOut] = Field(default_factory=list)
+    media: list[MediaOut] = Field(default_factory=list)
 
 
 def _out(p: Place, media_list: list[PlaceMedia] | None = None) -> PlaceOut:
@@ -89,7 +69,7 @@ def _out(p: Place, media_list: list[PlaceMedia] | None = None) -> PlaceOut:
         notes=p.notes,
         place_category=p.place_category,
         trip_ids=[t.public_id for t in (p.trips or [])],
-        media=[_media_out(m) for m in (media_list or [])],
+        media=[media_out(m) for m in (media_list or [])],
     )
 
 
@@ -215,7 +195,7 @@ async def delete_place(
     logger.info("place_delete", extra={"user_id": user.id, "place_id": str(place_id)})
 
 
-@router.get("/places/{place_id}/media", response_model=list[PlaceMediaOut])
+@router.get("/places/{place_id}/media", response_model=list[MediaOut])
 async def list_place_media(
     place_id: PrefixUUID,
     user: User = Depends(current_user),
@@ -230,10 +210,10 @@ async def list_place_media(
             .order_by(PlaceMedia.created_at.desc()),
         )
     ).all()
-    return [_media_out(m) for m in rows]
+    return [media_out(m) for m in rows]
 
 
-@router.post("/places/{place_id}/media", response_model=PlaceMediaOut)
+@router.post("/places/{place_id}/media", response_model=MediaOut)
 @limiter.limit("10/minute;50/hour")
 async def upload_place_media(
     request: Request,
@@ -251,7 +231,7 @@ async def upload_place_media(
         "media_upload",
         extra={"user_id": user.id, "place_id": str(p.public_id), "media_id": str(m.public_id)},
     )
-    return _media_out(m)
+    return media_out(m)
 
 
 @router.delete("/places/{place_id}/media/{media_id}", status_code=204)

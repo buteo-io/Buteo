@@ -118,3 +118,19 @@ async def test_analytics_404_other_user(
 async def test_analytics_404_unknown_device(authed: httpx.AsyncClient):
     r = await authed.get(f"/devices/dev{uuid.uuid4()}/trips")
     assert r.status_code == 404
+
+
+async def test_window_over_point_cap_is_413(
+    authed: httpx.AsyncClient,
+    account: Account,
+    monkeypatch,
+):
+    from tracker_core import queries
+
+    monkeypatch.setattr(queries, "MAX_ANALYTICS_POINTS", 5)
+    await _seed_drive(account)
+    r = await authed.get(f"/devices/{account.device_pid}/summary")
+    assert r.status_code == 413
+    assert r.json() == {
+        "detail": "Window contains more than 5 positions. Narrow the date range and try again.",
+    }

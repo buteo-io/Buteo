@@ -27,6 +27,7 @@ from ..deps import (
     current_user,
     get_current_tenant_id,
     get_db,
+    own_share_link,
     own_trip,
     require_feature,
 )
@@ -175,6 +176,14 @@ async def _resolve_share_overnight_spots(
     return list(spots)
 
 
+async def _ensure_unique_name(db: AsyncSession, user: User, name: str, exclude_id: int | None = None) -> None:
+    stmt = select(ShareLink.id).where(ShareLink.user_id == user.id, ShareLink.name == name)
+    if exclude_id is not None:
+        stmt = stmt.where(ShareLink.id != exclude_id)
+    if await db.scalar(stmt):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Share link with this name already exists")
+
+
 async def _apply_share_link_update(
     db: AsyncSession,
     user: User,
@@ -190,17 +199,7 @@ async def _apply_share_link_update(
     if "name" in fields:
         if data.name is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "name cannot be null")
-        stmt = select(ShareLink).where(
-            ShareLink.user_id == user.id,
-            ShareLink.name == data.name,
-            ShareLink.id != link.id,
-        )
-        res = await db.execute(stmt)
-        if res.scalar_one_or_none():
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                "Share link with this name already exists",
-            )
+        await _ensure_unique_name(db, user, data.name, exclude_id=link.id)
         link.name = data.name
     if "description" in fields:
         link.description = data.description
@@ -285,20 +284,8 @@ async def create_share_link(
 ) -> ShareLinkSecretOut:
     """Create new share link for a trip."""
     trip, _ = await own_trip(db, user, data.trip_id)
-
-    stmt = select(ShareLink).where(
-        ShareLink.user_id == user.id,
-        ShareLink.name == data.name,
-    )
-    res = await db.execute(stmt)
-    if res.scalar_one_or_none():
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "Share link with this name already exists",
-        )
-
-    clear_token = secrets.token_urlsafe(32)
-    token = f"{tenant_id}_{clear_token}"
+    await _ensure_unique_name(db, user, data.name)
+    token = f"{tenant_id}_{secrets.token_urlsafe(32)}"
 
     link = ShareLink(
         user_id=user.id,
@@ -343,14 +330,7 @@ async def get_share_link(
     db: AsyncSession = Depends(get_db),
 ) -> ShareLinkOut:
     """Get single share link by ID."""
-    stmt = select(ShareLink).where(ShareLink.public_id == link_id)
-    result = await db.execute(stmt)
-    link = result.scalar_one_or_none()
-    if not link:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
-    if link.user_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN)
-
+    link = await own_share_link(db, user, link_id)
     return _out(link)
 
 
@@ -363,22 +343,11 @@ async def update_share_link(
     _: None = Depends(require_feature(Feature.CAN_WRITE)),
 ) -> ShareLinkOut:
     """Update share link."""
-    stmt = select(ShareLink).options(selectinload(ShareLink.trip)).where(ShareLink.public_id == link_id)
-    result = await db.execute(stmt)
-    link = result.scalar_one_or_none()
-    if not link:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
-    if link.user_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN)
-
+    link = await own_share_link(db, user, link_id)
     await _apply_share_link_update(db, user, link, data)
 
     link.updated_at = datetime.now(UTC)
     await db.commit()
-
-    stmt = select(ShareLink).options(selectinload(ShareLink.trip)).where(ShareLink.id == link.id)
-    result = await db.execute(stmt)
-    link = result.scalar_one()
 
     return _out(link)
 
@@ -392,23 +361,11 @@ async def rotate_share_link(
     _: None = Depends(require_feature(Feature.CAN_WRITE)),
 ) -> ShareLinkSecretOut:
     """Rotate share token and return new clear-text token once."""
-    stmt = select(ShareLink).options(selectinload(ShareLink.trip)).where(ShareLink.public_id == link_id)
-    result = await db.execute(stmt)
-    link = result.scalar_one_or_none()
-    if not link:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
-    if link.user_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN)
-
-    clear_token = secrets.token_urlsafe(32)
-    token = f"{tenant_id}_{clear_token}"
+    link = await own_share_link(db, user, link_id)
+    token = f"{tenant_id}_{secrets.token_urlsafe(32)}"
     link.token = hash_share_token(token)
     link.updated_at = datetime.now(UTC)
     await db.commit()
-
-    stmt = select(ShareLink).options(selectinload(ShareLink.trip)).where(ShareLink.id == link.id)
-    result = await db.execute(stmt)
-    link = result.scalar_one()
     return _out_with_token(link, token)
 
 
@@ -420,13 +377,7 @@ async def revoke_share_link(
     _: None = Depends(require_feature(Feature.CAN_WRITE)),
 ) -> None:
     """Revoke share link by setting it inactive."""
-    stmt = select(ShareLink).where(ShareLink.public_id == link_id)
-    result = await db.execute(stmt)
-    link = result.scalar_one_or_none()
-    if not link:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
-    if link.user_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN)
+    link = await own_share_link(db, user, link_id)
     if not link.is_active:
         return
 
@@ -443,13 +394,6 @@ async def delete_share_link(
     _: None = Depends(require_feature(Feature.CAN_WRITE)),
 ) -> None:
     """Delete share link."""
-    stmt = select(ShareLink).where(ShareLink.public_id == link_id)
-    result = await db.execute(stmt)
-    link = result.scalar_one_or_none()
-    if not link:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
-    if link.user_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN)
-
+    link = await own_share_link(db, user, link_id)
     await db.delete(link)
     await db.commit()

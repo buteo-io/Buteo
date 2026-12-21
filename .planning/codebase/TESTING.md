@@ -36,6 +36,7 @@ Each test gets a fully isolated tenant:
 | `test_healthz.py` | /healthz probe |
 | `test_share_view.py` | `api.share_view` unit tests: delay cutoff, selection, blur, password gate, share-token tenant routing |
 | `test_public_share_rules.py` | Public share privacy rules at HTTP level (selection, delay, blur, 404s, clamped window) |
+| `test_share_links_api.py` | Owner-side share-link get/patch/rotate/revoke/delete, 404 + 403 |
 | `test_share_link_migration.py` | `share_links.blur_meters` DB default matches ORM default |
 | `test_media_store.py` | `MediaStore`: upload validation, path traversal, files deleted only after commit |
 | `test_overnight_reconcile.py` | Pure overnight reconciliation rules (no DB) |

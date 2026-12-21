@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 from fastapi import Depends
 
 from .conftest import Account
@@ -251,3 +252,25 @@ async def test_require_feature_dependency(
 
     r_deactivated = await client.get("/test-additional-route")
     assert r_deactivated.status_code == 401
+
+
+@pytest.mark.parametrize("token", [None, "not-a-jwt", "expired"])
+async def test_me_rejects_bad_token_with_tenant_detail(client: httpx.AsyncClient, account: Account, token: str | None):
+    if token == "expired":
+        from jose import jwt
+        from tracker_core.internal.appctx.config import AppConfig
+
+        token = jwt.encode(
+            {
+                "sub": "usr" + "0" * 32,
+                "iss": AppConfig.jwt_issuer,
+                "aud": AppConfig.jwt_audience,
+                "exp": 1,
+                "tenant_id": account.tenant_id,
+            },
+            AppConfig.jwt_secret,
+            algorithm=AppConfig.jwt_alg,
+        )
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    r = await client.get("/me", headers=headers)
+    assert (r.status_code, r.json()) == (401, {"detail": "Could not resolve tenant id from token"})

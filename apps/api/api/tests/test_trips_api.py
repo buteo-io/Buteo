@@ -204,6 +204,21 @@ async def test_trip_404_on_unknown_id(authed: httpx.AsyncClient):
     assert r.status_code == 404
 
 
+async def test_ids_with_wrong_prefix(authed: httpx.AsyncClient, account: Account):
+    """A real id under another known prefix is 404; an unknown prefix fails validation."""
+    start, end = await _seed_positions(account)
+    r = await authed.post("/trips", json=_trip_payload(str(account.device_pid), start, end))
+    assert r.status_code == 200, r.text
+    trip_uuid = r.json()["id"][3:]
+    dev_uuid = str(account.device_pid)[3:]
+
+    assert (await authed.get(f"/trips/plc{trip_uuid}/stats")).status_code == 404
+    assert (await authed.get(f"/trips/trp{trip_uuid}/stats")).status_code == 200
+    r = await authed.post("/trips", json=_trip_payload(f"trp{dev_uuid}", start, end))
+    assert (r.status_code, r.json()) == (404, {"detail": "device not found"})
+    assert (await authed.get(f"/trips/xyz{trip_uuid}/stats")).status_code == 422
+
+
 async def test_trip_isolation(
     authed: httpx.AsyncClient,
     other_authed: httpx.AsyncClient,
