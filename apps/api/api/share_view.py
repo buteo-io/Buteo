@@ -41,16 +41,8 @@ MAX_SHARE_POINTS = 20_000
 _UNLOCK_TTL = timedelta(days=7)
 
 
-class PublicPlaceMediaOut(BaseModel):
-    """Public place media info."""
-
-    id: PrefixUUID
-    media_type: str
-    mime_type: str
-
-
-class PublicOvernightSpotMediaOut(BaseModel):
-    """Public overnight spot media info."""
+class PublicMediaOut(BaseModel):
+    """Public place / overnight spot media info."""
 
     id: PrefixUUID
     media_type: str
@@ -66,7 +58,7 @@ class PublicPlaceOut(BaseModel):
     lon: float
     lat: float
     place_category: str
-    media: list[PublicPlaceMediaOut] = []
+    media: list[PublicMediaOut] = []
 
 
 class PublicOvernightSpotOut(BaseModel):
@@ -78,7 +70,7 @@ class PublicOvernightSpotOut(BaseModel):
     lon: float
     lat: float
     nights_count: int
-    media: list[PublicOvernightSpotMediaOut] = []
+    media: list[PublicMediaOut] = []
 
 
 class PublicPositionOut(UTCModel):
@@ -139,12 +131,13 @@ def _unlock_cookie_name(link: ShareLink) -> str:
     return f"share_unlock_{link.public_id}"
 
 
-def _sign(link_public_id: str, timestamp_seconds: int) -> str:
-    payload = f"{link_public_id}:{timestamp_seconds}"
+def _sign(link: ShareLink, timestamp_seconds: int) -> str:
+    # Bound to the password hash so changing the password voids old cookies.
+    payload = f"{link.public_id}:{timestamp_seconds}:{link.password_hash}"
     return hmac.new(AppConfig.jwt_secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
 
 
-def _verify_unlock_cookie_value(link_public_id: str, cookie_value: str) -> bool:
+def _verify_unlock_cookie_value(link: ShareLink, cookie_value: str) -> bool:
     try:
         cookie_parts = cookie_value.split(":")
         if len(cookie_parts) != 2:
@@ -153,7 +146,7 @@ def _verify_unlock_cookie_value(link_public_id: str, cookie_value: str) -> bool:
         timestamp_seconds = int(timestamp_string)
         if datetime.now(UTC).timestamp() > timestamp_seconds:
             return False
-        return hmac.compare_digest(signature_hex, _sign(link_public_id, timestamp_seconds))
+        return hmac.compare_digest(signature_hex, _sign(link, timestamp_seconds))
     except Exception:
         return False
 
@@ -165,7 +158,7 @@ def unlock(link: ShareLink, password: str, response: Response) -> None:
     timestamp_seconds = int((datetime.now(UTC) + _UNLOCK_TTL).timestamp())
     response.set_cookie(
         key=_unlock_cookie_name(link),
-        value=f"{timestamp_seconds}:{_sign(link.public_id, timestamp_seconds)}",
+        value=f"{timestamp_seconds}:{_sign(link, timestamp_seconds)}",
         max_age=int(_UNLOCK_TTL.total_seconds()),
         httponly=True,
         secure=AppConfig.auth_cookie_secure and not AppConfig.dev_insecure_cookies,
@@ -178,7 +171,7 @@ def _check_unlocked(link: ShareLink, request: Request) -> None:
     if link.password_hash is None:
         return
     cookie_value = request.cookies.get(_unlock_cookie_name(link))
-    if not cookie_value or not _verify_unlock_cookie_value(link.public_id, cookie_value):
+    if not cookie_value or not _verify_unlock_cookie_value(link, cookie_value):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="PASSWORD_REQUIRED")
 
 
@@ -267,7 +260,7 @@ class ShareView:
                     lat=lat,
                     place_category=place.place_category,
                     media=[
-                        PublicPlaceMediaOut(id=m.public_id, media_type=m.media_type, mime_type=m.mime_type)
+                        PublicMediaOut(id=m.public_id, media_type=m.media_type, mime_type=m.mime_type)
                         for m in media.get(place.id, [])
                     ],
                 ),
@@ -289,7 +282,7 @@ class ShareView:
                     lat=lat,
                     nights_count=spot.nights_count,
                     media=[
-                        PublicOvernightSpotMediaOut(id=m.public_id, media_type=m.media_type, mime_type=m.mime_type)
+                        PublicMediaOut(id=m.public_id, media_type=m.media_type, mime_type=m.mime_type)
                         for m in media.get(spot.id, [])
                     ],
                 ),

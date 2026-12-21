@@ -24,7 +24,10 @@
 - `response_model=` kept on all endpoints (documents intent, robust to refactor)
 - `model_fields_set` used for PATCH endpoints to distinguish missing-key vs explicit-null
 - `IntegrityError` on ongoing-trip unique violation → HTTP 409 (not 500)
-- Logging uses `logger.info(event, extra={...})` structured pattern throughout
+- Logging target pattern is `logger.info(event, extra={...})` (legacy `%s` calls remain in `routers/auth.py`, `trips.py`, `entities.py`, `devices.py`, `positions.py`, `analytics.py`; convert when touched), e.g.
+  `logger.info("place_update", extra={"user_id": user.id, "place_id": str(p.public_id)})`.
+  structlog's `ExtraAdder` turns `extra` keys into JSON fields. No `%s` formatting; pass IDs as `str`;
+  never use `LogRecord` attribute names as keys (`name`, `created`, `filename`, `module`, `message`, …) — stdlib raises `KeyError`
 - `/healthz` always available, never leaks DB error strings to client
 
 ## Auth / Security Conventions
@@ -32,6 +35,7 @@
 - `JWT_SECRET` validated at startup: refuses known-default values, enforces 32+ chars
 - Cookie: `httpOnly=True`, `secure=True`, `samesite="strict"` in production
 - Share token stored as `SHA-256(pepper:token)` — plaintext never persisted
+- Share unlock cookie is an HMAC over link id, expiry and the link's current `password_hash`: changing or removing the password voids old cookies
 
 ## Frontend Conventions
 - `credentials: 'include'` on all fetch calls (cookie auth, no JS token access)

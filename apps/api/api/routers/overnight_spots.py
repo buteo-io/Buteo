@@ -113,12 +113,14 @@ async def detect_overnight_spots(
     trip, _ = await own_trip(db, user, trip_id)
     result = await detect_and_persist_overnights(db, trip, user)
     logger.info(
-        "overnight_detect user_id=%s trip_id=%s status=%s created=%d updated=%d",
-        user.id,
-        trip_id,
-        result.status,
-        result.created,
-        result.updated,
+        "overnight_detect",
+        extra={
+            "user_id": user.id,
+            "trip_id": str(trip_id),
+            "status": result.status,
+            "created_count": result.created,
+            "updated_count": result.updated,
+        },
     )
     return OvernightSpotDetectOut(
         status=result.status,
@@ -158,12 +160,7 @@ async def list_overnight_spots(
         for m in media_rows:
             media_by_spot.setdefault(m.overnight_spot_id, []).append(m)
 
-    logger.debug(
-        "list_overnight_spots user_id=%s trip_id=%s count=%d",
-        user.id,
-        trip_id,
-        len(rows),
-    )
+    logger.debug("list_overnight_spots", extra={"user_id": user.id, "trip_id": str(trip_id), "count": len(rows)})
     return [_out(spot, trip_public_id, media_by_spot.get(spot.id)) for spot, trip_public_id in rows]
 
 
@@ -190,7 +187,7 @@ async def update_overnight_spot(
     )
     media = list(media_stmt.scalars().all())
 
-    logger.info("overnight_spot_update user_id=%s spot_id=%s", user.id, spot_id)
+    logger.info("overnight_spot_update", extra={"user_id": user.id, "spot_id": str(spot_id)})
     return _out(spot, trip_public_id, media)
 
 
@@ -235,13 +232,10 @@ async def upload_overnight_spot_media(
         user_id=user.id,
         **await media_utils.save(spot, file),
     )
-    db.add(m)
-    await db.commit()
+    await media_utils.commit_new(db, spot, m)
     logger.info(
-        "overnight_spot_media_upload user_id=%s spot_id=%s media_id=%s",
-        user.id,
-        spot_id,
-        m.public_id,
+        "overnight_spot_media_upload",
+        extra={"user_id": user.id, "spot_id": str(spot_id), "media_id": str(m.public_id)},
     )
     return _media_out(m)
 
@@ -270,8 +264,6 @@ async def delete_overnight_spot_media(
     await db.commit()
     media_utils.delete(spot, m)
     logger.info(
-        "overnight_spot_media_delete user_id=%s spot_id=%s media_id=%s",
-        user.id,
-        spot_id,
-        media_id,
+        "overnight_spot_media_delete",
+        extra={"user_id": user.id, "spot_id": str(spot_id), "media_id": str(media_id)},
     )

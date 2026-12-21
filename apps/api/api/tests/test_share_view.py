@@ -173,6 +173,11 @@ async def test_password_gate(account: Account):
         with pytest.raises(HTTPException):
             await share_view.resolve(s, TOKEN, _request({name: forged}))
 
+        link.password_hash = hash_password("new")  # owner changes password: old cookie is void
+        with pytest.raises(HTTPException) as e:
+            await share_view.resolve(s, TOKEN, _request({name: value}))
+        assert e.value.detail == "PASSWORD_REQUIRED"
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("token", [TOKEN, "tnttest_other"])

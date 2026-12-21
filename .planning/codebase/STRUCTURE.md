@@ -10,7 +10,7 @@ Buteo/
 │   │   │   ├── ownership.py        # own_device / own_place / own_trip helpers (404 guards)
 │   │   │   ├── schemas.py          # Shared Pydantic schemas (PositionOut, UTCModel)
 │   │   │   ├── limiter.py          # slowapi Limiter singleton
-│   │   │   ├── media_utils.py      # File upload validation helpers
+│   │   │   ├── media_utils.py      # Media store: upload validation, on-disk layout, save/commit_new/delete/purge
 │   │   │   ├── routers/
 │   │   │   │   ├── auth.py         # POST /auth/login, /logout, GET /me
 │   │   │   │   ├── trips.py        # CRUD + stats + positions + export (GPX/CSV)
