@@ -27,12 +27,14 @@ export function useMapBindings({
   onPlaceAction,
   onOvernightAction,
 }: Args) {
-  const { map, mode, colorMode, pinned, setPinned, setPinnedXY } =
+  // `ready` flips once the map exists; the map is created in the provider's
+  // effect, which runs after these, so every binding below depends on it.
+  const { map, ready, mode, colorMode, pinned, setPinned, setPinnedXY } =
     useMapState();
 
   useEffect(() => {
     map.current?.setPlaces(places);
-  }, [places, map]);
+  }, [places, map, ready]);
 
   useEffect(() => {
     if (!map.current) return;
@@ -44,18 +46,18 @@ export function useMapBindings({
     } else {
       map.current.clearHistory();
     }
-  }, [track, mode, map]);
+  }, [track, mode, map, ready]);
 
   // Live device marker is only meaningful in live mode. Drop it when the user
   // switches to history (which includes opening a trip) so the stale "current
   // position" doesn't bleed into past-route views.
   useEffect(() => {
     if (mode !== "live") map.current?.setDevice(null);
-  }, [mode, map]);
+  }, [mode, map, ready]);
 
   useEffect(() => {
     map.current?.setColorMode(colorMode);
-  }, [colorMode, map]);
+  }, [colorMode, map, ready]);
 
   useEffect(() => {
     const m = map.current;
@@ -65,21 +67,21 @@ export function useMapBindings({
       setPinnedXY(pos ? m.project(pos.lon, pos.lat) : null);
     });
     return () => m.onHistoryClick(null);
-  }, [map, track, setPinned, setPinnedXY]);
+  }, [map, ready, track, setPinned, setPinnedXY]);
 
   useEffect(() => {
     const m = map.current;
     if (!m) return;
     m.onPlaceAction(onPlaceAction);
     return () => m.onPlaceAction(null);
-  }, [map, onPlaceAction]);
+  }, [map, ready, onPlaceAction]);
 
   useEffect(() => {
     const m = map.current;
     if (!m) return;
     m.onOvernightAction(onOvernightAction);
     return () => m.onOvernightAction(null);
-  }, [map, onOvernightAction]);
+  }, [map, ready, onOvernightAction]);
 
   useEffect(() => {
     const m = map.current;
@@ -90,7 +92,7 @@ export function useMapBindings({
     }
     m.onMapMove(() => setPinnedXY(m.project(pinned.lon, pinned.lat)));
     return () => m.onMapMove(null);
-  }, [pinned, map, setPinnedXY]);
+  }, [pinned, map, ready, setPinnedXY]);
 
   useEffect(() => {
     if (mode !== "history") {
@@ -100,6 +102,9 @@ export function useMapBindings({
   }, [mode, setPinned, setPinnedXY]);
 
   useEffect(() => {
-    map.current?.onMapClick(onPick);
-  }, [onPick, map]);
+    const m = map.current;
+    if (!m) return;
+    m.onMapClick(onPick);
+    return () => m.onMapClick(null);
+  }, [onPick, map, ready]);
 }

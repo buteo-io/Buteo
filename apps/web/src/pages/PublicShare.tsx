@@ -52,7 +52,7 @@ type Props = {
 export default function PublicShare({ token }: Props) {
   const { t } = useTranslation();
   const mapContainer = useRef<HTMLDivElement>(null);
-  const map = useTrackMap(mapContainer);
+  const { map } = useTrackMap(mapContainer);
   const [data, setData] = useState<PublicShareData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);

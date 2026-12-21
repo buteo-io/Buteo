@@ -5,6 +5,8 @@ import { ColorMode, useTrackMap, MapHandle } from "../components/Map";
 type MapStateContextType = {
   mapContainerRef: React.RefObject<HTMLDivElement>;
   map: React.MutableRefObject<MapHandle | null>;
+  /** True while `map.current` is set. */
+  ready: boolean;
   mode: "live" | "history";
   setMode: React.Dispatch<React.SetStateAction<"live" | "history">>;
   colorMode: ColorMode;
@@ -27,7 +29,7 @@ const MapStateContext = createContext<MapStateContextType | null>(null);
 
 export function MapStateProvider({ children }: { children: React.ReactNode }) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
-  const map = useTrackMap(mapContainerRef);
+  const { map, ready } = useTrackMap(mapContainerRef);
 
   const [mode, setMode] = useState<"live" | "history">("live");
   const [colorMode, setColorMode] = useState<ColorMode>("none");
@@ -46,6 +48,7 @@ export function MapStateProvider({ children }: { children: React.ReactNode }) {
       value={{
         mapContainerRef,
         map,
+        ready,
         mode,
         setMode,
         colorMode,
