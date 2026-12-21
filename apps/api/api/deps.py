@@ -128,9 +128,9 @@ def require_feature(*feature_names: Feature):
 
 
 async def current_user(
-    authorization: str | None = Header(default=None),
-    session: str | None = Cookie(default=None, alias=_COOKIE_NAME),
+    # db first: its get_current_tenant_id dependency owns the 401 for a missing/invalid token.
     db: AsyncSession = Depends(get_db),
+    claims: TokenClaims = Depends(get_current_claims),
     identity_db: AsyncSession = Depends(get_identity_session),
 ) -> User:
     """Resolve the requesting user from JWT (cookie or bearer).
@@ -143,13 +143,6 @@ async def current_user(
     Returns:
         The authenticated :class:`User` ORM row.
     """
-    token = _extract_token(authorization, session)
-    if not token:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing credentials")
-    claims = parse_token(token)
-    if claims is None or not claims.tenant_id:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token")
-
     # 1. Verify Tenant in the central identity database
     tenant = await identity_db.scalar(
         select(Tenant).where(Tenant.tenant_id == claims.tenant_id),
