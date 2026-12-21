@@ -15,9 +15,13 @@ def as_utc(dt: datetime | None) -> datetime | None:
 
 
 def align_tz(dt: datetime, reference: datetime) -> datetime:
-    """Give ``dt`` the same tz-awareness as ``reference`` (strip or add UTC; no conversion)."""
+    """Give ``dt`` the same tz-awareness as ``reference``. Naive means UTC (SQLite).
+
+    Aware ``dt`` against a naive reference becomes naive UTC; naive ``dt`` against an
+    aware reference gets UTC attached.
+    """
     if reference.tzinfo is None and dt.tzinfo is not None:
-        return dt.replace(tzinfo=None)
+        return dt.astimezone(UTC).replace(tzinfo=None)
     if reference.tzinfo is not None and dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
     return dt
