@@ -157,6 +157,15 @@ jobs:
             "${{ secrets.DEMO_SERVER_SSH_USER }}@${{ secrets.DEMO_SERVER_SSH_HOST }}" \
             "cd /opt/buteo/buteo-infrastructure && docker compose pull"
 
+      # Migrate once, with api + ingest stopped, so they never run the same Alembic
+      # migration concurrently on lazy startup. Assumes the infra compose file names
+      # the services `api` and `ingest` and that `api` uses this repo's API image.
+      - name: 🗄️ Run migrations
+        run: |
+          ssh -o StrictHostKeyChecking=yes -i ~/.ssh/deploy.key \
+            "${{ secrets.DEMO_SERVER_SSH_USER }}@${{ secrets.DEMO_SERVER_SSH_HOST }}" \
+            "cd /opt/buteo/buteo-infrastructure && docker compose stop api ingest && docker compose run --rm api python -m tracker_core.cli.manage init-db"
+
       - name: 🚀 Restart services
         run: |
           ssh -o StrictHostKeyChecking=yes -i ~/.ssh/deploy.key \
