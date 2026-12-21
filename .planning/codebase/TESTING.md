@@ -3,7 +3,7 @@
 ## Test Infrastructure
 - **Framework**: pytest + pytest-asyncio (`asyncio_mode = "auto"`, session-scoped loop)
 - **HTTP client**: httpx `ASGITransport` — no real server, direct ASGI dispatch
-- **Location**: `apps/api/api/tests/` (~27 test files)
+- **Location**: `apps/api/api/tests/` (26 test files)
 - **Fixtures**: `conftest.py` provides `account`, `other_account`, `client`, `authed`, `other_authed`, `osmand_client`
 
 ## Fixture Setup Pattern
@@ -61,5 +61,5 @@ cd apps/api
 python -m pytest api/tests/ -v
 
 cd apps/web
-npm test        # vitest run
+yarn test       # vitest run; CI installs with `npm ci` and runs `npm test`
 ```
