@@ -594,7 +594,22 @@ export default function App() {
         }}
       />
 
-      <DetailsModal position={detailsPos} onClose={() => setDetailsPos(null)} />
+      <DetailsModal
+        position={detailsPos}
+        onClose={() => setDetailsPos(null)}
+        onDelete={async (pos) => {
+          // An opened trip may belong to a device other than the selected one.
+          const deviceId = selectedTrip?.device_id ?? device?.id;
+          if (!deviceId) return;
+          try {
+            await history.remove(deviceId, pos.id);
+            setDetailsPos(null);
+            showToast(t("toasts.positionDeleted"));
+          } catch (e: unknown) {
+            setErr(errorMessage(e));
+          }
+        }}
+      />
 
       <TripModal
         state={modal.kind === "trip" ? modal.state : null}

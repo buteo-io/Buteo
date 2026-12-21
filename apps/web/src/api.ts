@@ -78,6 +78,7 @@ export type Entity = {
   devices: Device[];
 };
 export type Position = {
+  id: number;
   time_id: string;
   lon: number;
   lat: number;
@@ -248,6 +249,10 @@ export const api = {
     http<Position | null>(`/devices/${id}/positions/latest`),
   history: (id: string, from?: string, to?: string, limit = 50000) =>
     http<Position[]>(`/devices/${id}/positions${qs({ from, to, limit })}`),
+  deletePosition: (deviceId: string, positionId: number) =>
+    http<void>(`/devices/${deviceId}/positions/${positionId}`, {
+      method: "DELETE",
+    }),
   autoTrips: (id: string, from?: string, to?: string) =>
     http<AutoTrip[]>(`/devices/${id}/trips${qs({ from, to })}`),
   overnights: (id: string, from?: string, to?: string) =>

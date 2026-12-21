@@ -166,8 +166,8 @@ class Device(Base):
 class Position(Base):
     """A single GPS fix persisted by the ingest server.
 
-    Rows are append-only; editing or back-filling positions is not supported
-    by the API. Bulk deletion cascades through :class:`Device`.
+    Editing or back-filling positions is not supported by the API; single
+    fixes can be deleted (GPS outliers). Bulk deletion cascades through :class:`Device`.
     """
 
     __tablename__ = "positions"

@@ -162,7 +162,9 @@ export default function PublicShare({ token }: Props) {
   useEffect(() => {
     if (!data || !map.current) return;
 
-    const positions = data.positions.map((p) => ({
+    // Public view never gets real ids; the index is only a map-local key.
+    const positions = data.positions.map((p, i) => ({
+      id: i,
       time_id: p.time_id,
       lon: p.lon,
       lat: p.lat,

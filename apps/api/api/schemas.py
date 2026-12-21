@@ -34,6 +34,7 @@ class PositionOut(UTCModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+    id: int
     time_id: datetime
     lon: float
     lat: float

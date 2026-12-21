@@ -21,6 +21,7 @@ const handle = () =>
   });
 
 const pt: Position = {
+  id: 1,
   time_id: "t",
   lon: 1,
   lat: 2,

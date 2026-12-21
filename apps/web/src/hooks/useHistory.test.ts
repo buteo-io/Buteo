@@ -4,12 +4,13 @@ import { act, renderHook } from "@testing-library/react";
 const api = vi.hoisted(() => ({
   history: vi.fn(),
   tripPositions: vi.fn(),
+  deletePosition: vi.fn(),
 }));
 vi.mock("../api", () => ({ api }));
 
 import { useHistory } from "./useHistory";
 
-const pt = { time_id: "t", lon: 1, lat: 2 };
+const pt = { id: 1, time_id: "t", lon: 1, lat: 2 };
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -138,5 +139,25 @@ describe("useHistory", () => {
     expect(result.current.loading).toBe(true);
     await act(() => result.current.loadTrip("t1"));
     expect(result.current.loading).toBe(false);
+  });
+
+  it("remove deletes the fix on the server and drops it from the track", async () => {
+    const other = { ...pt, id: 2 };
+    api.tripPositions.mockResolvedValue([pt, other]);
+    api.deletePosition.mockResolvedValue(undefined);
+    const { result } = renderHook(() => useHistory("d1", "a", "b"));
+    await act(() => result.current.loadTrip("t1"));
+    await act(() => result.current.remove("d2", 1));
+    expect(api.deletePosition).toHaveBeenCalledWith("d2", 1);
+    expect(result.current.data).toEqual([other]);
+  });
+
+  it("remove keeps the track when the server rejects", async () => {
+    api.tripPositions.mockResolvedValue([pt]);
+    api.deletePosition.mockRejectedValue(new Error("nope"));
+    const { result } = renderHook(() => useHistory("d1", "a", "b"));
+    await act(() => result.current.loadTrip("t1"));
+    await expect(result.current.remove("d1", 1)).rejects.toThrow("nope");
+    expect(result.current.data).toEqual([pt]);
   });
 });

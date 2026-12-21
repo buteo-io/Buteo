@@ -254,6 +254,7 @@
     "altitude": "Höhe",
     "satellites": "Satelliten",
     "createdAt": "Erstellt am",
+    "confirmDelete": "Diese Position endgültig löschen?",
     "coordinates": "Koordinaten"
   },
   "popup": {
@@ -268,6 +269,7 @@
     "next": "Nächstes"
   },
   "toasts": {
+    "positionDeleted": "Position gelöscht",
     "placeDeleted": "\"{{name}}\" gelöscht",
     "overnightSpotsDetected_one": "1 Übernachtungsplatz erkannt",
     "overnightSpotsDetected_other": "{{count}} Übernachtungsplätze erkannt",
