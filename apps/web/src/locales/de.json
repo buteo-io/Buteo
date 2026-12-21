@@ -16,6 +16,12 @@
     "start": "Start",
     "end": "Ende",
     "noTrips": "Noch keine Reisen angelegt",
+    "addPhotos": "Fotos hinzufügen",
+    "uploadingPhotos": "Fotos werden hochgeladen…",
+    "photoPlaceName": "Foto · {{date}}",
+    "photoNoLocation": "Kein Standort im Foto. Aktiviere entweder den Standort in den Handy-Einstellungen oder setze einen Marker von Hand und lade das Foto dort hoch.",
+    "photosPlaced": "Fotos platziert: {{placed}} · neue Orte: {{created}}",
+    "photosRejected": "Nicht platziert:",
     "active": "Aktiv",
     "ended": "Beendet",
     "fields": {

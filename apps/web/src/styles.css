@@ -1043,6 +1043,42 @@ select:focus {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
+.trip-add-photos {
+  margin-top: 12px;
+  width: 100%;
+  justify-content: center;
+}
+
+/* Camera badge on markers that have media attached. */
+.media-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  color: #1f2937;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+.media-badge > svg {
+  width: 10px;
+  height: 10px;
+}
+/* POI pin is rotated -45deg; its right edge is the visual top-right. */
+.place-marker.type-poi > .media-badge {
+  top: calc(50% - 8px);
+  right: -10px;
+}
+/* Night count sits top-right on overnight spots. */
+.overnight-spot-marker .media-badge {
+  right: auto;
+  left: -7px;
+}
+
 .maplibregl-popup-content {
   background: var(--bg-2) !important;
   color: var(--text) !important;

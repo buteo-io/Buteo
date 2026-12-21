@@ -194,7 +194,7 @@ async def list_overnight_spot_media(
 
 
 @router.post("/overnight-spots/{spot_id}/media", response_model=MediaOut)
-@limiter.limit("10/minute;50/hour")
+@limiter.limit("60/minute;600/hour")  # same as place media
 async def upload_overnight_spot_media(
     request: Request,
     spot_id: PrefixUUID,

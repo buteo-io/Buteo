@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Device, Place, ShareLink, Trip, TripStats } from "../api";
 
@@ -21,6 +21,7 @@ type Props = {
   onEnd: (t: Trip) => void;
   onShare: (t: Trip, shareLinkId?: string) => void;
   onCopyShare: (linkId: string) => void;
+  onAddPhotos: (t: Trip, files: File[]) => Promise<void>;
 };
 
 export function TripsPanel({
@@ -40,6 +41,7 @@ export function TripsPanel({
   onEnd,
   onShare,
   onCopyShare,
+  onAddPhotos,
 }: Props) {
   const { t } = useTranslation();
   return (
@@ -156,6 +158,8 @@ export function TripsPanel({
                     </div>
                   )}
 
+                  <AddPhotosButton onFiles={(files) => onAddPhotos(t, files)} />
+
                   <TripShareLinks
                     links={tripShareLinks}
                     onEditShare={(linkId) => onShare(t, linkId)}
@@ -241,6 +245,46 @@ function TripPlaces({
         </>
       )}
     </div>
+  );
+}
+
+function AddPhotosButton({
+  onFiles,
+}: {
+  onFiles: (files: File[]) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className="ghost small trip-add-photos"
+        disabled={busy}
+        onClick={() => input.current?.click()}
+      >
+        {busy ? t("trips.uploadingPhotos") : `+ ${t("trips.addPhotos")}`}
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={async (e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = "";
+          if (!files.length) return;
+          setBusy(true);
+          try {
+            await onFiles(files);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+    </>
   );
 }
 

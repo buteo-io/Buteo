@@ -16,6 +16,12 @@
     "start": "Start",
     "end": "End",
     "noTrips": "No trips yet",
+    "addPhotos": "Add photos",
+    "uploadingPhotos": "Uploading photos…",
+    "photoPlaceName": "Photo · {{date}}",
+    "photoNoLocation": "No location in photo. Either enable location via phone settings or create a marker by hand and upload the photo to it.",
+    "photosPlaced": "Photos placed: {{placed}} · new places: {{created}}",
+    "photosRejected": "Not placed:",
     "active": "Active",
     "ended": "Ended",
     "fields": {

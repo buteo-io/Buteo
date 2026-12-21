@@ -40,13 +40,14 @@ import { SharePanel } from "./panels/SharePanel";
 import { TripsPanel } from "./panels/TripsPanel";
 import { errorMessage } from "./utils/format";
 import { toLocalInput } from "./utils/time";
+import { uploadTripPhotos } from "./utils/tripPhotos";
 
 const toCoords = (pts: { lon: number; lat: number }[]) =>
   pts.map((p) => [p.lon, p.lat] as [number, number]);
 
 export default function App() {
   useTheme(); // Initialize global theme
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { me, logout } = useAuth();
   const { range, setRange, fromIso, toIso } = useDateRange();
   const { devices, device, setDevice } = useEntity();
@@ -426,6 +427,40 @@ export default function App() {
               if (shareLinkId) setPrefilledShareLinkId(shareLinkId);
               else setPrefilledTripId(trip.id);
               setTab("share");
+            }}
+            onAddPhotos={async (trip, files) => {
+              try {
+                const result = await uploadTripPhotos(
+                  trip.id,
+                  files,
+                  (d) =>
+                    t("trips.photoPlaceName", {
+                      date: d.toLocaleDateString(i18n.language, {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      }),
+                    }),
+                  t("trips.photoNoLocation"),
+                );
+                if (result.placed)
+                  showToast(
+                    t("trips.photosPlaced", {
+                      placed: result.placed,
+                      created: result.created,
+                    }),
+                  );
+                if (result.rejected.length)
+                  setErr(
+                    `${t("trips.photosRejected")} ${result.rejected
+                      .map((r) => `${r.file}: ${r.reason}`)
+                      .join(" · ")}`,
+                  );
+              } catch (e: unknown) {
+                setErr(errorMessage(e));
+              } finally {
+                await places.reload();
+              }
             }}
             onCopyShare={async (linkId) => {
               try {
