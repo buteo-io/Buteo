@@ -89,7 +89,7 @@ The web app lives inside `apps/web`.
 
 ### Code Style
 - Keep components small and focused.
-- Use **TailwindCSS** for styles. Add custom global CSS only in `apps/web/src/styles.css`.
+- Style with plain CSS classes in `apps/web/src/styles.css` (no Tailwind or CSS framework); keep inline styles for one-off, dynamic values.
 - Verify TypeScript types compile:
    ```bash
    yarn tsc --noEmit
