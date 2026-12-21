@@ -122,6 +122,13 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(null), 2200);
   }, []);
 
+  // Errors stay longer than toasts but don't block the screen forever.
+  useEffect(() => {
+    if (!err) return;
+    const id = setTimeout(() => setErr(null), 8000);
+    return () => clearTimeout(id);
+  }, [err]);
+
   const closeOverlay = useCallback(() => {
     setTab("map");
     setSidebarOpen(false);
@@ -428,20 +435,16 @@ export default function App() {
               else setPrefilledTripId(trip.id);
               setTab("share");
             }}
-            onAddPhotos={async (trip, files) => {
+            onAddPhotos={async (trip, photos) => {
               try {
-                const result = await uploadTripPhotos(
-                  trip.id,
-                  files,
-                  (d) =>
-                    t("trips.photoPlaceName", {
-                      date: d.toLocaleDateString(i18n.language, {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      }),
+                const result = await uploadTripPhotos(trip.id, photos, (d) =>
+                  t("trips.photoPlaceName", {
+                    date: d.toLocaleDateString(i18n.language, {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
                     }),
-                  t("trips.photoNoLocation"),
+                  }),
                 );
                 if (result.placed)
                   showToast(

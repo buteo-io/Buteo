@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Device, Place, ShareLink, Trip, TripStats } from "../api";
+import { TripPhotosModal } from "../modals/TripPhotosModal";
+import { GeoPhoto } from "../utils/tripPhotos";
 
 type Props = {
   trips: Trip[];
@@ -21,7 +23,7 @@ type Props = {
   onEnd: (t: Trip) => void;
   onShare: (t: Trip, shareLinkId?: string) => void;
   onCopyShare: (linkId: string) => void;
-  onAddPhotos: (t: Trip, files: File[]) => Promise<void>;
+  onAddPhotos: (t: Trip, photos: GeoPhoto[]) => Promise<void>;
 };
 
 export function TripsPanel({
@@ -158,7 +160,7 @@ export function TripsPanel({
                     </div>
                   )}
 
-                  <AddPhotosButton onFiles={(files) => onAddPhotos(t, files)} />
+                  <AddPhotosButton trip={t} onUpload={onAddPhotos} />
 
                   <TripShareLinks
                     links={tripShareLinks}
@@ -249,22 +251,23 @@ function TripPlaces({
 }
 
 function AddPhotosButton({
-  onFiles,
+  trip,
+  onUpload,
 }: {
-  onFiles: (files: File[]) => Promise<void>;
+  trip: Trip;
+  onUpload: (t: Trip, photos: GeoPhoto[]) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const [busy, setBusy] = useState(false);
+  const [files, setFiles] = useState<File[] | null>(null);
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
       <button
         type="button"
         className="ghost small trip-add-photos"
-        disabled={busy}
         onClick={() => input.current?.click()}
       >
-        {busy ? t("trips.uploadingPhotos") : `+ ${t("trips.addPhotos")}`}
+        + {t("trips.addPhotos")}
       </button>
       <input
         ref={input}
@@ -272,18 +275,23 @@ function AddPhotosButton({
         accept="image/*"
         multiple
         hidden
-        onChange={async (e) => {
-          const files = Array.from(e.target.files ?? []);
+        onChange={(e) => {
+          const picked = Array.from(e.target.files ?? []);
           e.target.value = "";
-          if (!files.length) return;
-          setBusy(true);
-          try {
-            await onFiles(files);
-          } finally {
-            setBusy(false);
-          }
+          if (picked.length) setFiles(picked);
         }}
       />
+      {files && (
+        <TripPhotosModal
+          tripName={trip.name}
+          files={files}
+          onClose={() => setFiles(null)}
+          onUpload={async (photos) => {
+            await onUpload(trip, photos);
+            setFiles(null);
+          }}
+        />
+      )}
     </>
   );
 }

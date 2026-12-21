@@ -15,7 +15,7 @@ vi.mock("exifr", () => ({
   default: { parse: async (f: File) => exif[f.name] },
 }));
 
-import { distanceM, uploadTripPhotos } from "./tripPhotos";
+import { distanceM, readGeoTag, uploadTripPhotos } from "./tripPhotos";
 
 const TRIP = "trp_1";
 // ~111 m per 0.001° latitude.
@@ -34,9 +34,12 @@ const place = (id: string, lat: number): Place => ({
   place_category: "Camping",
   trip_ids: [TRIP],
 });
-const run = (files: File[], places: Place[] = []) => {
+// Reads each file's GeoTag like the preview does, then uploads.
+const run = async (files: File[], places: Place[] = []) => {
   api.tripPlaces.mockResolvedValue(places);
-  return uploadTripPhotos(TRIP, files, () => "Photo", "no gps");
+  const photos = [];
+  for (const f of files) photos.push({ file: f, geo: (await readGeoTag(f))! });
+  return uploadTripPhotos(TRIP, photos, () => "Photo");
 };
 
 beforeEach(() => {
@@ -53,6 +56,23 @@ describe("distanceM", () => {
     expect(
       distanceM({ lat: 50, lon: 10 }, { lat: 50.001, lon: 10 }),
     ).toBeCloseTo(111.2, 0);
+  });
+});
+
+describe("readGeoTag", () => {
+  it("returns position and date", async () => {
+    exif["a.jpg"] = at(50);
+    expect(await readGeoTag(file("a.jpg"))).toEqual({
+      lat: 50,
+      lon: 10,
+      date: new Date("2026-07-01T12:00:00Z"),
+    });
+  });
+
+  it("is null without GPS or with 0/0", async () => {
+    exif["zero.jpg"] = at(0, 0);
+    expect(await readGeoTag(file("none.jpg"))).toBeNull();
+    expect(await readGeoTag(file("zero.jpg"))).toBeNull();
   });
 });
 
@@ -95,16 +115,6 @@ describe("uploadTripPhotos", () => {
       "new2",
     ]);
     expect(r).toEqual({ placed: 3, created: 2, rejected: [] });
-  });
-
-  it("rejects photos without GPS or with 0/0", async () => {
-    exif["zero.jpg"] = at(0, 0);
-    const r = await run([file("none.jpg"), file("zero.jpg")]);
-    expect(api.createPlace).not.toHaveBeenCalled();
-    expect(r.rejected).toEqual([
-      { file: "none.jpg", reason: "no gps" },
-      { file: "zero.jpg", reason: "no gps" },
-    ]);
   });
 
   it("removes a just-created place when its upload fails", async () => {
