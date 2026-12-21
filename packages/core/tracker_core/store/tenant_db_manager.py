@@ -8,20 +8,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from sqlalchemy import event
-from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
-from sqlalchemy.pool import NullPool
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from tracker_core.internal.appctx.config import AppConfig
-from tracker_core.store.core_db import init_core_db
+from tracker_core.store.core_db import init_core_db, make_engine
 
 logger = logging.getLogger(__name__)
-_SQLITE_BUSY_TIMEOUT_MS = 6_000
 
 
 class TenantDatabaseManager:
@@ -69,20 +61,7 @@ class TenantDatabaseManager:
         url = self.get_tenant_url(tenant_id)
         logger.info("tenant_engine_create", extra={"tenant_id": tenant_id, "db_type": AppConfig.database_type})
 
-        if url.startswith("sqlite"):
-            # Default queue pool: one connection per session, so sessions never share a transaction.
-            engine = create_async_engine(url, future=True)
-
-            @event.listens_for(engine.sync_engine, "connect")
-            def _set_sqlite_pragmas(dbapi_conn, _connection_record):
-                cursor = dbapi_conn.cursor()
-                cursor.execute("PRAGMA journal_mode=WAL")
-                cursor.execute("PRAGMA foreign_keys=ON")
-                cursor.execute(f"PRAGMA busy_timeout={_SQLITE_BUSY_TIMEOUT_MS}")
-                cursor.close()
-        else:
-            engine = create_async_engine(url, future=True, poolclass=NullPool)
-
+        engine = make_engine(url)
         self._engines[tenant_id] = engine
         return engine
 
