@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { Place, Position } from "../api";
 import type { MapHandle } from "../components/Map";
 import { useMapState } from "../contexts/MapStateContext";
@@ -36,11 +36,18 @@ export function useMapBindings({
     map.current?.setPlaces(places);
   }, [places, map, ready]);
 
+  // Last drawn track: deleting a fix only filters it, and refitting then
+  // would throw the user out of the zoomed-in spot they are cleaning up.
+  const drawn = useRef<Position[]>([]);
   useEffect(() => {
     if (!map.current) return;
     if (mode === "history") {
       map.current.setHistory(track);
-      if (track.length) {
+      const prev = new Set(drawn.current);
+      const onlyRemoved =
+        track.length < drawn.current.length && track.every((p) => prev.has(p));
+      drawn.current = track;
+      if (track.length && !onlyRemoved) {
         map.current.fitTo(track.map((p) => [p.lon, p.lat] as [number, number]));
       }
     } else {

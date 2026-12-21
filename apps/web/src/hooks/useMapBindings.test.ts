@@ -71,6 +71,23 @@ describe("useMapBindings", () => {
     expect(m.setDevice).toHaveBeenCalledWith(null);
   });
 
+  it("redraws without refitting when points were only removed", () => {
+    state.mode = "history";
+    const other = { ...pt, id: 2 };
+    const { rerender } = bind({ track: [pt, other] });
+    const m = state.map.current!;
+    vi.clearAllMocks();
+    rerender({
+      places,
+      track: [pt],
+      onPick: null,
+      onPlaceAction: noop,
+      onOvernightAction: noop,
+    });
+    expect(m.setHistory).toHaveBeenCalledWith([pt]);
+    expect(m.fitTo).not.toHaveBeenCalled();
+  });
+
   it("registers and unregisters marker action callbacks", () => {
     const onPlaceAction = vi.fn();
     const onOvernightAction = vi.fn();
