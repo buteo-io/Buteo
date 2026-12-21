@@ -12,6 +12,7 @@ import uuid
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import (
     Device,
@@ -20,6 +21,7 @@ from tracker_core.store.models import (
     OvernightSpotMedia,
     Place,
     PlaceMedia,
+    ShareLink,
     Trip,
     User,
     share_link_overnight_spots,
@@ -112,6 +114,21 @@ async def own_overnight_spot(
     if row is None:
         raise _not_found("overnight spot")
     return row
+
+
+async def own_share_link(db: AsyncSession, user: User, link_id: PrefixUUID) -> ShareLink:
+    """Fetch a share link (with ``trip`` loaded) owned by ``user``.
+
+    Unlike the other helpers this answers 403 for a foreign link (pinned API behaviour).
+    """
+    link = await db.scalar(
+        select(ShareLink).options(selectinload(ShareLink.trip)).where(ShareLink.public_id == link_id)
+    )
+    if not link:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
+    if link.user_id != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN)
+    return link
 
 
 async def own_media(

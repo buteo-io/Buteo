@@ -20,6 +20,7 @@ from .ownership import (  # noqa: F401
     own_media,
     own_overnight_spot,
     own_place,
+    own_share_link,
     own_trip,
 )
 from .share_view import LINK_NOT_FOUND
