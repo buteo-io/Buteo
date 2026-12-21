@@ -13,11 +13,11 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from math import asin, cos, radians, sin, sqrt
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from tracker_core.analytics import haversine_km
 from tracker_core.store.models import Device, Position
 from tracker_core.store.tenant_db_manager import get_tenant_by_imei, tenant_db_manager
 from tracker_core.timeutil import as_utc
@@ -33,16 +33,6 @@ _device_locks: dict[tuple[str, int], asyncio.Lock] = {}
 MAX_NEIGHBOR_GAP_S = 900  # 15 minutes
 SPIKE_LEG_MIN_M = 10_000  # 10 km minimum for each leg
 RETURN_NEAR_MAX_M = 1_500  # 1.5 km max for A-C distance
-EARTH_KM = 6371.0088
-
-
-def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Great-circle distance in kilometers."""
-    rlat1, rlat2 = radians(lat1), radians(lat2)
-    dlat = rlat2 - rlat1
-    dlon = radians(lon2 - lon1)
-    h = sin(dlat / 2) ** 2 + cos(rlat1) * cos(rlat2) * sin(dlon / 2) ** 2
-    return 2 * EARTH_KM * asin(sqrt(h))
 
 
 def _is_isolated_spike(a: PositionData, b: PositionData, c: PositionData, device_id: int | None = None) -> bool:
@@ -66,9 +56,9 @@ def _is_isolated_spike(a: PositionData, b: PositionData, c: PositionData, device
     if dt_ab > MAX_NEIGHBOR_GAP_S or dt_bc > MAX_NEIGHBOR_GAP_S:
         return False
 
-    dist_ab = _haversine_km(a.lat, a.lon, b.lat, b.lon) * 1000
-    dist_bc = _haversine_km(b.lat, b.lon, c.lat, c.lon) * 1000
-    dist_ac = _haversine_km(a.lat, a.lon, c.lat, c.lon) * 1000
+    dist_ab = haversine_km(a.lat, a.lon, b.lat, b.lon) * 1000
+    dist_bc = haversine_km(b.lat, b.lon, c.lat, c.lon) * 1000
+    dist_ac = haversine_km(a.lat, a.lon, c.lat, c.lon) * 1000
 
     if dist_ab < SPIKE_LEG_MIN_M or dist_bc < SPIKE_LEG_MIN_M:
         return False
@@ -172,25 +162,14 @@ async def store_positions(
     # Build rolling window: [prev1, prev2, new1, new2, ...]
     window: list[PositionData] = prev_data + sorted_fixes
 
-    # Track positions to mark as filtered
+    # Window indices of spikes; new fixes among them are stored with is_filtered=True.
     skip_indices: set[int] = set()
-    delete_ids: list[int] = []
-
-    # Check each potential middle point (skip first two which are lookback)
     for i in range(2, len(window)):
-        a = window[i - 2]
-        b = window[i - 1]
-        c = window[i]
-
-        if _is_isolated_spike(a, b, c, device_id):
+        if _is_isolated_spike(window[i - 2], window[i - 1], window[i], device_id):
             b_index = i - 1
+            skip_indices.add(b_index)
             if b_index < len(prev_positions):
-                # b is a persisted position - mark for update to is_filtered = True
-                delete_ids.append(prev_positions[b_index].id)
-                skip_indices.add(b_index)
-            else:
-                # b is in the new batch - skip adding it (actually, we will add it with is_filtered=True)
-                skip_indices.add(b_index)
+                prev_positions[b_index].is_filtered = True
 
     # Build Position rows, setting is_filtered to True for spikes
     rows = []
@@ -211,15 +190,7 @@ async def store_positions(
             ),
         )
 
-    # Add new positions first
-    if rows:
-        db.add_all(rows)
-
-    # Mark persisted spike positions as filtered
-    for pos_id in delete_ids:
-        pos = await db.get(Position, pos_id)
-        if pos:
-            pos.is_filtered = True
+    db.add_all(rows)
 
     # Update last_seen_at to latest valid position
     valid_rows = [row for row in rows if not row.is_filtered]
