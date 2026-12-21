@@ -193,7 +193,7 @@ def _parse_record(p: bytes, i: int, codec: int) -> tuple[AvlRecord, int]:
     speed, i = _u16(p, i)
     if codec == CODEC_8:
         event_id, i = _u8(p, i)
-        total_io, i = _u8(p, i)
+        _total_io, i = _u8(p, i)
         size_reader = _u8
         count_reader = _u8
     else:  # 8E
@@ -340,9 +340,7 @@ async def handle_client(
         len_buf = await reader.readexactly(2)
         imei_len = int.from_bytes(len_buf, "big")
         if not (MIN_IMEI_LEN <= imei_len <= MAX_IMEI_LEN):
-            logger.warning(
-                "reject_bad_imei_len", extra={"peer": peer, "imei_len": imei_len}
-            )
+            logger.warning("reject_bad_imei_len", extra={"peer": peer, "imei_len": imei_len})
             writer.write(b"\x00")
             await writer.drain()
             return
@@ -357,11 +355,7 @@ async def handle_client(
         # Authorized once per connection; later packets are not re-checked.
         auth = await authorize(imei)
         if auth.status is not AuthStatus.OK:
-            event = (
-                "reject_unknown_tenant"
-                if auth.status is AuthStatus.UNKNOWN_TENANT
-                else "reject_unknown"
-            )
+            event = "reject_unknown_tenant" if auth.status is AuthStatus.UNKNOWN_TENANT else "reject_unknown"
             logger.warning(event, extra={"imei": imei, "peer": peer})
             writer.write(b"\x00")
             await writer.drain()
@@ -391,7 +385,9 @@ async def handle_client(
             fixes = _parse_avl_packet(pkt)
             count = await ingest_fixes(auth, fixes)
             logger.debug("stored", extra={"imei": imei, "count": count})
-            writer.write(count.to_bytes(4, "big"))
+            # ACK every record received, not rows written: a short ACK (duplicates,
+            # spikes) makes the device resend the same batch forever.
+            writer.write(len(pkt.records).to_bytes(4, "big"))
             await writer.drain()
     except (asyncio.IncompleteReadError, ConnectionResetError):
         logger.info("disconnect_reset", extra={"peer": peer})
@@ -406,8 +402,6 @@ async def handle_client(
 
 
 async def serve() -> None:
-    server = await asyncio.start_server(
-        handle_client, AppConfig.ingest_host, AppConfig.ingest_codec8_port
-    )
+    server = await asyncio.start_server(handle_client, AppConfig.ingest_host, AppConfig.ingest_codec8_port)
     async with server:
         await server.serve_forever()

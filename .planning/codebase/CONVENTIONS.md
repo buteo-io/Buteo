@@ -1,7 +1,7 @@
 # CONVENTIONS.md — Code Conventions
 
 ## Python Style
-- **Ruff** with `select = ["ALL"]` and explicit per-rule ignores (see `pyproject.toml`)
+- **Ruff** with a selected rule subset (E, W, F, I, B, UP, SIM, RUF, C4, PIE, PERF) plus ignores (see `packages/core/pyproject.toml`)
 - Target: Python 3.12, line length 120
 - Docstring style: Google (`convention = "google"`)
 - `from __future__ import annotations` in all Python files

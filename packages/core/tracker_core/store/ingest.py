@@ -106,11 +106,36 @@ async def store_positions(
     when both legs are far (>=10km) but A and C are close again (<=1.5km),
     with short gaps (<=15min) on both sides.
 
-    Returns the number of rows written.  Caller is responsible for opening
-    the session; this function commits it.
+    Skips fixes identical (time, lon, lat) to one already stored for the
+    device or earlier in the batch, so a resent batch (e.g. Codec8 after a
+    lost ACK) is not stored twice.
+
+    Returns the number of new non-filtered rows written.  Caller is
+    responsible for opening the session; this function commits it.
     """
     if not fixes:
         return 0
+
+    # shortcut: no unique index on positions, so two concurrent sessions can still race the
+    # same fix in; add a (device_id, time_id, lon, lat) index if duplicates show up anyway.
+    times = [as_utc(f.time_id) for f in fixes]
+    stored = await db.execute(
+        select(Position.time_id, Position.lon, Position.lat).where(
+            Position.device_id == device_id,
+            # IN, not BETWEEN: one bogus far-past timestamp must not load the whole history.
+            Position.time_id.in_(times),
+        ),
+    )
+    seen = {(as_utc(t), lon, lat) for t, lon, lat in stored}
+    new_fixes: list[PositionData] = []
+    for fix, t in zip(fixes, times, strict=True):
+        key = (t, fix.lon, fix.lat)
+        if key not in seen:
+            seen.add(key)
+            new_fixes.append(fix)
+    if not new_fixes:
+        return 0
+    fixes = new_fixes
 
     # Sort incoming fixes by time
     sorted_fixes = sorted(fixes, key=lambda f: f.time_id)
@@ -237,7 +262,7 @@ async def authorize(imei: str) -> DeviceAuth:
 
 
 async def ingest_fixes(auth: DeviceAuth, fixes: list[PositionData]) -> int:
-    """Store *fixes* for an authorized device in its tenant DB. Returns rows written.
+    """Store *fixes* for an authorized device in its tenant DB. Returns new rows written.
 
     Takes the :class:`DeviceAuth` rather than the IMEI so a long-lived Codec8
     connection authorizes once at handshake, not on every packet.

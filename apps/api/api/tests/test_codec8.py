@@ -1,7 +1,10 @@
+from __future__ import annotations
+
 import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from ingest.codec8 import codec8
 from ingest.codec8.codec8 import (
     MAX_FRAME_PAYLOAD,
     AvlRecord,
@@ -12,9 +15,8 @@ from ingest.codec8.codec8 import (
     parse_imei,
     read_packet,
 )
-from sqlalchemy import select, update
-from tracker_core.store.identity_db import GPSDevice, IdentitySessionLocal
-from tracker_core.store.models import Device, Position
+from sqlalchemy import select
+from tracker_core.store.models import Position
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account
@@ -167,25 +169,38 @@ async def test_handshake_accepts_known_device_and_acks_record_count(account: Acc
     assert len(rows) == 3
 
 
+async def test_resent_packet_is_acked_but_not_stored_twice(account: Account):
+    ts = datetime(2025, 1, 2, 3, 4, 5, tzinfo=UTC)
+    pkt = encode_codec8_packet([_record(ts), _record(ts + timedelta(seconds=30))])
+
+    # Same packet twice, as a device does when our first ACK got lost.
+    sent = await _run_session(account.device_imei, pkt, pkt)
+
+    assert sent == b"\x01" + (2).to_bytes(4, "big") * 2
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        rows = (await s.scalars(select(Position).where(Position.device_id == account.device_id))).all()
+    assert len(rows) == 2
+
+
+async def test_storage_error_sends_no_ack(account: Account, monkeypatch: pytest.MonkeyPatch):
+    async def boom(*_args: object) -> int:
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(codec8, "ingest_fixes", boom)
+    sent = await _run_session(account.device_imei, encode_codec8_packet([_record(datetime.now(tz=UTC))]))
+    assert sent == b"\x01"  # handshake only; device keeps the batch and resends
+
+
 async def test_handshake_rejects_unknown_imei():
     sent = await _run_session("999999999999999")
     assert sent == b"\x00"
 
 
-async def test_handshake_rejects_routed_imei_without_device_row(account: Account):
-    imei = "888888888888888"
-    async with IdentitySessionLocal() as id_s:
-        id_s.add(GPSDevice(imei=imei, tenant_id=account.tenant_id))
-        await id_s.commit()
-    sent = await _run_session(imei)
+async def test_handshake_rejects_routed_imei_without_device_row(orphan_imei: str):
+    sent = await _run_session(orphan_imei)
     assert sent == b"\x00"
 
 
-async def test_handshake_rejects_revoked_device(account: Account):
-    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
-        await s.execute(
-            update(Device).where(Device.id == account.device_id).values(revoked_at=datetime.now(tz=UTC)),
-        )
-        await s.commit()
-    sent = await _run_session(account.device_imei, encode_codec8_packet([_record(datetime.now(tz=UTC))]))
+async def test_handshake_rejects_revoked_device(revoked_account: Account):
+    sent = await _run_session(revoked_account.device_imei, encode_codec8_packet([_record(datetime.now(tz=UTC))]))
     assert sent == b"\x00"

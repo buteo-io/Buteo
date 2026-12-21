@@ -4,15 +4,18 @@ Sets required env vars before any tracker_core imports and provides
 DB-level fixtures (user + device provisioning) shared across all test suites.
 """
 
+from __future__ import annotations
+
 import os
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 from fastapi import Depends
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 
 os.environ.setdefault("JWT_SECRET", "test-secret-" + "x" * 40)
 os.environ.setdefault("DEV_INSECURE_COOKIES", "true")
@@ -163,6 +166,25 @@ async def other_account() -> AsyncIterator[Account]:
         yield acc
     finally:
         await _purge(acc.tenant_id)
+
+
+@pytest.fixture
+async def orphan_imei(account: Account) -> str:
+    """IMEI routed to :func:`account`'s tenant in the identity DB, with no Device row there."""
+    imei = "888888888888888"
+    async with IdentitySessionLocal() as id_s:
+        id_s.add(GPSDevice(imei=imei, tenant_id=account.tenant_id))
+        await id_s.commit()
+    return imei
+
+
+@pytest.fixture
+async def revoked_account(account: Account) -> Account:
+    """Revokes :func:`account`'s device in place and returns that same account."""
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        await s.execute(update(Device).where(Device.id == account.device_id).values(revoked_at=datetime.now(tz=UTC)))
+        await s.commit()
+    return account
 
 
 async def _do_login(c: httpx.AsyncClient, email: str, password: str) -> None:
