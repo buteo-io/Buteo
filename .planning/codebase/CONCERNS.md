@@ -2,11 +2,11 @@
 
 ## Architecture Concerns
 
-### 1. `App.tsx` God Component (~977 lines)
-- Owns all server state (trips, places, shares, spots, positions) + all UI modal state
-- No React Query / SWR — manual `useState` + `useEffect` fetching throughout
-- High re-render risk; difficult to split without prop drilling or more contexts
-- **Risk**: Medium-high — will slow feature additions as app grows
+### 1. `App.tsx` Still Large (partly resolved)
+- Server data moved into hooks (`usePlaces`, `useTrips`, `useShareLinks`, `useOvernightSpots`, `useHistory`), modal state into `useModalState`, map sync into `useMapBindings`
+- `App.tsx` still composes all panels/modals and wires their callbacks
+- No React Query / SWR — hooks use manual `useState` + `useEffect` fetching
+- **Risk**: Low-medium
 
 ### 2. Tenant DB Migrations: Deploy-Time Plus Lazy Fallback
 - Compose runs `manage.py init-db` (identity + all tenants) in a one-shot `migrate` service before api/ingest start; a failing active tenant DB blocks startup (fail closed); inactive tenants that fail are logged and skipped
@@ -15,7 +15,7 @@
 - **Risk**: Low with the compose `migrate` service; Medium if api/ingest are deployed without it
 
 ### 3. No Refresh Token / Token Rotation
-- JWTs expire per `JWT_EXPIRE_MIN` (default 24h); sliding window via cookie re-set on every 2xx
+- JWTs expire per `JWT_EXPIRE_MIN` (AppConfig and `.env.example`: 14400 = 10 days; compose falls back to 1440 = 24h if unset), counted from login; the middleware re-sets the cookie max-age on every 2xx/3xx but does not re-issue the JWT, so active sessions still end at token expiry
 - If `JWT_EXPIRE_MIN` is long and user is inactive, token stays valid until `token_version` is bumped
 - No refresh token flow — logout is the only revocation mechanism besides version bump
 - **Risk**: Low for self-hosted; relevant if multi-user SaaS
@@ -23,7 +23,7 @@
 ### 4. File Storage — Local Filesystem Only
 - Media stored at `DATA_DIR/uploads/{user_id}/{public_id}/`
 - No S3 / object store abstraction; migration to cloud storage requires code changes
-- Trip deletion manually walks spots and calls `shutil.rmtree` — race if upload in progress
+- Files are removed only after the DB commit (`media_utils.purge` / `delete`); a new row is committed via `commit_new`, which removes its file if the commit fails
 - **Risk**: Medium for scale; acceptable for self-hosted
 
 ### 5. OsmAnd Ingest Auth — IMEI Only
@@ -50,7 +50,7 @@
 - **Risk**: Low (dev/demo only)
 
 ## Security Observations (Non-blocking)
-- `IMEI` field on `Device` model must never appear in public/share API responses — verified in `public_share.py`
+- `IMEI` field on `Device` model must never appear in public/share API responses — public responses use the `Public*Out` schemas in `share_view.py`, which have no IMEI field
 - `DOCS_ENABLED=false` in production Docker (no `/docs` exposure) — good
 - `data_dir` validated at startup for SQLite; `DATA_DIR` env var required in Docker
 - JWT secret validated at startup (refuses known defaults, enforces 32+ chars) — good practice

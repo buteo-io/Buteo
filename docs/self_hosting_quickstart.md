@@ -68,9 +68,9 @@ A reverse proxy is recommended for the ingest service (parses incoming GPS data 
 
 ## Step 4: Bootstrapping the Docker Network & Starting Services
 
-1. Initialize the required docker network:
+1. Create the external Docker network `proxy` that `docker-compose.yml` attaches to (your Traefik container must join it too):
    ```bash
-   docker network create traefik
+   docker network create proxy
    ```
 2. Start the services. They will download, configure, and dynamically provision free Let's Encrypt certificates:
    ```bash
@@ -103,16 +103,22 @@ docker compose run --rm api python -m tracker_core.cli.manage create-device \
 docker compose run --rm api python -m tracker_core.cli.manage create-user \
   --email demo@yourdomain.com --password "YourPassword"
 
-# Seed demo data (see seed-demo CLI command), then lock the account
-docker compose run --rm api python -m tracker_core.cli.manage features grant \
-  --email demo@yourdomain.com --feature read_only
+# Optional: register a device and seed demo data
+docker compose run --rm api python -m tracker_core.cli.manage create-device \
+  --email demo@yourdomain.com --imei 990000000000002 --name "Demo Van"
+docker compose run --rm api python -m tracker_core.cli.seed_demo \
+  --email demo@yourdomain.com --imei 990000000000002
+
+# Lock the account: new users get the `can_write` feature, revoking it makes them read-only
+docker compose run --rm api python -m tracker_core.cli.manage features revoke \
+  --email demo@yourdomain.com --feature can_write
 ```
 
-A read-only account can log in and view all data normally, but every write operation (creating/editing/deleting trips, places, overnight spots, and share links) returns **403 Forbidden**. To re-enable writes at any time:
+A read-only account can log in and view all data normally, but every write operation (creating/editing/deleting trips, places, overnight spots, and share links) returns **403 Forbidden**. GPS ingest is also rejected for tenants without `can_write`, so the account's devices stop recording. To re-enable writes at any time:
 
 ```bash
-docker compose run --rm api python -m tracker_core.cli.manage features revoke \
-  --email demo@yourdomain.com --feature read_only
+docker compose run --rm api python -m tracker_core.cli.manage features grant \
+  --email demo@yourdomain.com --feature can_write
 ```
 
 ---
@@ -127,7 +133,7 @@ This is the easiest mobile tracking setup.
 1. Download **Traccar Client** from the App Store or Google Play Store.
 2. Open the App settings:
    - **Device Identifier**: Enter the registered IMEI (e.g. `123456789012345`).
-   - **Server URL**: `http://api.track.yourdomain.com:8766/traccar_client`
+   - **Server URL**: `https://track.yourdomain.com/traccar_client` (Traefik route; plain `http://track.yourdomain.com:8766/traccar_client` also works)
    - **Frequency**: `30` (seconds).
 3. Toggle the status button to **Active/On**.
 
@@ -136,7 +142,7 @@ OwnTracks sends location data in standard JSON payloads.
 
 1. Download **OwnTracks** from your app store.
 2. In the app configuration, change Mode to **HTTP**:
-   - **URL**: `http://api.track.yourdomain.com:8766/owntracks`
+   - **URL**: `https://track.yourdomain.com/owntracks`
    - **Identification**: Set custom User ID or Client ID to your IMEI.
    - **Custom Headers**: Add `X-Limit-D: 123456789012345` (replace with your exact device IMEI).
 

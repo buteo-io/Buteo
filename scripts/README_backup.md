@@ -79,8 +79,12 @@ The script reads `.env` from the repo root automatically and derives `BACKUP_DIR
 ## Restore — SQLite
 
 ```bash
-# Stop the app first, then:
-cp "$DATA_DIR/backups/daily/core_2026-05-12.db" "$DATA_DIR/core.db"
+# Stop the app first (docker compose stop api ingest), then restore the identity DB,
+# each tenant DB and the uploads from the same backup run:
+cp "$DATA_DIR/backups/daily/identity_2026-05-12.db" "$DATA_DIR/identity.db"
+cp "$DATA_DIR/backups/daily/tnt<tenant_id>_2026-05-12.db" "$DATA_DIR/tnt<tenant_id>.db"   # repeat per tenant
+rm -f "$DATA_DIR"/*.db-wal "$DATA_DIR"/*.db-shm
+mkdir -p "$DATA_DIR/uploads" && tar -xf "$DATA_DIR/backups/daily/uploads_2026-05-12.tar" -C "$DATA_DIR/uploads"
 # Restart the app.
 ```
 

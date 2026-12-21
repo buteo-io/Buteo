@@ -3,13 +3,13 @@
 ## Test Infrastructure
 - **Framework**: pytest + pytest-asyncio (`asyncio_mode = "auto"`, session-scoped loop)
 - **HTTP client**: httpx `ASGITransport` — no real server, direct ASGI dispatch
-- **Location**: `apps/api/api/tests/` (26 test files)
-- **Fixtures**: `conftest.py` provides `account`, `other_account`, `orphan_imei`, `revoked_account`, `client`, `authed`, `other_authed`, `osmand_client`
+- **Location**: `apps/api/api/tests/` (api, ingest and core tests live here)
+- **Fixtures**: `conftest.py` provides `account`, `other_account`, `orphan_imei`, `revoked_account`, `client`, `authed`, `other_authed`, `read_only_authed`, `osmand_client`
 
 ## Fixture Setup Pattern
 Each test gets a fully isolated tenant:
 1. Register `Tenant` in identity DB
-2. Run `init_core_db` on fresh SQLite file
+2. Fresh SQLite file; the first tenant session runs the migrations
 3. Create `User` + `Entity` + `Device` in tenant DB
 4. Register `GPSDevice` in identity DB
 5. Teardown: `_purge()` clears identity rows + deletes SQLite file
@@ -23,12 +23,12 @@ Each test gets a fully isolated tenant:
 | `test_places_api.py` | Place CRUD, trip linking, media |
 | `test_analytics_api.py` | Trips, overnights, mileage, summary endpoints |
 | `test_analytics.py` | Pure analytics unit tests (haversine, stop detection) |
-| `test_osmand.py` | OsmAnd ingest acceptance (15 KB) |
+| `test_osmand.py` | OsmAnd / OwnTracks HTTP ingest acceptance |
 | `test_codec8.py` | Codec 8 binary protocol parsing |
-| `test_public_share_media.py` | Share link media serving + privacy filters (13 KB) |
+| `test_public_share_media.py` | Share link media serving + privacy filters |
 | `test_dynamic_routing.py` | Tenant DB routing isolation |
 | `test_identity_db.py` | Identity DB CRUD + cascade |
-| `test_cli.py` | CLI commands (create-user, seed-demo, etc.) |
+| `test_cli.py` | `manage.py` commands (create-user, delete-tenant, features, tenant-DB writes) |
 | `test_devices_api.py` | Device listing/revocation |
 | `test_entities_api.py` | Entity CRUD |
 | `test_positions_api.py` | Raw position endpoints |
@@ -38,7 +38,7 @@ Each test gets a fully isolated tenant:
 | `test_public_share_rules.py` | Public share privacy rules at HTTP level (selection, delay, blur, 404s, clamped window) |
 | `test_share_links_api.py` | Owner-side share-link get/patch/rotate/revoke/delete, 404 + 403 |
 | `test_share_link_migration.py` | `share_links.blur_meters` DB default matches ORM default |
-| `test_media_store.py` | `MediaStore`: upload validation, path traversal, files deleted only after commit |
+| `test_media_store.py` | `api.media_utils`: upload validation, path traversal, files deleted only after commit |
 | `test_overnight_reconcile.py` | Pure overnight reconciliation rules (no DB) |
 | `test_overnight_service.py` | Overnight re-scan keeps user content, spot matching, trip stats |
 | `test_ingest_store.py` | Core ingest seam: device authorization + fix storage and dedupe, no transport |
@@ -54,7 +54,7 @@ Each test gets a fully isolated tenant:
 ## Known Gaps / Observations
 - No browser end-to-end tests (no Playwright/Cypress); the MapLibre map is mocked in frontend tests
 - `conftest.py` imports from both `api` and `ingest` packages — requires both in path
-- Rate limiter disabled globally in test suite (`_auth_module.limiter.enabled = False`)
+- Rate limiters (auth + OsmAnd ingest) disabled globally in the test suite
 
 ## Running Tests
 ```bash
@@ -62,5 +62,5 @@ cd apps/api
 python -m pytest api/tests/ -v
 
 cd apps/web
-yarn test       # vitest run; CI installs with `npm ci` and runs `npm test`
+npm test        # vitest run (CI: `npm ci` then `npm test`)
 ```

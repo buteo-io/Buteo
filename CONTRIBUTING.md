@@ -15,30 +15,36 @@ Buteo uses a monorepo structure:
 ### Prerequisites
 
 - [Docker](https://www.docker.com/) and [Docker Compose](https://docs.docker.com/compose/)
-- Python 3.11+ (for local CLI / tests)
-- Node.js 18+ & Yarn (for local frontend dev)
+- Python 3.11+ (for local CLI / tests; CI uses 3.11, Docker images 3.12)
+- Node.js 22 & npm (for local frontend dev; matches CI)
 
 ### Docker Dev Workflow (Recommended)
 
 1. **Clone repository and set up environment:**
    ```bash
    git clone https://github.com/buteo-io/Buteo.git
-   cd buteo
+   cd Buteo
    cp .env.example .env
    ```
 
-2. **Generate secure JWT secret:**
+2. **Generate secure JWT secret and set the data directory:**
    Edit `.env` and replace `JWT_SECRET` with the output of:
    ```bash
    openssl rand -hex 32
    ```
+   Set `DATA_DIR` to the absolute path of a host folder for databases and uploads (e.g. `$PWD/data`).
 
-3. **Start services:**
+3. **Create the external Docker network** the compose file attaches to (once):
+   ```bash
+   docker network create proxy
+   ```
+
+4. **Start services:**
    ```bash
    docker compose up -d --build
    ```
 
-4. **Initialize development user & tracker:**
+5. **Initialize development user & tracker:**
    ```bash
    docker compose run --rm api python -m tracker_core.cli.manage create-user --email you@example.com --password "your-secure-password"
    docker compose run --rm api python -m tracker_core.cli.manage create-device --email you@example.com --imei 123456789012345 --name "Dev Tracker"
@@ -53,20 +59,18 @@ Backend utilizes `packages/core`, `apps/api`, and `apps/ingest`.
 - Local development paths are mapped using python paths. To run CLI tools locally without Docker, prefix with `PYTHONPATH=apps/api:packages/core:apps/ingest`.
 
 ### Formatting & Linting
-We use **Ruff** for code style, formatting, and linting:
+We use **Ruff** for code style, formatting, and linting (config lives in `packages/core/pyproject.toml`):
 ```bash
-ruff check apps/api apps/ingest packages/core
-ruff format apps/api apps/ingest packages/core
+ruff check --config packages/core/pyproject.toml apps/api apps/ingest packages/core
+ruff format --config packages/core/pyproject.toml apps/api apps/ingest packages/core
 ```
+CI only runs `ruff check`; `ruff format` is recommended but not enforced.
 
 ### Running Tests
-Tests use `pytest`:
+Tests use `pytest` and live in `apps/api/api/tests/` (they cover api, ingest and core). Install the dev dependencies as CI does, then run:
 ```bash
-# Run all tests
-PYTHONPATH=apps/api:packages/core:apps/ingest pytest
-
-# Or inside Docker
-docker compose run --rm api pytest
+pip install -e packages/core -r apps/api/requirements-dev.txt -r apps/ingest/requirements.txt
+DATA_DIR=$(mktemp -d) JWT_SECRET=test-secret-not-for-prod-ci-use-only-xx pytest apps/api
 ```
 
 ---
@@ -79,19 +83,22 @@ The web app lives inside `apps/web`.
 1. Install dependencies:
    ```bash
    cd apps/web
-   yarn install
+   npm ci
    ```
 
 2. Start the development server (runs with hot reload):
    ```bash
-   yarn dev
+   npm run dev
    ```
 
 ### Code Style
 - Keep components small and focused.
 - Style with plain CSS classes in `apps/web/src/styles.css` (no Tailwind or CSS framework); keep inline styles for one-off, dynamic values.
-- Verify TypeScript types compile:
+- Run the same checks as CI (from `apps/web`):
    ```bash
-   yarn tsc --noEmit
+   npx tsc -b            # typecheck
+   npm run lint          # eslint, zero warnings
+   npm run format:check  # prettier
+   npm test              # vitest
    ```
 
