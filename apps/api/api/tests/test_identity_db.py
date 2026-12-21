@@ -165,3 +165,24 @@ async def test_identity_tenant_unique_constraints() -> None:
         # Cleanup
         await session.delete(tenant_a)
         await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_identity_sessions_do_not_share_a_transaction() -> None:
+    """A session closing mid-request must not roll back (or commit) another session's writes."""
+    await init_identity_db()
+    tid = "test-tenant-isolation"
+    async with IdentitySessionLocal() as a, IdentitySessionLocal() as b:
+        a.add(
+            Tenant(
+                tenant_id=tid,
+                email="isolation@example.com",
+                password_hash="x",
+                database_type="sqlite",
+                database_name=f"tnt{tid}.db",
+            )
+        )
+        await a.flush()
+        # b must not see a's uncommitted write
+        assert await b.scalar(select(Tenant).where(Tenant.tenant_id == tid)) is None
+        await a.rollback()

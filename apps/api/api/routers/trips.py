@@ -7,18 +7,18 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core import analytics
 from tracker_core.features import Feature
-from tracker_core.overnight_service import merge_consecutive_overnights
+from tracker_core.overnight_service import detect_stays
 from tracker_core.queries import positions_in_window_capped
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import Device, Entity, OvernightSpot, Place, Trip, User
 from tracker_core.store.models import place_trips as place_trips_t
-from tracker_core.timeutil import align_tz
+from tracker_core.timeutil import align_tz, as_utc
 
 from .. import media_utils
 from ..deps import current_user, get_db, own_device, own_trip, require_feature
@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-class TripIn(BaseModel):
+class TripIn(UTCModel):
     device_id: PrefixUUID
     name: str = Field(min_length=1, max_length=200)
     description: str | None = None
@@ -41,7 +41,7 @@ class TripIn(BaseModel):
     ended_at: datetime | None = None
 
 
-class TripUpdateIn(BaseModel):
+class TripUpdateIn(UTCModel):
     """Partial update for ``PATCH /trips/{id}``.
 
     Every field is optional; only the keys actually present in the JSON
@@ -50,7 +50,7 @@ class TripUpdateIn(BaseModel):
     explicit timestamp closes it.
     """
 
-    model_config = {"extra": "forbid"}
+    model_config = ConfigDict(extra="forbid")
 
     device_id: PrefixUUID | None = None
     name: str | None = Field(default=None, min_length=1, max_length=200)
@@ -91,7 +91,8 @@ def _out(t: Trip, device_pid: PrefixUUID) -> TripOut:
 
 
 def _check_window(started_at: datetime, ended_at: datetime | None) -> None:
-    if ended_at is not None and ended_at <= started_at:
+    # Body values are aware, stored ones naive on SQLite.
+    if ended_at is not None and as_utc(ended_at) <= as_utc(started_at):
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             "ended_at must be after started_at",
@@ -211,7 +212,9 @@ async def update_trip(
     if "ended_at" in fields:
         t.ended_at = new_ended
     if "started_at" in fields or "ended_at" in fields:
+        # Window changed: force a rescan, and stats fall back to live detection until then.
         t.overnights_last_checked_position_time = None
+        t.overnights_detected_at = None
     await _commit_or_409_ongoing(db)
     await db.refresh(t)
     logger.info(
@@ -305,8 +308,9 @@ async def trip_stats(
             moving_s += int(dt)
     duration = int((end - t.started_at).total_seconds())
     if t.overnights_detected_at is None:
-        # Never scanned, so no spots yet: the first scan saves one spot per merged stay.
-        overnights = len(merge_consecutive_overnights(analytics.detect_overnights(pts)))
+        # Not scanned since creation or the last window edit: the next scan saves one spot per merged stay.
+        # Accepted: protected spots outside the new window aren't counted until the next scan.
+        overnights = len(detect_stays(pts))
     else:
         overnights = await db.scalar(select(func.count()).where(OvernightSpot.trip_id == t.id))
     logger.debug(

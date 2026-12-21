@@ -63,7 +63,7 @@ Buteo/
 │       │   ├── security.py         # JWT make/parse/verify, bcrypt, share token hash
 │       │   └── ids.py              # PrefixUUID type, gen_public_id, gen_tenant_id
 │       ├── analytics.py            # Haversine, stop/trip/overnight detection, GPX/CSV export
-│       ├── overnight_service.py    # detect_and_persist_overnights, _merge_consecutive_overnights
+│       ├── overnight_service.py    # detect_and_persist_overnights, detect_stays
 │       ├── queries.py              # positions_in_window_capped (200k cap)
 │       ├── alembic/                # Core DB migrations
 │       ├── cli/

@@ -7,7 +7,7 @@ import secrets
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-class ShareLinkIn(BaseModel):
+class ShareLinkIn(UTCModel):
     """Create new share link."""
 
     trip_id: PrefixUUID
@@ -53,10 +53,10 @@ class ShareLinkIn(BaseModel):
     overnight_spot_ids: list[PrefixUUID] = Field(default_factory=list)
 
 
-class ShareLinkUpdateIn(BaseModel):
+class ShareLinkUpdateIn(UTCModel):
     """Partial update for PATCH /share-links/{id}."""
 
-    model_config = {"extra": "forbid"}
+    model_config = ConfigDict(extra="forbid")
 
     trip_id: PrefixUUID | None = Field(default=None)
     name: str | None = Field(default=None, min_length=1, max_length=200)

@@ -222,3 +222,50 @@ async def test_trip_stats_before_first_scan_match_what_it_saves(authed: httpx.As
     assert r.status_code == 200, r.text
     after = (await authed.get(f"/trips/{tid}/stats")).json()["overnights"]
     assert before == r.json()["created"] == after == 2
+
+
+async def test_ongoing_trip_rescan_and_cooldown(authed: httpx.AsyncClient, account: Account):
+    r = await authed.post(
+        "/trips",
+        json={
+            "device_id": str(account.device_pid),
+            "name": "Ongoing",
+            "started_at": (BASE - timedelta(hours=1)).isoformat(),
+        },
+    )
+    assert r.status_code == 200, r.text
+    tid = r.json()["id"]
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        _night(s, account.device_id, BASE, 0.0, 45.0)
+        await s.commit()
+    r = await authed.post(f"/trips/{tid}/overnight-spots/detect")
+    assert r.json()["created"] == 1
+
+    # No new positions: within the cooldown since the last scan.
+    r = await authed.post(f"/trips/{tid}/overnight-spots/detect")
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "cooldown"
+
+    # New night elsewhere: rescan compares stored (naive) spots against the "now" window end.
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        _night(s, account.device_id, BASE + timedelta(days=1), 0.0, 45.1)
+        await s.commit()
+    r = await authed.post(f"/trips/{tid}/overnight-spots/detect")
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "updated"
+    assert r.json()["created"] == 1
+
+
+async def test_trip_stats_recount_after_window_edit(authed: httpx.AsyncClient, account: Account):
+    tid, _ = await _trip(authed, account)
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        _night(s, account.device_id, BASE, 0.0, 45.0)
+        _night(s, account.device_id, BASE + timedelta(days=1), 0.0, 45.1)
+        await s.commit()
+    r = await authed.post(f"/trips/{tid}/overnight-spots/detect")
+    assert r.json()["created"] == 2
+
+    # Shrink the window so only the first night is inside.
+    r = await authed.patch(f"/trips/{tid}", json={"ended_at": (BASE + timedelta(hours=12)).isoformat()})
+    assert r.status_code == 200, r.text
+    assert (await authed.get(f"/trips/{tid}/stats")).json()["overnights"] == 1

@@ -26,10 +26,29 @@ services:
       timeout: 3s
       retries: 20
 
+  # One-shot: migrate identity + all tenant DBs before api/ingest start,
+  # so the two never run the same Alembic migration concurrently.
+  migrate:
+    build:
+      context: .
+      dockerfile: deployments/docker/Dockerfile.api
+    command: ["python", "-m", "tracker_core.cli.manage", "init-db"]
+    environment:
+      DATA_DIR: /data
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env (use `openssl rand -hex 32`)}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+    networks:
+      - internal
+
   api:
     build:
       context: .
       dockerfile: deployments/docker/Dockerfile.api
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     environment:
       DATA_DIR: /data
       JWT_SECRET:
@@ -67,6 +86,9 @@ services:
       context: .
       dockerfile: deployments/docker/Dockerfile.ingest
     command: ["python", "-m", "ingest.ingest"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     environment:
       DATA_DIR: /data
       JWT_SECRET: ${JWT_SECRET}
