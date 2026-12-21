@@ -43,7 +43,7 @@ async def list_entities(
             select(Entity).options(selectinload(Entity.devices)).where(Entity.user_id == user.id).order_by(Entity.id),
         )
     ).all()
-    logger.debug("list_entities user_id=%s count=%d", user.id, len(rows))
+    logger.debug("list_entities", extra={"user_id": user.id, "count": len(rows)})
     return [
         EntityOut(
             id=ent.public_id,

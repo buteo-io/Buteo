@@ -16,6 +16,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase
 
 logger = logging.getLogger(__name__)
@@ -34,7 +35,7 @@ async def init_core_db(database_url: str) -> None:
     cfg = Config(str(cfg_path))
     cfg.set_main_option("script_location", str(cfg_path.parent / "alembic" / "core_alembic"))
     cfg.set_main_option("sqlalchemy.url", database_url)
-    logger.info("Running core alembic upgrade on URL: %s", database_url)
+    logger.info("core_alembic_upgrade", extra={"url": make_url(database_url).render_as_string(hide_password=True)})
     # Alembic is sync; run in a thread so we don't block the loop on startup.
     await asyncio.to_thread(command.upgrade, cfg, "head")
     logger.info("Core Alembic upgrade complete")

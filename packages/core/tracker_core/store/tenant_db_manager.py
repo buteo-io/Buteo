@@ -67,7 +67,7 @@ class TenantDatabaseManager:
             return self._engines[tenant_id]
 
         url = self.get_tenant_url(tenant_id)
-        logger.info("Creating dynamic engine for tenant %s (type: %s)", tenant_id, AppConfig.database_type)
+        logger.info("tenant_engine_create", extra={"tenant_id": tenant_id, "db_type": AppConfig.database_type})
 
         if url.startswith("sqlite"):
             # Default queue pool: one connection per session, so sessions never share a transaction.
@@ -110,7 +110,7 @@ class TenantDatabaseManager:
             if url in self._migrated_urls:
                 return
 
-            logger.info("Auto-migrating core database for tenant %s", tenant_id)
+            logger.info("tenant_auto_migrate", extra={"tenant_id": tenant_id})
             await init_core_db(url)
             self._migrated_urls.add(url)
 

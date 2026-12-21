@@ -32,12 +32,7 @@ async def latest(
     """
     d = await own_device(db, user, device_id)
     p = await latest_position(db, d.id)
-    logger.info(
-        "latest_position user_id=%s device_id=%s found=%s",
-        user.id,
-        device_id,
-        p is not None,
-    )
+    logger.info("latest_position", extra={"user_id": user.id, "device_id": str(device_id), "found": p is not None})
     return PositionOut.model_validate(p) if p else None
 
 
@@ -59,10 +54,5 @@ async def history(
     """
     d = await own_device(db, user, device_id)
     rows = await positions_in_window(db, d.id, from_, to, limit=limit)
-    logger.info(
-        "list_positions user_id=%s device_id=%s count=%d",
-        user.id,
-        device_id,
-        len(rows),
-    )
+    logger.info("list_positions", extra={"user_id": user.id, "device_id": str(device_id), "count": len(rows)})
     return [PositionOut.model_validate(p) for p in rows]
