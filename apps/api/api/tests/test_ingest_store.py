@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 
 import pytest
@@ -77,6 +78,14 @@ async def test_ingest_fixes_skips_already_stored_and_in_batch_duplicates(account
     assert await ingest_fixes(auth, [_fix(), _fix(1700000060), _fix(1700000120)]) == 1
     rows = await _positions(account.tenant_id)
     assert sorted(as_utc(r.time_id).timestamp() for r in rows) == [1700000000, 1700000060, 1700000120]
+
+
+async def test_concurrent_ingest_of_same_fix_stores_it_once(account: Account):
+    auth = await authorize(account.device_imei)
+    # Codec8 resend on a new connection racing an OsmAnd post of the same fix.
+    counts = await asyncio.gather(*(ingest_fixes(auth, [_fix()]) for _ in range(5)))
+    assert sorted(counts) == [0, 0, 0, 0, 1]
+    assert len(await _positions(account.tenant_id)) == 1
 
 
 async def test_ingest_fixes_dedupes_batch_with_far_past_fix(account: Account):
