@@ -33,7 +33,7 @@ Buteo/
 │   │   └── ingest/
 │   │       ├── osmand/
 │   │       │   ├── api.py          # FastAPI app: /traccar_client, /owntracks
-│   │       │   └── helpers.py      # _parse_fix, _store_fix, IMEI → tenant routing, position write
+│   │       │   └── helpers.py      # Request parsing (OsmAnd params, OwnTracks JSON) → store.ingest
 │   │       └── codec8/             # Teltonika binary protocol parser + TCP server
 │   │
 │   └── web/                        # React SPA
