@@ -7,8 +7,8 @@ Buteo/
 │   │   ├── api/
 │   │   │   ├── main.py             # create_app(), lifespan, CORS, middleware, router wiring
 │   │   │   ├── deps.py             # FastAPI dependencies: current_user, get_db, ownership
-│   │   │   ├── ownership.py        # own_device / own_place / own_trip helpers (404 guards)
-│   │   │   ├── schemas.py          # Shared Pydantic schemas (PositionOut, UTCModel)
+│   │   │   ├── ownership.py        # own_device / own_place / own_trip / own_share_link helpers (404 guards)
+│   │   │   ├── schemas.py          # Shared Pydantic schemas (PositionOut, MediaOut, UTCModel)
 │   │   │   ├── limiter.py          # slowapi Limiter singleton
 │   │   │   ├── media_utils.py      # Media store: upload validation, on-disk layout, save/commit_new/delete/purge
 │   │   │   ├── routers/
