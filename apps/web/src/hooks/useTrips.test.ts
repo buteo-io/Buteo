@@ -90,4 +90,38 @@ describe("useTrips", () => {
     });
     expect(api.trips).toHaveBeenCalledTimes(1);
   });
+
+  it("a slow reload keeps stats refreshed while it was in flight", async () => {
+    const result = await loaded();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    api.tripStats.mockImplementation(async () => {
+      await gate;
+      return { distance_km: 1 };
+    });
+    let reloading!: Promise<void>;
+    act(() => {
+      reloading = result.current.reload();
+    });
+    api.tripStats.mockResolvedValueOnce({ distance_km: 9 });
+    await act(() => result.current.refreshStats("t1"));
+    release();
+    await act(() => reloading);
+    expect(result.current.stats.t1).toEqual({ distance_km: 9 });
+  });
+
+  it("only the latest of overlapping reloads writes", async () => {
+    const result = await loaded();
+    let releaseOld!: (v: unknown) => void;
+    api.trips.mockReturnValueOnce(new Promise((r) => (releaseOld = r)));
+    api.trips.mockResolvedValueOnce([{ id: "new" }]);
+    let older!: Promise<void>;
+    act(() => {
+      older = result.current.reload();
+    });
+    await act(() => result.current.reload());
+    releaseOld([{ id: "old" }]);
+    await act(() => older);
+    expect(result.current.data).toEqual([{ id: "new" }]);
+  });
 });

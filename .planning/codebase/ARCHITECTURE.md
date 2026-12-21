@@ -16,7 +16,7 @@ Browser      ──HTTPS──────▶  frontend (Nginx)              │
 ### `apps/api` — REST API (FastAPI)
 - Authenticated by JWT cookie or `Authorization: Bearer`
 - 12 routers: `auth`, `devices`, `entities`, `positions`, `places`, `analytics`, `trips`, `overnight_spots`, `share_links`, `public_share`, `media`, `entities`
-- Alembic auto-runs tenant migrations on first session per runtime
+- Migrations run once per deploy in the one-shot compose `migrate` service (`manage.py init-db`) before api/ingest start; first session per runtime re-checks as a fallback
 - `GET /healthz` — DB liveness probe
 
 ### `apps/ingest` — Location Ingest (FastAPI + asyncio TCP)
@@ -26,7 +26,7 @@ Browser      ──HTTPS──────▶  frontend (Nginx)              │
 - Does NOT handle auth migrations (API is responsible)
 
 ### `apps/web` — React SPA
-- Single `App.tsx` orchestrates all state; context providers for DateRange, Entity, MapState
+- `App.tsx` composes the UI and UI state; server data lives in hooks (`usePlaces`, `useTrips`, `useShareLinks`, `useOvernightSpots`, `useHistory`, `useLivePoll`), map sync in `useMapBindings`, modal state in `useModalState`; context providers for DateRange, Entity, MapState (owns the MapLibre handle)
 - `api.ts` — typed fetch wrapper, cookie auth, FastAPI error normalizer
 - MapLibre GL for map rendering
 - Plugin registry for optional frontend features
@@ -36,7 +36,7 @@ Browser      ──HTTPS──────▶  frontend (Nginx)              │
 - **`store/models.py`** — all ORM models
 - **`store/identity_db.py`** — central identity DB engine (tenants, GPS device routing)
 - **`store/core_db.py`** — per-tenant DB base + migrations
-- **`store/tenant_db_manager.py`** — `TenantDatabaseManager` singleton; caches engines per tenant; runs migrations once per runtime via `asyncio.Lock`
+- **`store/tenant_db_manager.py`** — `TenantDatabaseManager` singleton; caches engines per tenant (SQLite: default queue pool, one connection per session; WAL + busy_timeout via connect event); runs migrations once per runtime via `asyncio.Lock`
 - **`analytics.py`** — pure functions: haversine, stop detection, overnight detection, GPX/CSV export
 - **`overnight_service.py`** — incremental overnight spot detection + persistence
 - **`queries.py`** — `positions_in_window_capped` (200k point cap)

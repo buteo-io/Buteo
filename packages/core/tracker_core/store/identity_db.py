@@ -9,6 +9,8 @@ Exposes:
     - :func:`init_identity_db` — runs identity Alembic migrations to head.
 """
 
+from __future__ import annotations
+
 import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -16,7 +18,7 @@ from datetime import UTC, datetime
 from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-from sqlalchemy.pool import NullPool, StaticPool
+from sqlalchemy.pool import NullPool
 
 from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.ids import gen_tenant_id
@@ -82,12 +84,8 @@ class GPSDevice(IdentityBase):
 def _make_identity_engine():
     url = AppConfig.identity_database_url
     if url.startswith("sqlite"):
-        eng = create_async_engine(
-            url,
-            future=True,
-            poolclass=StaticPool,
-            connect_args={"check_same_thread": False},
-        )
+        # Default queue pool: one connection per session, so sessions never share a transaction.
+        eng = create_async_engine(url, future=True)
 
         @event.listens_for(eng.sync_engine, "connect")
         def _set_sqlite_pragmas(dbapi_conn, _connection_record):

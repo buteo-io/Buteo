@@ -64,4 +64,19 @@ describe("useOvernightSpots", () => {
     });
     expect(api.detectTripOvernightSpots).toHaveBeenCalledWith("t9");
   });
+
+  it("ignores a previous trip's late response", async () => {
+    let releaseOld!: (v: unknown) => void;
+    api.tripOvernightSpots.mockReturnValueOnce(
+      new Promise((r) => (releaseOld = r)),
+    );
+    api.tripOvernightSpots.mockResolvedValueOnce([{ id: "b" }]);
+    const { result, rerender } = renderHook(({ id }) => useOvernightSpots(id), {
+      initialProps: { id: "t1" as string | null },
+    });
+    rerender({ id: "t2" });
+    await waitFor(() => expect(result.current.data).toEqual([{ id: "b" }]));
+    await act(async () => releaseOld([{ id: "a" }]));
+    expect(result.current.data).toEqual([{ id: "b" }]);
+  });
 });

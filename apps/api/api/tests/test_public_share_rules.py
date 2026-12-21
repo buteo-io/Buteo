@@ -7,7 +7,7 @@ Pins current behaviour of /share/{token}, /share/{token}/verify and
 from __future__ import annotations
 
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -193,6 +193,24 @@ async def test_past_share_end_still_served_with_clamped_window(authed: httpx.Asy
     assert data["overnight_spots"] == []
     mr = await authed.get(f"/share/{link['token']}/media/{ctx['media']['overnight-spots:old']}")
     assert mr.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_share_window_with_offset_is_stored_as_utc(authed: httpx.AsyncClient, account: Account):
+    ctx = await _setup(authed, account)
+    share_end = ctx["start"] + timedelta(days=2)
+    plus_2 = timezone(timedelta(hours=2))
+    link = await _link(authed, ctx, delay_hours=0, share_ended_at=share_end.astimezone(plus_2).isoformat())
+    assert datetime.fromisoformat(link["share_ended_at"]) == share_end
+    patched = await authed.patch(
+        f"/share-links/{link['id']}", json={"share_started_at": ctx["start"].astimezone(plus_2).isoformat()}
+    )
+    assert datetime.fromisoformat(patched.json()["share_started_at"]) == ctx["start"]
+    authed.cookies.clear()
+
+    r = await authed.get(f"/share/{link['token']}")
+    assert r.status_code == 200, r.text
+    assert datetime.fromisoformat(r.json()["ended_at"]) == share_end
 
 
 @pytest.mark.asyncio

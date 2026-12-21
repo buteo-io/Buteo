@@ -25,7 +25,7 @@ vi.mock("./api", async (importOriginal) => {
   return { ...actual, api: apiMock };
 });
 vi.mock("./components/Map", () => ({
-  useTrackMap: () => ({ current: mapHandle }),
+  useTrackMap: () => ({ map: { current: mapHandle }, ready: true }),
 }));
 vi.mock("./auth", () => ({
   useAuth: () => ({

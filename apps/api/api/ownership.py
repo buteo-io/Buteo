@@ -124,7 +124,7 @@ async def own_media(
     if m is None:
         raise _not_found("media")
     if owner is None:
-        raise _not_found("overnight spot")
+        raise _not_found("place" if isinstance(m, PlaceMedia) else "overnight spot")
     return m, owner
 
 

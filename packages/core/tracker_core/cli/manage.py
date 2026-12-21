@@ -35,7 +35,7 @@ def cli() -> None:
 
 
 @cli.command("init-db")
-@click.option("--tenant-id", help="Migrate a specific tenant. If omitted, migrates ALL active tenants.")
+@click.option("--tenant-id", help="Migrate a specific tenant. If omitted, migrates ALL tenants (incl. inactive).")
 def init_db_cmd(tenant_id: str | None) -> None:
     """Run alembic migrations on identity and tenant databases. Idempotent."""
 
@@ -45,9 +45,10 @@ def init_db_cmd(tenant_id: str | None) -> None:
             click.echo(f"Migrating tenant {tenant_id}...")
             await tenant_db_manager.ensure_migrated(tenant_id)
         else:
-            click.echo("No tenant-id specified. Migrating ALL active tenant databases...")
+            click.echo("No tenant-id specified. Migrating ALL tenant databases...")
             async with IdentitySessionLocal() as id_s:
-                tenants = (await id_s.scalars(select(Tenant).where(Tenant.is_active))).all()
+                # Inactive too: reactivation must not depend on lazy migration racing between api and ingest.
+                tenants = (await id_s.scalars(select(Tenant))).all()
             for t in tenants:
                 click.echo(f"Migrating tenant {t.tenant_id}...")
                 await tenant_db_manager.ensure_migrated(t.tenant_id)

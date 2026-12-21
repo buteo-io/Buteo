@@ -11,8 +11,9 @@ import httpx
 import pytest
 from api import media_utils
 from fastapi import HTTPException, UploadFile
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.models import OvernightSpot, Trip
@@ -68,6 +69,7 @@ async def test_save_rejects_magic_mismatch(data_dir):
     with pytest.raises(HTTPException) as exc:
         await media_utils.save(_owner(), _upload(b"not a png at all", "image/png"))
     assert exc.value.status_code == 400
+    assert not (data_dir / "uploads").exists()  # no empty owner folder left
 
 
 async def test_save_rejects_oversize(data_dir, monkeypatch):
@@ -76,7 +78,7 @@ async def test_save_rejects_oversize(data_dir, monkeypatch):
     with pytest.raises(HTTPException) as exc:
         await media_utils.save(_owner(), _upload(big, "image/png"))
     assert exc.value.status_code == 413
-    assert not [p for p in (data_dir / "uploads").rglob("*") if p.is_file()]  # no partial file left
+    assert list((data_dir / "uploads").glob("*/*")) == []  # no partial file, no empty owner folder
 
 
 @pytest.mark.parametrize("bad", ["../../etc/passwd", "../other/file.png", "/etc/passwd", ""])
@@ -148,6 +150,32 @@ async def test_media_delete_keeps_file_when_commit_fails(authed, data_dir, monke
     assert (await authed.get(f"/media/{mid}/serve")).status_code == 200
 
 
+@pytest.fixture
+def fail_flush():
+    def boom(session, flush_context):
+        raise RuntimeError("flush failed")
+
+    event.listen(Session, "after_flush", boom)
+    yield
+    event.remove(Session, "after_flush", boom)
+
+
+@pytest.mark.parametrize("kind", ["place", "spot"])
+async def test_media_upload_removes_file_when_commit_fails(authed, account, data_dir, request, kind):
+    if kind == "place":
+        r = await authed.post(
+            "/places",
+            json={"name": "Lake", "lon": 13.0, "lat": 52.0, "place_category": "POI"},
+        )
+        url = f"/places/{r.json()['id']}/media"
+    else:
+        url = f"/overnight-spots/{(await _spot(authed, account))[1]}/media"
+    request.getfixturevalue("fail_flush")  # real flush failure: rollback expires the owner
+    with pytest.raises(RuntimeError):
+        await authed.post(url, files={"file": ("a.png", PNG, "image/png")})
+    assert list((data_dir / "uploads").glob("*/*")) == []  # no file, no empty owner folder
+
+
 async def test_place_delete_keeps_files_when_commit_fails(authed, data_dir, monkeypatch):
     pid, _ = await _place_with_media(authed)
     _fail_commits(monkeypatch)
@@ -162,6 +190,24 @@ async def test_spot_media_and_trip_delete_keep_files_when_commit_fails(
     data_dir,
     monkeypatch,
 ):
+    trip_id, spot_id = await _spot(authed, account)
+    r = await authed.post(
+        f"/overnight-spots/{spot_id}/media",
+        files={"file": ("a.png", PNG, "image/png")},
+    )
+    assert r.status_code == 200, r.text
+
+    mid = r.json()["id"]
+
+    _fail_commits(monkeypatch)
+    with pytest.raises(RuntimeError):
+        await authed.delete(f"/overnight-spots/{spot_id}/media/{mid}")
+    with pytest.raises(RuntimeError):
+        await authed.delete(f"/trips/{trip_id}")
+    assert len(_files(data_dir)) == 1
+
+
+async def _spot(authed: httpx.AsyncClient, account: Account) -> tuple[str, str]:
     start = datetime.now(UTC) - timedelta(days=3)
     r = await authed.post(
         "/trips",
@@ -187,17 +233,4 @@ async def test_spot_media_and_trip_delete_keep_files_when_commit_fails(
         s.add(spot)
         await s.commit()
         spot_id = spot.public_id
-    r = await authed.post(
-        f"/overnight-spots/{spot_id}/media",
-        files={"file": ("a.png", PNG, "image/png")},
-    )
-    assert r.status_code == 200, r.text
-
-    mid = r.json()["id"]
-
-    _fail_commits(monkeypatch)
-    with pytest.raises(RuntimeError):
-        await authed.delete(f"/overnight-spots/{spot_id}/media/{mid}")
-    with pytest.raises(RuntimeError):
-        await authed.delete(f"/trips/{trip_id}")
-    assert len(_files(data_dir)) == 1
+    return trip_id, spot_id

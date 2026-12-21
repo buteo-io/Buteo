@@ -55,11 +55,17 @@ CASES = {
     "matched unchanged spot is left alone": ([spot(1)], [stay()], set(), ReconcilePlan()),
     "unmatched unprotected spot is deleted": ([spot(1), spot(2, FAR)], [stay()], set(), ReconcilePlan(delete=[2])),
     "unmatched protected spot is kept": ([spot(1), spot(2, FAR)], [stay()], {2}, ReconcilePlan()),
-    "out-of-window unprotected spot is deleted, not matched": (
+    "out-of-window unprotected spot is deleted, not matched, not counted for numbering": (
         [spot(1, last=OUT)],
         [stay()],
         set(),
-        ReconcilePlan(create=[new(2)], delete=[1]),
+        ReconcilePlan(create=[new(1)], delete=[1]),
+    ),
+    "unmatched in-window spot still counts for numbering": (
+        [spot(3, FAR)],
+        [stay()],
+        set(),
+        ReconcilePlan(create=[new(4)], delete=[3]),
     ),
     "out-of-window protected spot is kept, not matched": (
         [spot(1, last=OUT)],

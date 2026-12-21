@@ -146,6 +146,18 @@ async def test_trip_patch_is_partial(authed: httpx.AsyncClient, account: Account
     assert r2.json()["ended_at"] is None
 
 
+async def test_trip_patch_ended_at_only_with_offset(authed: httpx.AsyncClient, account: Account):
+    start, end = await _seed_positions(account)
+    tid = (await authed.post("/trips", json=_trip_payload(str(account.device_pid), start, end))).json()["id"]
+    # 10:20+02:00 == 08:20Z: compared against the stored (naive) start and stored as UTC.
+    r = await authed.patch(f"/trips/{tid}", json={"ended_at": "2025-06-01T10:20:00+02:00"})
+    assert r.status_code == 200, r.text
+    assert r.json()["ended_at"] == "2025-06-01T08:20:00Z"
+    # 09:59+02:00 == 07:59Z is before the 08:00Z start.
+    r = await authed.patch(f"/trips/{tid}", json={"ended_at": "2025-06-01T09:59:00+02:00"})
+    assert r.status_code == 400
+
+
 async def test_trip_patch_rejects_unknown_keys(
     authed: httpx.AsyncClient,
     account: Account,

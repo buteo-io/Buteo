@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Feature, LineString, Point } from "geojson";
 import maplibregl, {
   GeoJSONSource,
@@ -136,10 +136,14 @@ function weekdayToColor(timeId: string): string {
   return WEEKDAY_COLORS[d.getUTCDay()];
 }
 
-export function useTrackMap(
-  container: React.RefObject<HTMLDivElement>,
-): React.MutableRefObject<MapHandle | null> {
+export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
+  map: React.MutableRefObject<MapHandle | null>;
+  ready: boolean;
+} {
   const handleRef = useRef<MapHandle | null>(null);
+  // State, not just the ref, so consumers re-run their effects once the
+  // handle exists (the map is created in an effect, after children's effects).
+  const [ready, setReady] = useState(false);
   const mapRef = useRef<MLMap | null>(null);
   const deviceMarkerRef = useRef<Marker | null>(null);
   const devicePopupRef = useRef<Popup | null>(null);
@@ -669,6 +673,7 @@ export function useTrackMap(
       },
       getMap: () => mapRef.current,
     };
+    setReady(true);
 
     return () => {
       map.remove();
@@ -680,10 +685,11 @@ export function useTrackMap(
       overnightSpotMarkersRef.current = [];
       handleRef.current = null;
       clickCbRef.current = null;
+      setReady(false);
     };
   }, [container]);
 
-  return handleRef;
+  return { map: handleRef, ready };
 }
 
 function escapeHtml(s: string): string {

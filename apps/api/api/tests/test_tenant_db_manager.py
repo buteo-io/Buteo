@@ -71,3 +71,18 @@ def test_0004_upgrades_db_with_or_without_index(tmp_path: Path, has_index: bool)
     with sqlite3.connect(db_path) as conn:
         (sql,) = conn.execute(_INDEX_SQL).fetchone()
     assert "WHERE ENDED_AT IS NULL" in " ".join(sql.upper().split())
+
+
+async def test_concurrent_sessions_do_not_share_a_transaction(tenant_id: str):
+    async with tenant_db_manager.get_tenant_session(tenant_id) as s:
+        await s.execute(text("CREATE TABLE probe (x INTEGER)"))
+        await s.commit()
+
+    async with (
+        tenant_db_manager.get_tenant_session(tenant_id) as a,
+        tenant_db_manager.get_tenant_session(tenant_id) as b,
+    ):
+        await a.execute(text("INSERT INTO probe VALUES (1)"))
+        # b must not see a's uncommitted write
+        assert await b.scalar(text("SELECT count(*) FROM probe")) == 0
+        await a.rollback()

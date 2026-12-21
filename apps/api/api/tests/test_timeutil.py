@@ -37,9 +37,10 @@ AWARE_PLUS_2 = datetime(2025, 6, 1, 10, 0, tzinfo=PLUS_2)
         (NAIVE, AWARE, AWARE),
         (AWARE, NAIVE, NAIVE),
         (AWARE, AWARE, AWARE),
-        (AWARE_PLUS_2, NAIVE, datetime(2025, 6, 1, 10, 0)),  # stripped, not converted
+        (AWARE_PLUS_2, NAIVE, NAIVE),  # converted to UTC, then stripped
+        (AWARE_PLUS_2, AWARE, AWARE_PLUS_2),
     ],
-    ids=["naive_naive", "naive_aware", "aware_naive", "aware_aware", "offset_stripped"],
+    ids=["naive_naive", "naive_aware", "aware_naive", "aware_aware", "offset_to_naive_utc", "offset_kept_when_aware"],
 )
 def test_align_tz(dt, reference, expected):
     result = align_tz(dt, reference)

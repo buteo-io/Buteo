@@ -62,4 +62,81 @@ describe("useHistory", () => {
     act(() => result.current.clear());
     expect(result.current.data).toEqual([]);
   });
+
+  it("an older response does not overwrite a newer load", async () => {
+    let releaseOld!: (v: unknown) => void;
+    api.history.mockReturnValueOnce(new Promise((r) => (releaseOld = r)));
+    api.tripPositions.mockResolvedValue([pt]);
+    const { result } = renderHook(() => useHistory("d1", "a", "b"));
+    let older!: Promise<unknown>;
+    act(() => {
+      older = result.current.reload();
+    });
+    await act(() => result.current.loadTrip("t1"));
+    releaseOld([{ ...pt, time_id: "old" }]);
+    await act(async () => {
+      expect(await older).toBeUndefined();
+    });
+    expect(result.current.data).toEqual([pt]);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("a superseded loadTrip resolves undefined", async () => {
+    let releaseOld!: (v: unknown) => void;
+    api.tripPositions.mockReturnValueOnce(new Promise((r) => (releaseOld = r)));
+    api.tripPositions.mockResolvedValueOnce([pt]);
+    const { result } = renderHook(() => useHistory("d1", "a", "b"));
+    let older!: Promise<unknown>;
+    act(() => {
+      older = result.current.loadTrip("old");
+    });
+    await act(() => result.current.loadTrip("new"));
+    releaseOld([{ ...pt, time_id: "old" }]);
+    await act(async () => {
+      expect(await older).toBeUndefined();
+    });
+    expect(result.current.data).toEqual([pt]);
+  });
+
+  it("loading stays on until the latest of overlapping reloads finishes", async () => {
+    let releaseA!: (v: unknown) => void;
+    let releaseB!: (v: unknown) => void;
+    api.history
+      .mockReturnValueOnce(new Promise((r) => (releaseA = r)))
+      .mockReturnValueOnce(new Promise((r) => (releaseB = r)));
+    const { result, rerender } = renderHook(
+      ({ d }) => useHistory(d, "a", "b"),
+      {
+        initialProps: { d: "A" },
+      },
+    );
+    let a!: Promise<unknown>;
+    act(() => {
+      a = result.current.reload();
+    });
+    rerender({ d: "B" });
+    let b!: Promise<unknown>;
+    act(() => {
+      b = result.current.reload();
+    });
+    releaseA([]);
+    await act(() => a);
+    expect(result.current.loading).toBe(true);
+    releaseB([pt]);
+    await act(() => b);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.data).toEqual([pt]);
+  });
+
+  it("opening a trip during a device load clears loading", async () => {
+    api.history.mockReturnValueOnce(new Promise(() => {}));
+    api.tripPositions.mockResolvedValue([pt]);
+    const { result } = renderHook(() => useHistory("d1", "a", "b"));
+    act(() => {
+      void result.current.reload();
+    });
+    expect(result.current.loading).toBe(true);
+    await act(() => result.current.loadTrip("t1"));
+    expect(result.current.loading).toBe(false);
+  });
 });

@@ -18,34 +18,48 @@ export function useHistory(
   useEffect(() => {
     onErrorRef.current = onError;
   });
+  // Bumped by every load and clear; a response only lands if still latest
+  // (device switches and trip opens can overlap).
+  const req = useRef(0);
 
   /** Resolves to the loaded positions, or undefined if skipped or failed. */
   const reload = useCallback(async () => {
     if (!deviceId) return undefined;
+    const reqId = ++req.current;
     setLoading(true);
     setError(null);
     try {
       const pts = await api.history(deviceId, from, to);
+      if (reqId !== req.current) return undefined;
       setData(pts);
       return pts;
     } catch (e: unknown) {
+      if (reqId !== req.current) return undefined;
       setError(errorMessage(e));
       onErrorRef.current?.(errorMessage(e));
       return undefined;
     } finally {
-      setLoading(false);
+      if (reqId === req.current) setLoading(false);
     }
   }, [deviceId, from, to]);
 
-  // Throws to the caller and leaves `loading` alone: the range picker's busy
-  // state only reflects device history loads.
+  // Throws to the caller. Never sets `loading` (the range picker's busy state
+  // only reflects device history loads) but ends a device load it supersedes.
+  // Resolves undefined if a newer load or clear superseded it.
   const loadTrip = useCallback(async (tripId: string) => {
+    const reqId = ++req.current;
+    setLoading(false);
     const pts = await api.tripPositions(tripId);
+    if (reqId !== req.current) return undefined;
     setData(pts);
     return pts;
   }, []);
 
-  const clear = useCallback(() => setData([]), []);
+  const clear = useCallback(() => {
+    req.current++;
+    setLoading(false);
+    setData([]);
+  }, []);
 
   return useMemo(
     () => ({ data, loading, error, reload, loadTrip, clear }),
