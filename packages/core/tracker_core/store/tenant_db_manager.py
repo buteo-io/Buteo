@@ -122,7 +122,7 @@ async def get_tenant_by_imei(imei: str) -> str | None:
             return None
         if Feature.CAN_WRITE not in (tenant.features or []):
             logger.warning(
-                "ingest rejected: missing can_write feature",
+                "ingest_rejected_missing_can_write",
                 extra={"imei": imei, "tenant_id": tenant.tenant_id},
             )
             return None
