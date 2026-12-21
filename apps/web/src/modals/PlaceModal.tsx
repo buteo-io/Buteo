@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { api, Place, PlaceMedia, Trip } from "../api";
+import { api, Place, Media, Trip } from "../api";
 import { Field } from "../components/Modal";
 import { EntityModal } from "../components/EntityModal";
 import { PlaceTypeIcon } from "../components/PlaceTypeIcon";
@@ -15,8 +15,8 @@ type Props = {
   trips: Trip[];
   onClose: () => void;
   onSubmit: (body: Omit<Place, "id">, id?: string) => Promise<void> | void;
-  onMediaClick?: (media: PlaceMedia[], initialIdx: number) => void;
-  onMediaChange?: (placeId: string, media: PlaceMedia[]) => void;
+  onMediaClick?: (media: Media[], initialIdx: number) => void;
+  onMediaChange?: (placeId: string, media: Media[]) => void;
 };
 
 const CATEGORIES = ["POI", "Drinking Water", "Camping", "Parking"] as const;
@@ -123,7 +123,7 @@ export function PlaceModal({
   );
 
   return (
-    <EntityModal<Place, PlaceMedia>
+    <EntityModal<Place, Media>
       mode={state.mode}
       entityType="place"
       entity={state.mode === "edit" ? state.place : undefined}

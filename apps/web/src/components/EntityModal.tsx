@@ -1,10 +1,10 @@
 import { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { api, Place, OvernightSpot, MediaItem } from "../api";
+import { api, Place, OvernightSpot, Media } from "../api";
 import { Field, Modal } from "./Modal";
 import { useEntityForm } from "../hooks/useEntityForm";
 
-type Props<T extends Place | OvernightSpot, M extends MediaItem> = {
+type Props<T extends Place | OvernightSpot, M extends Media> = {
   mode: "create" | "edit";
   entityType: "place" | "overnight-spot";
   entity?: T;
@@ -22,10 +22,7 @@ type Props<T extends Place | OvernightSpot, M extends MediaItem> = {
   savingButtonText?: string;
 };
 
-export function EntityModal<
-  T extends Place | OvernightSpot,
-  M extends MediaItem,
->({
+export function EntityModal<T extends Place | OvernightSpot, M extends Media>({
   mode,
   entityType,
   entity,

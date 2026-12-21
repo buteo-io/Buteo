@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, MediaItem } from "../api";
+import { api, Media } from "../api";
 
 type Props = {
-  media: MediaItem[];
+  media: Media[];
   initialIdx?: number | null;
   getMediaUrl?: (id: string) => string;
   onClose: () => void;

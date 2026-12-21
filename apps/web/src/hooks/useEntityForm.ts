@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { MediaItem } from "../api";
+import { Media } from "../api";
 
 export type UseEntityFormOptions<M> = {
   initialName: string;
@@ -12,7 +12,7 @@ export type UseEntityFormOptions<M> = {
   onMediaChange?: (media: M[]) => void;
 };
 
-export function useEntityForm<M extends MediaItem>({
+export function useEntityForm<M extends Media>({
   initialName,
   initialNotes,
   entityId,
