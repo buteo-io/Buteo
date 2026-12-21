@@ -309,6 +309,7 @@ async def trip_stats(
     duration = int((end - t.started_at).total_seconds())
     if t.overnights_detected_at is None:
         # Not scanned since creation or the last window edit: the next scan saves one spot per merged stay.
+        # Accepted: protected spots outside the new window aren't counted until the next scan.
         overnights = len(detect_stays(pts))
     else:
         overnights = await db.scalar(select(func.count()).where(OvernightSpot.trip_id == t.id))

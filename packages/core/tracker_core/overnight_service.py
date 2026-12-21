@@ -269,10 +269,10 @@ def _count_nights(o: analytics.OvernightStop) -> int:
 
 def detect_stays(pts: list[Position]) -> list[DetectedOvernight]:
     """Overnight stays in *pts*: one per future overnight spot."""
-    return merge_consecutive_overnights(analytics.detect_overnights(pts))
+    return _merge_consecutive_overnights(analytics.detect_overnights(pts))
 
 
-def merge_consecutive_overnights(
+def _merge_consecutive_overnights(
     overnights: list[analytics.OvernightStop],
 ) -> list[DetectedOvernight]:
     """Merge consecutive nights at same location. Each result is one stay, i.e. one overnight spot."""
