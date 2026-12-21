@@ -472,7 +472,8 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
         const typeClass = placeTypeClass(category);
         el.className = `place-marker${typeClass ? ` ${typeClass}` : ""}`;
         el.title = pl.name;
-        el.innerHTML = placeTypeIconSvg(category);
+        el.innerHTML =
+          placeTypeIconSvg(category) + (pl.media?.length ? MEDIA_BADGE : "");
         el.dataset.id = pl.id;
         el.dataset.type = "place";
 
@@ -510,6 +511,8 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
         badge.className = "overnight-badge";
         badge.textContent = String(spot.nights_count);
         circle.appendChild(badge);
+        if (spot.media?.length)
+          circle.insertAdjacentHTML("beforeend", MEDIA_BADGE);
 
         el.appendChild(circle);
 
@@ -582,6 +585,8 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
 
   return { map: handleRef, ready };
 }
+
+const MEDIA_BADGE = `<span class="media-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>`;
 
 function escapeHtml(s: string): string {
   return s

@@ -40,6 +40,7 @@ import { SharePanel } from "./panels/SharePanel";
 import { TripsPanel } from "./panels/TripsPanel";
 import { errorMessage } from "./utils/format";
 import { toLocalInput } from "./utils/time";
+import { uploadTripPhotos } from "./utils/tripPhotos";
 
 const toCoords = (pts: { lon: number; lat: number }[]) =>
   pts.map((p) => [p.lon, p.lat] as [number, number]);
@@ -426,6 +427,35 @@ export default function App() {
               if (shareLinkId) setPrefilledShareLinkId(shareLinkId);
               else setPrefilledTripId(trip.id);
               setTab("share");
+            }}
+            onAddPhotos={async (trip, files) => {
+              try {
+                const r = await uploadTripPhotos(
+                  trip.id,
+                  files,
+                  places.data,
+                  (d) =>
+                    t("trips.photoPlaceName", { date: d.toLocaleDateString() }),
+                  t("trips.photoNoLocation"),
+                );
+                if (r.placed)
+                  showToast(
+                    t("trips.photosPlaced", {
+                      count: r.placed,
+                      created: r.created,
+                    }),
+                  );
+                if (r.rejected.length)
+                  setErr(
+                    `${t("trips.photosRejected")} ${r.rejected
+                      .map((x) => `${x.file}: ${x.reason}`)
+                      .join(" · ")}`,
+                  );
+              } catch (e: unknown) {
+                setErr(errorMessage(e));
+              } finally {
+                await places.reload();
+              }
             }}
             onCopyShare={async (linkId) => {
               try {
