@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Device, Place, ShareLink, Trip, TripStats } from "../api";
 import { TripPhotosModal } from "../modals/TripPhotosModal";
-import { GeoTag } from "../utils/tripPhotos";
+import { GeoPhoto } from "../utils/tripPhotos";
 
 type Props = {
   trips: Trip[];
@@ -23,10 +23,7 @@ type Props = {
   onEnd: (t: Trip) => void;
   onShare: (t: Trip, shareLinkId?: string) => void;
   onCopyShare: (linkId: string) => void;
-  onAddPhotos: (
-    t: Trip,
-    photos: { file: File; geo: GeoTag }[],
-  ) => Promise<void>;
+  onAddPhotos: (t: Trip, photos: GeoPhoto[]) => Promise<void>;
 };
 
 export function TripsPanel({
@@ -258,7 +255,7 @@ function AddPhotosButton({
   onUpload,
 }: {
   trip: Trip;
-  onUpload: (t: Trip, photos: { file: File; geo: GeoTag }[]) => Promise<void>;
+  onUpload: (t: Trip, photos: GeoPhoto[]) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const [files, setFiles] = useState<File[] | null>(null);

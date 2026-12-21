@@ -40,6 +40,7 @@ function nearestPlace(
 }
 
 export type GeoTag = { lat: number; lon: number; date: Date };
+export type GeoPhoto = { file: File; geo: GeoTag };
 
 /** GPS position and capture date from a photo's EXIF, or null if missing. */
 export async function readGeoTag(file: File): Promise<GeoTag | null> {
@@ -63,7 +64,7 @@ export async function readGeoTag(file: File): Promise<GeoTag | null> {
  *  sequentially so photos of one batch group with each other. */
 export async function uploadTripPhotos(
   tripId: string,
-  photos: { file: File; geo: GeoTag }[],
+  photos: GeoPhoto[],
   placeName: (date: Date) => string,
 ): Promise<TripPhotoResult> {
   // Fresh from the server: the app's place list may not be loaded yet.

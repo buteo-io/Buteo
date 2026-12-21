@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Modal } from "../components/Modal";
-import { GeoTag, readGeoTag } from "../utils/tripPhotos";
+import { GeoPhoto, GeoTag, readGeoTag } from "../utils/tripPhotos";
 
 type Props = {
   tripName: string;
   files: File[];
   onClose: () => void;
-  onUpload: (photos: { file: File; geo: GeoTag }[]) => Promise<void>;
+  onUpload: (photos: GeoPhoto[]) => Promise<void>;
 };
 
 /** Preview picked photos, flag the ones without GPS, upload on confirm. */
@@ -77,7 +77,7 @@ export function TripPhotosModal({ tripName, files, onClose, onUpload }: Props) {
       {missing > 0 && (
         <div className="photo-warning" role="alert">
           <strong>{t("trips.photosNoLocation", { count: missing })}</strong>{" "}
-          {t("trips.photoNoLocation")}
+          {t("trips.photoNoLocationHint")}
         </div>
       )}
       <ul className="photo-grid">
@@ -86,7 +86,7 @@ export function TripPhotosModal({ tripName, files, onClose, onUpload }: Props) {
           return (
             <li key={i} className={noGeo ? "no-geo" : undefined}>
               {/* HEIC only previews in Safari; alt shows the name elsewhere. */}
-              <img src={urls[i]} alt={f.name} />
+              {urls[i] && <img src={urls[i]} alt={f.name} />}
               {noGeo && (
                 <span
                   className="photo-geo-badge"

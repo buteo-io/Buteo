@@ -50,7 +50,7 @@ describe("TripPhotosModal", () => {
     );
     await screen.findByRole("alert");
     expect(
-      screen.getByRole("button", { name: "Upload 0 photos" }),
+      screen.getByRole("button", { name: "Nothing to upload" }),
     ).toBeDisabled();
   });
 });

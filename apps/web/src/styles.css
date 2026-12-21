@@ -871,10 +871,10 @@ select:focus {
   line-height: 1;
 }
 .toast {
-  /* Fixed at top (bottom has the nav bar), above modals (100) and panels,
-     below the gallery (2000). */
+  /* Fixed at top (bottom has the nav bar), below the centred map control,
+     above modals (100) and panels, below the gallery (2000). */
   position: fixed;
-  top: calc(16px + env(safe-area-inset-top, 0px));
+  top: calc(60px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
   z-index: 1500;
