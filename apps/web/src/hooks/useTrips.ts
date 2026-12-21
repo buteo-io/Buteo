@@ -22,12 +22,12 @@ export function useTrips(onError?: (msg: string) => void) {
   const refreshed = useRef(new Set<string>());
 
   const reload = useCallback(async () => {
-    const id = ++req.current;
+    const reqId = ++req.current;
     refreshed.current.clear();
     setLoading(true);
     try {
       const ts = await api.trips();
-      if (id !== req.current) return;
+      if (reqId !== req.current) return;
       setData(ts);
       // Stats are best effort: a trip whose stats fail is simply left out.
       const results = await Promise.all(
@@ -38,7 +38,7 @@ export function useTrips(onError?: (msg: string) => void) {
             .catch(() => null),
         ),
       );
-      if (id !== req.current) return;
+      if (reqId !== req.current) return;
       const next: Record<string, TripStats> = {};
       for (const r of results) if (r) next[r[0]] = r[1];
       setStats((prev) => {
@@ -47,11 +47,11 @@ export function useTrips(onError?: (msg: string) => void) {
       });
       setError(null);
     } catch (e: unknown) {
-      if (id !== req.current) return;
+      if (reqId !== req.current) return;
       setError(errorMessage(e));
       onErrorRef.current?.(errorMessage(e));
     } finally {
-      if (id === req.current) setLoading(false);
+      if (reqId === req.current) setLoading(false);
     }
   }, []);
 

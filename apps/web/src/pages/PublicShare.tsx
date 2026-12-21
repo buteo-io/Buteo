@@ -52,6 +52,8 @@ type Props = {
 export default function PublicShare({ token }: Props) {
   const { t } = useTranslation();
   const mapContainer = useRef<HTMLDivElement>(null);
+  // No `ready` needed: this component's effects run after useTrackMap's own
+  // effect created the map.
   const { map } = useTrackMap(mapContainer);
   const [data, setData] = useState<PublicShareData | null>(null);
   const [error, setError] = useState<string | null>(null);
