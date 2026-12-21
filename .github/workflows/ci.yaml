@@ -47,7 +47,7 @@ jobs:
 
       - name: Run ruff
         run: |
-          ruff check --config packages/core/pyproject.toml apps/api packages/core
+          ruff check --config packages/core/pyproject.toml apps/api apps/ingest packages/core
 
   web-typecheck:
     name: web typecheck

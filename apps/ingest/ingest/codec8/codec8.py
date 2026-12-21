@@ -193,7 +193,7 @@ def _parse_record(p: bytes, i: int, codec: int) -> tuple[AvlRecord, int]:
     speed, i = _u16(p, i)
     if codec == CODEC_8:
         event_id, i = _u8(p, i)
-        total_io, i = _u8(p, i)
+        _total_io, i = _u8(p, i)
         size_reader = _u8
         count_reader = _u8
     else:  # 8E
