@@ -34,7 +34,7 @@ Buteo/
 │   │       ├── ingest.py           # Entrypoint: starts Codec 8 TCP + OsmAnd HTTP servers
 │   │       ├── osmand/
 │   │       │   ├── api.py          # FastAPI app: /traccar_client, /owntracks
-│   │       │   └── helpers.py      # _ingest_one, IMEI → tenant routing, position write
+│   │       │   └── helpers.py      # Request parsing (OsmAnd params, OwnTracks JSON) → store.ingest
 │   │       └── codec8/             # Teltonika binary protocol parser + TCP server
 │   │
 │   └── web/                        # React SPA
@@ -59,7 +59,7 @@ Buteo/
 │       ├── store/
 │       │   ├── models.py           # All ORM models (User→Entity→Device→Position→Trip→OvernightSpot→Place→ShareLink)
 │       │   ├── identity_db.py      # Identity engine, Tenant, GPSDevice models, init_identity_db
-│       │   ├── core_db.py          # Tenant engine base, init_core_db
+│       │   ├── core_db.py          # CoreBase, make_engine, upgrade_to_head, init_core_db
 │       │   ├── tenant_db_manager.py # TenantDatabaseManager singleton
 │       │   ├── ingest.py           # Shared ingest seam: authorize(IMEI → tenant/device), ingest_fixes (dedupe, spike filter, write)
 │       │   ├── security.py         # JWT make/parse/verify, bcrypt, share token hash
