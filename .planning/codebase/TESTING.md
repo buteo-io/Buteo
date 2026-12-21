@@ -3,7 +3,7 @@
 ## Test Infrastructure
 - **Framework**: pytest + pytest-asyncio (`asyncio_mode = "auto"`, session-scoped loop)
 - **HTTP client**: httpx `ASGITransport` — no real server, direct ASGI dispatch
-- **Location**: `apps/api/api/tests/` (~19 test files)
+- **Location**: `apps/api/api/tests/` (26 test files)
 - **Fixtures**: `conftest.py` provides `account`, `other_account`, `client`, `authed`, `other_authed`, `osmand_client`
 
 ## Fixture Setup Pattern
@@ -34,9 +34,24 @@ Each test gets a fully isolated tenant:
 | `test_positions_api.py` | Raw position endpoints |
 | `test_schemas.py` | PrefixUUID validation |
 | `test_healthz.py` | /healthz probe |
+| `test_share_view.py` | `api.share_view` unit tests: delay cutoff, selection, blur, password gate, share-token tenant routing |
+| `test_public_share_rules.py` | Public share privacy rules at HTTP level (selection, delay, blur, 404s, clamped window) |
+| `test_share_link_migration.py` | `share_links.blur_meters` DB default matches ORM default |
+| `test_media_store.py` | `MediaStore`: upload validation, path traversal, files deleted only after commit |
+| `test_overnight_reconcile.py` | Pure overnight reconciliation rules (no DB) |
+| `test_overnight_service.py` | Overnight re-scan keeps user content, spot matching, trip stats |
+| `test_ingest_store.py` | Core ingest seam: device authorization + fix storage, no transport |
+| `test_timeutil.py` | `as_utc` and `align_tz` timestamp helpers |
+| `test_tenant_db_manager.py` | Migrate-on-first-use per runtime, fresh tenant schema, 0004 upgrade |
+
+### Frontend (`apps/web`)
+- **Framework**: Vitest + React Testing Library (jsdom), files next to the code as `*.test.ts(x)`
+- `src/App.test.tsx` — characterization tests of the main App flows (API and map handle mocked)
+- `src/hooks/*.test.ts` — data hooks (`useTrips`, `usePlaces`, `useHistory`, `useOvernightSpots`, `useShareLinks`), `useMapBindings`, `useModalState`
+- `src/api.test.ts`, `src/components/Select.test.tsx`
 
 ## Known Gaps / Observations
-- No dedicated frontend tests (no Playwright, Vitest, or Jest setup found)
+- No browser end-to-end tests (no Playwright/Cypress); the MapLibre map is mocked in frontend tests
 - `conftest.py` imports from both `api` and `ingest` packages — requires both in path
 - Rate limiter disabled globally in test suite (`_auth_module.limiter.enabled = False`)
 
@@ -44,4 +59,7 @@ Each test gets a fully isolated tenant:
 ```bash
 cd apps/api
 python -m pytest api/tests/ -v
+
+cd apps/web
+yarn test       # vitest run; CI installs with `npm ci` and runs `npm test`
 ```

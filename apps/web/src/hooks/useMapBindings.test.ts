@@ -4,6 +4,7 @@ import type { Place, Position } from "../api";
 
 const state = vi.hoisted(() => ({
   map: { current: null as Record<string, ReturnType<typeof vi.fn>> | null },
+  ready: true,
   mode: "live" as "live" | "history",
   colorMode: "none",
   pinned: null,
@@ -32,6 +33,7 @@ const noop = () => {};
 
 beforeEach(() => {
   state.map.current = handle();
+  state.ready = true;
   state.mode = "live";
   vi.clearAllMocks();
 });
@@ -93,5 +95,34 @@ describe("useMapBindings", () => {
       onOvernightAction: noop,
     });
     expect(m.onMapClick).toHaveBeenLastCalledWith(onPick);
+  });
+
+  it("binds once the map becomes ready after the first render", () => {
+    state.map.current = null;
+    state.ready = false;
+    const onOvernightAction = vi.fn();
+    const { rerender } = bind({ onOvernightAction });
+    const m = handle();
+    state.map.current = m;
+    state.ready = true;
+    rerender({
+      places,
+      track: [pt],
+      onPick: null,
+      onPlaceAction: noop,
+      onOvernightAction,
+    });
+    expect(m.onOvernightAction).toHaveBeenLastCalledWith(onOvernightAction);
+    expect(m.setPlaces).toHaveBeenCalledWith(places);
+    expect(m.onMapClick).toHaveBeenLastCalledWith(null);
+  });
+
+  it("unregisters the map click callback on unmount", () => {
+    const onPick = vi.fn();
+    const { unmount } = bind({ onPick });
+    const m = state.map.current!;
+    expect(m.onMapClick).toHaveBeenLastCalledWith(onPick);
+    unmount();
+    expect(m.onMapClick).toHaveBeenLastCalledWith(null);
   });
 });

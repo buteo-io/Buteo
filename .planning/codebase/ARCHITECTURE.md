@@ -25,7 +25,7 @@ Browser      ──HTTPS──────▶  frontend (Nginx)              │
 - Does NOT handle auth migrations (API is responsible)
 
 ### `apps/web` — React SPA
-- Single `App.tsx` orchestrates all state; context providers for DateRange, Entity, MapState
+- `App.tsx` composes the UI and UI state; server data lives in hooks (`usePlaces`, `useTrips`, `useShareLinks`, `useOvernightSpots`, `useHistory`, `useLivePoll`), map sync in `useMapBindings`, modal state in `useModalState`; context providers for DateRange, Entity, MapState (owns the MapLibre handle)
 - `api.ts` — typed fetch wrapper, cookie auth, FastAPI error normalizer
 - MapLibre GL for map rendering
 - Plugin registry for optional frontend features

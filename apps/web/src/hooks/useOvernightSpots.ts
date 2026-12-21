@@ -9,27 +9,30 @@ export function useOvernightSpots(
   onError?: (msg: string) => void,
 ) {
   const [data, setData] = useState<OvernightSpot[]>([]);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const onErrorRef = useRef(onError);
   useEffect(() => {
     onErrorRef.current = onError;
   });
+  // Only the latest request may write, so a previous trip's late response
+  // can't replace the current trip's spots.
+  const req = useRef(0);
 
   const reload = useCallback(async () => {
+    const reqId = ++req.current;
     if (!tripId) {
       setData([]);
       return;
     }
-    setLoading(true);
     try {
-      setData(await api.tripOvernightSpots(tripId));
+      const spots = await api.tripOvernightSpots(tripId);
+      if (reqId !== req.current) return;
+      setData(spots);
       setError(null);
     } catch (e: unknown) {
+      if (reqId !== req.current) return;
       setError(errorMessage(e));
       onErrorRef.current?.(errorMessage(e));
-    } finally {
-      setLoading(false);
     }
   }, [tripId]);
 
@@ -55,7 +58,7 @@ export function useOvernightSpots(
   );
 
   return useMemo(
-    () => ({ data, loading, error, reload, update, detect }),
-    [data, loading, error, reload, update, detect],
+    () => ({ data, error, reload, update, detect }),
+    [data, error, reload, update, detect],
   );
 }

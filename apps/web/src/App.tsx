@@ -2,7 +2,7 @@
 // map and to children, and renders the layout. UI lives in components/,
 // panels/ and modals/; server data lives in hooks/.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, Place, OvernightSpot } from "./api";
 import { useAuth } from "./auth";
@@ -113,9 +113,12 @@ export default function App() {
 
   // ---- helpers --------------------------------------------------------------
 
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2200);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2200);
   }, []);
 
   const closeOverlay = useCallback(() => {
@@ -153,6 +156,7 @@ export default function App() {
       showToast(t("toasts.raceLost"));
     }
     const pts = await history.loadTrip(tripId);
+    if (!pts) return pts; // a newer load replaced this trip
     const spots = await api.tripOvernightSpots(tripId);
     map.current?.setOvernightSpots(spots);
     return pts;
@@ -389,7 +393,7 @@ export default function App() {
                   ),
                 });
                 const pts = await loadTripOntoMap(trip.id);
-                if (pts.length) map.current?.fitTo(toCoords(pts));
+                if (pts?.length) map.current?.fitTo(toCoords(pts));
               } catch (e: unknown) {
                 setErr(errorMessage(e));
               }

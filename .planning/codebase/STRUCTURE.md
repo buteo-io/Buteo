@@ -38,19 +38,19 @@ Buteo/
 │   │
 │   └── web/                        # React SPA
 │       └── src/
-│           ├── App.tsx             # Top-level state orchestrator (~977 lines)
+│           ├── App.tsx             # Top-level UI composition + UI state (~650 lines)
 │           ├── api.ts              # Typed fetch wrapper + all API calls
 │           ├── auth.tsx            # AuthProvider, useAuth hook
 │           ├── main.tsx            # ReactDOM root, route split (app vs /share/:token), PWA SW
 │           ├── i18n.ts             # i18next init
 │           ├── components/         # Map, Sidebar, Modal, EntityModal, PlaceTypeIcon, etc.
 │           ├── contexts/           # DateRangeContext, EntityContext, MapStateContext
-│           ├── hooks/              # useLivePoll, useTheme, useEntityForm
-│           ├── modals/             # DetailsModal, GalleryModal, OvernightSpotModal, PlaceModal, TripModal, EntityDetailsModal
-│           ├── panels/             # DevicesPanel, ExportPanel, PlacesPanel, SettingsPanel, SharePanel, TripsPanel
+│           ├── hooks/              # Data hooks (usePlaces, useTrips, useShareLinks, useOvernightSpots, useHistory), useMapBindings, useModalState, useLivePoll, useTheme, useEntityForm
+│           ├── modals/             # DateRangeModal, DetailsModal, GalleryModal, OvernightSpotModal, PlaceModal, TripModal, EntityDetailsModal
+│           ├── panels/             # AlarmsPanel, DevicesPanel, ExportPanel, PlacesPanel, SettingsPanel, SharePanel, TripsPanel
 │           ├── pages/              # Login, PublicShare
 │           ├── plugins/            # Frontend plugin registry + dummy
-│           ├── utils/              # time.ts, ...
+│           ├── utils/              # time.ts, format.ts
 │           └── locales/            # Translation JSON files
 │
 ├── packages/
@@ -82,8 +82,8 @@ Buteo/
 ## Key File Sizes / Complexity Signals
 | File | Lines | Notes |
 |---|---|---|
-| `App.tsx` | ~977 | Largest file; owns all frontend state |
-| `styles.css` | 54 KB | Likely Tailwind build output |
+| `App.tsx` | ~650 | UI composition; server data in `src/hooks/` |
+| `styles.css` | 55 KB | Hand-written global CSS (no Tailwind) |
 | `store/models.py` | 528 | All ORM models |
 | `share_links.py` | 437 | Complex privacy filter logic |
 | `public_share.py` | 435 | Unauthenticated share endpoint |
