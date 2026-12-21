@@ -39,9 +39,10 @@ function nearestPlace(
   return best;
 }
 
-async function readGeoTag(
-  file: File,
-): Promise<{ lat: number; lon: number; date: Date } | null> {
+export type GeoTag = { lat: number; lon: number; date: Date };
+
+/** GPS position and capture date from a photo's EXIF, or null if missing. */
+export async function readGeoTag(file: File): Promise<GeoTag | null> {
   // Lazy: keeps exifr out of the main bundle.
   const { default: exifr } = await import("exifr");
   // Unreadable/unsupported files count as "no location".
@@ -57,34 +58,28 @@ async function readGeoTag(
   return { lat, lon, date };
 }
 
-/** Place each photo at its EXIF GPS position on the given trip: attach it to
- *  the nearest trip place within GROUP_RADIUS_M, else create a new POI. Runs
+/** Place each photo at its GPS position on the given trip: attach it to the
+ *  nearest trip place within GROUP_RADIUS_M, else create a new POI. Runs
  *  sequentially so photos of one batch group with each other. */
 export async function uploadTripPhotos(
   tripId: string,
-  files: File[],
+  photos: { file: File; geo: GeoTag }[],
   placeName: (date: Date) => string,
-  noLocationReason: string,
 ): Promise<TripPhotoResult> {
   // Fresh from the server: the app's place list may not be loaded yet.
   const tripPlaces = await api.tripPlaces(tripId);
   const result: TripPhotoResult = { placed: 0, created: 0, rejected: [] };
-  for (const file of files) {
-    const exif = await readGeoTag(file);
-    if (!exif) {
-      result.rejected.push({ file: file.name, reason: noLocationReason });
-      continue;
-    }
-    let place = nearestPlace(tripPlaces, exif);
+  for (const { file, geo } of photos) {
+    let place = nearestPlace(tripPlaces, geo);
     const isNew = !place;
     try {
       if (!place) {
         place = await api.createPlace({
-          name: placeName(exif.date),
+          name: placeName(geo.date),
           notes: null,
           place_category: "POI",
-          lat: exif.lat,
-          lon: exif.lon,
+          lat: geo.lat,
+          lon: geo.lon,
           trip_ids: [tripId],
         });
       }
