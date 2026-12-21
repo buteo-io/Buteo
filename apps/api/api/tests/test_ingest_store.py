@@ -5,8 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import select, update
-from tracker_core.store.identity_db import GPSDevice, IdentitySessionLocal
+from sqlalchemy import select
 from tracker_core.store.ingest import AuthStatus, DeviceAuth, PositionData, authorize, ingest_fixes
 from tracker_core.store.models import Device, Position
 from tracker_core.store.tenant_db_manager import tenant_db_manager
@@ -36,22 +35,13 @@ async def test_authorize_unknown_imei():
     assert auth.status is AuthStatus.UNKNOWN_TENANT
 
 
-async def test_authorize_routed_imei_without_device_row(account: Account):
-    imei = "888888888888888"
-    async with IdentitySessionLocal() as id_s:
-        id_s.add(GPSDevice(imei=imei, tenant_id=account.tenant_id))
-        await id_s.commit()
-    auth = await authorize(imei)
+async def test_authorize_routed_imei_without_device_row(orphan_imei: str):
+    auth = await authorize(orphan_imei)
     assert auth.status is AuthStatus.UNKNOWN_DEVICE
 
 
-async def test_authorize_revoked(account: Account):
-    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
-        await s.execute(
-            update(Device).where(Device.id == account.device_id).values(revoked_at=datetime.now(tz=UTC)),
-        )
-        await s.commit()
-    auth = await authorize(account.device_imei)
+async def test_authorize_revoked(revoked_account: Account):
+    auth = await authorize(revoked_account.device_imei)
     assert auth.status is AuthStatus.REVOKED
 
 

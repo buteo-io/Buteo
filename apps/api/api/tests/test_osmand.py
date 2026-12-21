@@ -6,8 +6,7 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-from sqlalchemy import delete, select, update
-from tracker_core.store.identity_db import GPSDevice, IdentitySessionLocal
+from sqlalchemy import delete, select
 from tracker_core.store.models import Device, Position
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 from tracker_core.timeutil import as_utc
@@ -140,16 +139,12 @@ async def test_osmand_unknown_device(osmand_client: httpx.AsyncClient):
 
 async def test_osmand_routed_imei_without_device_row(
     osmand_client: httpx.AsyncClient,
-    account: Account,
+    orphan_imei: str,
 ):
     """IMEI routed to a tenant in the identity DB, but no Device row in that tenant."""
-    imei = "888888888888888"
-    async with IdentitySessionLocal() as id_s:
-        id_s.add(GPSDevice(imei=imei, tenant_id=account.tenant_id))
-        await id_s.commit()
     r = await osmand_client.get(
         "/traccar_client",
-        params={"id": imei, "lat": "0", "lon": "0"},
+        params={"id": orphan_imei, "lat": "0", "lon": "0"},
     )
     assert r.status_code == 401
     assert r.json()["detail"] == "unknown device"
@@ -167,16 +162,11 @@ async def test_owntracks_unknown_device(osmand_client: httpx.AsyncClient):
 
 async def test_osmand_revoked_device(
     osmand_client: httpx.AsyncClient,
-    account: Account,
+    revoked_account: Account,
 ):
-    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
-        await s.execute(
-            update(Device).where(Device.id == account.device_id).values(revoked_at=datetime.now(tz=UTC)),
-        )
-        await s.commit()
     r = await osmand_client.get(
         "/traccar_client",
-        params={"id": account.device_imei, "lat": "0", "lon": "0"},
+        params={"id": revoked_account.device_imei, "lat": "0", "lon": "0"},
     )
     assert r.status_code == 410
     assert r.json()["detail"] == "device revoked"
@@ -184,16 +174,11 @@ async def test_osmand_revoked_device(
 
 async def test_owntracks_revoked_device(
     osmand_client: httpx.AsyncClient,
-    account: Account,
+    revoked_account: Account,
 ):
-    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
-        await s.execute(
-            update(Device).where(Device.id == account.device_id).values(revoked_at=datetime.now(tz=UTC)),
-        )
-        await s.commit()
     r = await osmand_client.post(
         "/owntracks",
-        headers={"X-Limit-D": account.device_imei},
+        headers={"X-Limit-D": revoked_account.device_imei},
         json={"_type": "location", "lat": 10.0, "lon": 20.0, "tst": 1700000000},
     )
     assert r.status_code == 410

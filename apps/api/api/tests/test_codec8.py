@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 from datetime import UTC, datetime, timedelta
 
@@ -12,9 +14,8 @@ from ingest.codec8.codec8 import (
     parse_imei,
     read_packet,
 )
-from sqlalchemy import select, update
-from tracker_core.store.identity_db import GPSDevice, IdentitySessionLocal
-from tracker_core.store.models import Device, Position
+from sqlalchemy import select
+from tracker_core.store.models import Position
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account
@@ -185,20 +186,11 @@ async def test_handshake_rejects_unknown_imei():
     assert sent == b"\x00"
 
 
-async def test_handshake_rejects_routed_imei_without_device_row(account: Account):
-    imei = "888888888888888"
-    async with IdentitySessionLocal() as id_s:
-        id_s.add(GPSDevice(imei=imei, tenant_id=account.tenant_id))
-        await id_s.commit()
-    sent = await _run_session(imei)
+async def test_handshake_rejects_routed_imei_without_device_row(orphan_imei: str):
+    sent = await _run_session(orphan_imei)
     assert sent == b"\x00"
 
 
-async def test_handshake_rejects_revoked_device(account: Account):
-    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
-        await s.execute(
-            update(Device).where(Device.id == account.device_id).values(revoked_at=datetime.now(tz=UTC)),
-        )
-        await s.commit()
-    sent = await _run_session(account.device_imei, encode_codec8_packet([_record(datetime.now(tz=UTC))]))
+async def test_handshake_rejects_revoked_device(revoked_account: Account):
+    sent = await _run_session(revoked_account.device_imei, encode_codec8_packet([_record(datetime.now(tz=UTC))]))
     assert sent == b"\x00"

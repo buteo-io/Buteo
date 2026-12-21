@@ -340,9 +340,7 @@ async def handle_client(
         len_buf = await reader.readexactly(2)
         imei_len = int.from_bytes(len_buf, "big")
         if not (MIN_IMEI_LEN <= imei_len <= MAX_IMEI_LEN):
-            logger.warning(
-                "reject_bad_imei_len", extra={"peer": peer, "imei_len": imei_len}
-            )
+            logger.warning("reject_bad_imei_len", extra={"peer": peer, "imei_len": imei_len})
             writer.write(b"\x00")
             await writer.drain()
             return
@@ -357,11 +355,7 @@ async def handle_client(
         # Authorized once per connection; later packets are not re-checked.
         auth = await authorize(imei)
         if auth.status is not AuthStatus.OK:
-            event = (
-                "reject_unknown_tenant"
-                if auth.status is AuthStatus.UNKNOWN_TENANT
-                else "reject_unknown"
-            )
+            event = "reject_unknown_tenant" if auth.status is AuthStatus.UNKNOWN_TENANT else "reject_unknown"
             logger.warning(event, extra={"imei": imei, "peer": peer})
             writer.write(b"\x00")
             await writer.drain()
@@ -408,8 +402,6 @@ async def handle_client(
 
 
 async def serve() -> None:
-    server = await asyncio.start_server(
-        handle_client, AppConfig.ingest_host, AppConfig.ingest_codec8_port
-    )
+    server = await asyncio.start_server(handle_client, AppConfig.ingest_host, AppConfig.ingest_codec8_port)
     async with server:
         await server.serve_forever()
