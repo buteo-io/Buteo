@@ -24,7 +24,7 @@
 - `response_model=` kept on all endpoints (documents intent, robust to refactor)
 - `model_fields_set` used for PATCH endpoints to distinguish missing-key vs explicit-null
 - `IntegrityError` on ongoing-trip unique violation → HTTP 409 (not 500)
-- Logging target pattern is `logger.info(event, extra={...})` (legacy `%s` calls remain in `routers/auth.py`, `trips.py`, `entities.py`, `devices.py`, `positions.py`, `analytics.py`; convert when touched), e.g.
+- Logging uses `logger.info(event, extra={...})` everywhere, e.g.
   `logger.info("place_update", extra={"user_id": user.id, "place_id": str(p.public_id)})`.
   structlog's `ExtraAdder` turns `extra` keys into JSON fields. No `%s` formatting; pass IDs as `str`;
   never use `LogRecord` attribute names as keys (`name`, `created`, `filename`, `module`, `message`, …) — stdlib raises `KeyError`

@@ -44,7 +44,7 @@ async def list_devices(
             .order_by(Device.id),
         )
     ).all()
-    logger.debug("list_devices user_id=%s count=%d", user.id, len(rows))
+    logger.debug("list_devices", extra={"user_id": user.id, "count": len(rows)})
     return [
         DeviceOut(
             id=d.public_id,

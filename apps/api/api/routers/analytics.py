@@ -64,12 +64,7 @@ async def trips(
     d = await own_device(db, user, device_id)
     pts = await positions_in_window_capped(db, d.id, from_, to)
     result = [_to_dict(t) for t in analytics.detect_trips(pts)]
-    logger.debug(
-        "analytics_trips user_id=%s device_id=%s count=%d",
-        user.id,
-        device_id,
-        len(result),
-    )
+    logger.debug("analytics_trips", extra={"user_id": user.id, "device_id": str(device_id), "count": len(result)})
     return result
 
 
@@ -88,12 +83,7 @@ async def overnights(
     d = await own_device(db, user, device_id)
     pts = await positions_in_window_capped(db, d.id, from_, to)
     result = [_to_dict(o) for o in analytics.detect_overnights(pts)]
-    logger.debug(
-        "analytics_overnights user_id=%s device_id=%s count=%d",
-        user.id,
-        device_id,
-        len(result),
-    )
+    logger.debug("analytics_overnights", extra={"user_id": user.id, "device_id": str(device_id), "count": len(result)})
     return result
 
 
@@ -108,12 +98,7 @@ async def summary(
     """Aggregate trip + overnight + mileage stats for the window."""
     d = await own_device(db, user, device_id)
     pts = await positions_in_window_capped(db, d.id, from_, to)
-    logger.debug(
-        "analytics_summary user_id=%s device_id=%s points=%d",
-        user.id,
-        device_id,
-        len(pts),
-    )
+    logger.debug("analytics_summary", extra={"user_id": user.id, "device_id": str(device_id), "points": len(pts)})
     return analytics.trip_summary(pts)
 
 
@@ -142,11 +127,8 @@ async def mileage(
     pts = await positions_in_window_capped(db, d.id, from_, to)
     buckets = analytics.mileage_buckets(pts, granularity)
     logger.debug(
-        "analytics_mileage user_id=%s device_id=%s granularity=%s buckets=%d",
-        user.id,
-        device_id,
-        granularity,
-        len(buckets),
+        "analytics_mileage",
+        extra={"user_id": user.id, "device_id": str(device_id), "granularity": granularity, "buckets": len(buckets)},
     )
     return {
         "granularity": granularity,
@@ -166,12 +148,7 @@ async def export_gpx(
     """Serialise the window's positions as a GPX attachment."""
     d = await own_device(db, user, device_id)
     pts = await positions_in_window_capped(db, d.id, from_, to)
-    logger.info(
-        "export_gpx user_id=%s device_id=%s points=%d",
-        user.id,
-        device_id,
-        len(pts),
-    )
+    logger.info("export_gpx", extra={"user_id": user.id, "device_id": str(device_id), "points": len(pts)})
     return StreamingResponse(
         analytics.to_gpx(pts, name=d.name),
         media_type="application/gpx+xml",
@@ -190,12 +167,7 @@ async def export_csv(
     """Serialise the window's positions as a CSV attachment."""
     d = await own_device(db, user, device_id)
     pts = await positions_in_window_capped(db, d.id, from_, to)
-    logger.info(
-        "export_csv user_id=%s device_id=%s points=%d",
-        user.id,
-        device_id,
-        len(pts),
-    )
+    logger.info("export_csv", extra={"user_id": user.id, "device_id": str(device_id), "points": len(pts)})
     return StreamingResponse(
         analytics.to_csv(pts),
         media_type="text/csv",

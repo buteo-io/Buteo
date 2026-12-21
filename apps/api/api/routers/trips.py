@@ -136,7 +136,7 @@ async def list_trips(
     )
     stmt = stmt.order_by(Trip.started_at.desc())
     rows = (await db.execute(stmt)).all()
-    logger.debug("list_trips user_id=%s count=%d", user.id, len(rows))
+    logger.debug("list_trips", extra={"user_id": user.id, "count": len(rows)})
     return [_out(t, dpid) for t, dpid in rows]
 
 
@@ -165,12 +165,7 @@ async def create_trip(
     db.add(t)
     await _commit_or_409_ongoing(db)
     await db.refresh(t)
-    logger.info(
-        "trip_create user_id=%s trip_id=%s name=%r",
-        user.id,
-        t.public_id,
-        body.name,
-    )
+    logger.info("trip_create", extra={"user_id": user.id, "trip_id": str(t.public_id), "trip_name": body.name})
     return _out(t, d.public_id)
 
 
@@ -217,12 +212,7 @@ async def update_trip(
         t.overnights_detected_at = None
     await _commit_or_409_ongoing(db)
     await db.refresh(t)
-    logger.info(
-        "trip_update user_id=%s trip_id=%s fields=%s",
-        user.id,
-        t.public_id,
-        sorted(fields),
-    )
+    logger.info("trip_update", extra={"user_id": user.id, "trip_id": str(t.public_id), "fields": sorted(fields)})
     return _out(t, target_device.public_id)
 
 
@@ -257,7 +247,7 @@ async def end_trip(
     t.ended_at = end
     await db.commit()
     await db.refresh(t)
-    logger.info("trip_end user_id=%s trip_id=%s", user.id, trip_id)
+    logger.info("trip_end", extra={"user_id": user.id, "trip_id": str(trip_id)})
     return _out(t, d.public_id)
 
 
@@ -278,7 +268,7 @@ async def delete_trip(
     await db.commit()
     for spot in spots:
         media_utils.purge(spot)
-    logger.info("trip_delete user_id=%s trip_id=%s", user.id, trip_id)
+    logger.info("trip_delete", extra={"user_id": user.id, "trip_id": str(trip_id)})
 
 
 @router.get("/trips/{trip_id}/stats", response_model=TripStats)
@@ -313,12 +303,7 @@ async def trip_stats(
         overnights = len(detect_stays(pts))
     else:
         overnights = await db.scalar(select(func.count()).where(OvernightSpot.trip_id == t.id))
-    logger.debug(
-        "trip_stats user_id=%s trip_id=%s points=%d",
-        user.id,
-        trip_id,
-        len(pts),
-    )
+    logger.debug("trip_stats", extra={"user_id": user.id, "trip_id": str(trip_id), "points": len(pts)})
     return TripStats(
         distance_km=distance,
         duration_s=duration,
@@ -345,12 +330,7 @@ async def trip_positions(
 
     end = _effective_end(t)
     rows = await positions_in_window_capped(db, t.device_id, t.started_at, end)
-    logger.debug(
-        "trip_positions user_id=%s trip_id=%s count=%d",
-        user.id,
-        trip_id,
-        len(rows),
-    )
+    logger.debug("trip_positions", extra={"user_id": user.id, "trip_id": str(trip_id), "count": len(rows)})
     return [PositionOut.model_validate(p) for p in rows]
 
 
@@ -377,12 +357,7 @@ async def trip_places(
             .where(place_trips_t.c.trip_id == t.id),
         )
     ).all()
-    logger.debug(
-        "trip_places user_id=%s trip_id=%s count=%d",
-        user.id,
-        trip_id,
-        len(rows),
-    )
+    logger.debug("trip_places", extra={"user_id": user.id, "trip_id": str(trip_id), "count": len(rows)})
     return [_place_out(p) for p in rows]
 
 
@@ -398,11 +373,8 @@ async def export_trip_gpx(
     end = _effective_end(t)
     pts = await positions_in_window_capped(db, t.device_id, t.started_at, end)
     logger.info(
-        "export_trip_gpx user_id=%s trip_id=%s points=%d include_metadata=%s",
-        user.id,
-        trip_id,
-        len(pts),
-        include_metadata,
+        "export_trip_gpx",
+        extra={"user_id": user.id, "trip_id": str(trip_id), "points": len(pts), "include_metadata": include_metadata},
     )
     return StreamingResponse(
         analytics.to_gpx(pts, name=t.name, include_metadata=include_metadata),
@@ -421,12 +393,7 @@ async def export_trip_csv(
     t, _ = await own_trip(db, user, trip_id)
     end = _effective_end(t)
     pts = await positions_in_window_capped(db, t.device_id, t.started_at, end)
-    logger.info(
-        "export_trip_csv user_id=%s trip_id=%s points=%d",
-        user.id,
-        trip_id,
-        len(pts),
-    )
+    logger.info("export_trip_csv", extra={"user_id": user.id, "trip_id": str(trip_id), "points": len(pts)})
     return StreamingResponse(
         analytics.to_csv(pts),
         media_type="text/csv",
