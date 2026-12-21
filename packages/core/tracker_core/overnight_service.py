@@ -22,6 +22,7 @@ from tracker_core.store.models import (
 
 from . import analytics
 from .queries import positions_in_window_capped
+from .timeutil import align_tz, as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,9 @@ def reconcile(
     """
     start, end = window
     in_window = [s for s in existing if start <= s.last_stay_at <= end]
-    next_name_idx = max((int(m[1]) for s in existing if (m := _DEFAULT_NAME.fullmatch(s.name))), default=0) + 1
+    # Number after spots that survive the out-of-window cleanup, not ones about to be deleted.
+    survivors = [s for s in existing if s.id in protected_ids or start <= s.last_stay_at <= end]
+    next_name_idx = max((int(m[1]) for s in survivors if (m := _DEFAULT_NAME.fullmatch(s.name))), default=0) + 1
 
     plan = ReconcilePlan()
     matched: set[int] = set()
@@ -133,7 +136,8 @@ async def detect_and_persist_overnights(
     Cooldown applies only to ongoing trips.
     """
     now = datetime.now(tz=UTC)
-    scan_end = trip.ended_at if trip.ended_at is not None else now
+    # SQLite returns naive datetimes: match the stored values' awareness before comparing.
+    scan_end = trip.ended_at if trip.ended_at is not None else align_tz(now, trip.started_at)
 
     latest_trip_position_time = await db.scalar(
         select(func.max(Position.time_id)).where(
@@ -158,7 +162,7 @@ async def detect_and_persist_overnights(
         and trip.overnights_detected_at is not None
         and marker is not None
         and latest_trip_position_time <= marker
-        and (now - trip.overnights_detected_at).total_seconds() < analytics.OVERNIGHT_MIN_S
+        and (now - as_utc(trip.overnights_detected_at)).total_seconds() < analytics.OVERNIGHT_MIN_S
     ):
         return OvernightDetectResult(status="cooldown", last_checked_position_time=marker)
 
@@ -167,7 +171,7 @@ async def detect_and_persist_overnights(
     if not pts:
         return OvernightDetectResult(status="up_to_date", last_checked_position_time=marker)
 
-    detected = merge_consecutive_overnights(analytics.detect_overnights(pts))
+    detected = detect_stays(pts)
 
     existing_spots = list((await db.scalars(select(OvernightSpot).where(OvernightSpot.trip_id == trip.id))).all())
     spots_with_media: set[int] = set()
@@ -261,6 +265,11 @@ def _count_nights(o: analytics.OvernightStop) -> int:
         nights += 1
         cursor += timedelta(days=1)
     return max(1, nights)
+
+
+def detect_stays(pts: list[Position]) -> list[DetectedOvernight]:
+    """Overnight stays in *pts*: one per future overnight spot."""
+    return merge_consecutive_overnights(analytics.detect_overnights(pts))
 
 
 def merge_consecutive_overnights(
