@@ -9,7 +9,7 @@
 - **Risk**: Medium-high — will slow feature additions as app grows
 
 ### 2. Tenant DB Migrations: Deploy-Time Plus Lazy Fallback
-- Compose runs `manage.py init-db` (identity + all tenants) in a one-shot `migrate` service before api/ingest start; a failing tenant DB blocks startup (fail closed)
+- Compose runs `manage.py init-db` (identity + all tenants) in a one-shot `migrate` service before api/ingest start; a failing active tenant DB blocks startup (fail closed); inactive tenants that fail are logged and skipped
 - `TenantDatabaseManager.ensure_migrated` still runs Alembic (via `asyncio.to_thread`) on the first session per tenant per runtime, as a fallback
 - Its `asyncio.Lock` is per process: api and ingest could migrate the same DB concurrently (0003 rebuilds a table → "table already exists"). After `migrate` this only applies to tenants created at runtime, which only the API touches until a device exists
 - **Risk**: Low with the compose `migrate` service; Medium if api/ingest are deployed without it

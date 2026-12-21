@@ -94,7 +94,9 @@ docker compose stop api ingest
 docker compose up -d --build
 ```
 
-If any tenant database fails to migrate, `migrate` exits non-zero and `api`/`ingest` do not start. This fails closed on purpose: fix or restore that database, then run `docker compose up -d` again.
+**Back up `DATA_DIR` before upgrading** (after `stop`, before `up`). Migrations are one-way: an older version cannot start on a database migrated to a newer revision. To roll back, stop the stack, restore the `DATA_DIR` backup, and start the older version.
+
+If an active tenant's database fails to migrate, `migrate` exits non-zero and `api`/`ingest` do not start. This fails closed on purpose: fix or restore that database, then run `docker compose up -d` again. Failures on inactive (deactivated) tenants are logged (`tenant_migrate_failed_inactive`) and skipped; fix that database before reactivating the tenant.
 
 Verify that all services started successfully:
 ```bash
