@@ -122,7 +122,8 @@ async def store_positions(
     stored = await db.execute(
         select(Position.time_id, Position.lon, Position.lat).where(
             Position.device_id == device_id,
-            Position.time_id.between(min(times), max(times)),
+            # IN, not BETWEEN: one bogus far-past timestamp must not load the whole history.
+            Position.time_id.in_(times),
         ),
     )
     seen = {(as_utc(t), lon, lat) for t, lon, lat in stored}

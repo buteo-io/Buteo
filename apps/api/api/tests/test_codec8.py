@@ -4,6 +4,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from ingest.codec8 import codec8
 from ingest.codec8.codec8 import (
     MAX_FRAME_PAYLOAD,
     AvlRecord,
@@ -179,6 +180,15 @@ async def test_resent_packet_is_acked_but_not_stored_twice(account: Account):
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         rows = (await s.scalars(select(Position).where(Position.device_id == account.device_id))).all()
     assert len(rows) == 2
+
+
+async def test_storage_error_sends_no_ack(account: Account, monkeypatch: pytest.MonkeyPatch):
+    async def boom(*_args: object) -> int:
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(codec8, "ingest_fixes", boom)
+    sent = await _run_session(account.device_imei, encode_codec8_packet([_record(datetime.now(tz=UTC))]))
+    assert sent == b"\x01"  # handshake only; device keeps the batch and resends
 
 
 async def test_handshake_rejects_unknown_imei():

@@ -180,7 +180,7 @@ async def orphan_imei(account: Account) -> str:
 
 @pytest.fixture
 async def revoked_account(account: Account) -> Account:
-    """:func:`account` with its device revoked."""
+    """Revokes :func:`account`'s device in place and returns that same account."""
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         await s.execute(update(Device).where(Device.id == account.device_id).values(revoked_at=datetime.now(tz=UTC)))
         await s.commit()

@@ -25,6 +25,7 @@ Each test gets a fully isolated tenant:
 | `test_analytics.py` | Pure analytics unit tests (haversine, stop detection) |
 | `test_osmand.py` | OsmAnd ingest acceptance (15 KB) |
 | `test_codec8.py` | Codec 8 binary protocol parsing |
+| `test_ingest_store.py` | Ingest store: device authorize, fix dedupe |
 | `test_public_share_media.py` | Share link media serving + privacy filters (13 KB) |
 | `test_dynamic_routing.py` | Tenant DB routing isolation |
 | `test_identity_db.py` | Identity DB CRUD + cascade |

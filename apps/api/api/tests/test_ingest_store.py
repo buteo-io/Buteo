@@ -79,6 +79,14 @@ async def test_ingest_fixes_skips_already_stored_and_in_batch_duplicates(account
     assert sorted(as_utc(r.time_id).timestamp() for r in rows) == [1700000000, 1700000060, 1700000120]
 
 
+async def test_ingest_fixes_dedupes_batch_with_far_past_fix(account: Account):
+    auth = await authorize(account.device_imei)
+    batch = [_fix(1000), _fix(1700000000)]
+    assert await ingest_fixes(auth, batch) == 2
+    assert await ingest_fixes(auth, batch) == 0
+    assert len(await _positions(account.tenant_id)) == 2
+
+
 async def test_ingest_fixes_keeps_same_time_at_other_coords(account: Account):
     auth = await authorize(account.device_imei)
     moved = PositionData(time_id=_fix().time_id, lat=52.5001, lon=13.4)

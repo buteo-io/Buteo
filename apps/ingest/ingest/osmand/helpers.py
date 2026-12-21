@@ -261,7 +261,10 @@ def _parse_fix(p: dict[str, str]) -> tuple[str, PositionData]:
 
 
 async def _store_fix(protocol: str, ident: str, fix: PositionData) -> None:
-    """Authorize *ident* and store *fix*; logs ``{protocol}_unauthorized_tenant`` / ``{protocol}_stored``."""
+    """Authorize *ident* and store *fix*.
+
+    Events: traccar_unauthorized_tenant, owntracks_unauthorized_tenant, traccar_stored, owntracks_stored.
+    """
     auth = await authorize(ident)
     if auth.status is AuthStatus.UNKNOWN_TENANT:
         logger.warning(f"{protocol}_unauthorized_tenant", extra={"ident": ident})
