@@ -2,16 +2,16 @@
 
 All endpoints address resources by their public UUID (``public_id``). These
 helpers resolve the row, assert the requesting user owns it, and return the
-ORM object — or raise 404 (never 403, to avoid leaking existence).
+ORM object — or raise 404 (not 403, to avoid leaking existence). Exception:
+``own_share_link`` keeps its historical 403 for another user's link.
 """
 
 from __future__ import annotations
 
-import uuid
-
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import (
     Device,
@@ -20,6 +20,7 @@ from tracker_core.store.models import (
     OvernightSpotMedia,
     Place,
     PlaceMedia,
+    ShareLink,
     Trip,
     User,
     share_link_overnight_spots,
@@ -29,20 +30,6 @@ from tracker_core.store.models import (
 from .media_utils import Media, MediaOwner
 
 
-def _as_prefixed_id(value: PrefixUUID | str, prefix: str) -> str | None:
-    val_str = str(value)
-    to_validate = val_str
-    if len(val_str) > 36 and val_str[:3] == prefix:
-        to_validate = val_str[3:]
-    try:
-        uuid.UUID(to_validate)
-        if not val_str.startswith(prefix):
-            val_str = f"{prefix}{val_str}"
-        return val_str
-    except (TypeError, ValueError):
-        return None
-
-
 def _not_found(kind: str) -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, f"{kind} not found")
 
@@ -50,24 +37,18 @@ def _not_found(kind: str) -> HTTPException:
 async def own_device(
     db: AsyncSession,
     user: User,
-    device_pid: PrefixUUID | str,
+    device_pid: PrefixUUID,
 ) -> Device:
-    pid = _as_prefixed_id(device_pid, "dev")
-    if pid is None:
-        raise _not_found("device")
     d = await db.scalar(
-        select(Device).join(Device.entity).where(Device.public_id == pid, Entity.user_id == user.id),
+        select(Device).join(Device.entity).where(Device.public_id == device_pid, Entity.user_id == user.id),
     )
     if not d or d.revoked_at is not None:
         raise _not_found("device")
     return d
 
 
-async def own_place(db: AsyncSession, user: User, place_pid: PrefixUUID | str) -> Place:
-    pid = _as_prefixed_id(place_pid, "plc")
-    if pid is None:
-        raise _not_found("place")
-    p = await db.scalar(select(Place).where(Place.public_id == pid))
+async def own_place(db: AsyncSession, user: User, place_pid: PrefixUUID) -> Place:
+    p = await db.scalar(select(Place).where(Place.public_id == place_pid))
     if not p or p.user_id != user.id:
         raise _not_found("place")
     return p
@@ -76,17 +57,14 @@ async def own_place(db: AsyncSession, user: User, place_pid: PrefixUUID | str) -
 async def own_trip(
     db: AsyncSession,
     user: User,
-    trip_pid: PrefixUUID | str,
+    trip_pid: PrefixUUID,
 ) -> tuple[Trip, Device]:
-    pid = _as_prefixed_id(trip_pid, "trp")
-    if pid is None:
-        raise _not_found("trip")
     # Fetch Trip and Device in a single joint query
     result = await db.execute(
         select(Trip, Device)
         .join(Device, Device.id == Trip.device_id)
         .join(Entity, Entity.id == Device.entity_id)
-        .where(Trip.public_id == pid, Entity.user_id == user.id),
+        .where(Trip.public_id == trip_pid, Entity.user_id == user.id),
     )
     row = result.first()
     if not row:
@@ -112,6 +90,21 @@ async def own_overnight_spot(
     if row is None:
         raise _not_found("overnight spot")
     return row
+
+
+async def own_share_link(db: AsyncSession, user: User, link_id: PrefixUUID) -> ShareLink:
+    """Fetch a share link (with ``trip`` loaded) owned by ``user``.
+
+    Unlike the other helpers this answers 403 for a foreign link (pinned API behaviour).
+    """
+    link = await db.scalar(
+        select(ShareLink).options(selectinload(ShareLink.trip)).where(ShareLink.public_id == link_id)
+    )
+    if not link:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
+    if link.user_id != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN)
+    return link
 
 
 async def own_media(

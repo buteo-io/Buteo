@@ -287,15 +287,11 @@ async def _store_fix(protocol: str, ident: str, fix: PositionData) -> None:
     )
 
 
-async def _ingest_one(p: dict[str, str]) -> None:
-    await _store_fix("traccar", *_parse_fix(p))
-
-
-async def _ingest_one_owntracks(request: Request) -> bool:
+async def _ingest_one_owntracks(request: Request) -> None:
     body = await request.body()
     if not body:
         logger.warning("owntracks_ignored", extra={"reason": "empty_body"})
-        return False
+        return
 
     try:
         payload = json.loads(body)
@@ -305,15 +301,8 @@ async def _ingest_one_owntracks(request: Request) -> bool:
 
     parsed = _parse_owntracks_fix(request, payload)
     if parsed is None:
-        msg_type = payload.get("_type") if isinstance(payload, dict) else None
-        logger.info(
-            "owntracks_ignored",
-            extra={
-                "reason": "non_location_payload" if msg_type != "location" else "unknown",
-                "msg_type": msg_type,
-            },
-        )
-        return False
+        # Non-dict payloads raise in the parser, so payload is a dict here.
+        logger.info("owntracks_ignored", extra={"reason": "non_location_payload", "msg_type": payload.get("_type")})
+        return
 
     await _store_fix("owntracks", *parsed)
-    return True

@@ -22,15 +22,12 @@ device, ``410`` on revoked device.
 
 from __future__ import annotations
 
-import contextlib
-from contextlib import asynccontextmanager
-
 from fastapi import APIRouter, FastAPI, Request
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
-from .helpers import _ingest_one, _ingest_one_owntracks, _params
+from .helpers import _ingest_one_owntracks, _params, _parse_fix, _store_fix
 
 # Per-IP limiter. The OsmAnd endpoint is unauthenticated (the IMEI in the
 # query string is the only credential), so without this anyone who learns
@@ -52,7 +49,7 @@ async def traccar_client(request: Request) -> dict:
     Per-IP rate limited (see ``_limiter``) to slow IMEI brute-forcing.
     """
     params = await _params(request)
-    await _ingest_one(params)
+    await _store_fix("traccar", *_parse_fix(params))
     return {"ok": True}
 
 
@@ -69,18 +66,11 @@ async def owntracks(request: Request) -> list[object]:
     return []
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    """Lifespan manager - no DB init needed (API handles migrations)."""
-    yield
-
-
 def create_app() -> FastAPI:
     """Build the OsmAnd ingest FastAPI application."""
     app = FastAPI(
         title="OsmAnd Ingest",
         version="0.1.0",
-        lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -118,25 +108,3 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
-
-
-def main() -> None:
-    import uvicorn
-    from tracker_core.custom_logger import configure_logging
-    from tracker_core.internal.appctx.config import AppConfig
-
-    configure_logging(AppConfig.log_level, debug=AppConfig.debug)
-    with contextlib.suppress(KeyboardInterrupt):
-        uvicorn.run(
-            "ingest.osmand.api:app",
-            host="0.0.0.0",
-            port=8766,
-            proxy_headers=True,
-            forwarded_allow_ips="*",
-            access_log=False,
-            log_config=None,
-        )
-
-
-if __name__ == "__main__":
-    main()

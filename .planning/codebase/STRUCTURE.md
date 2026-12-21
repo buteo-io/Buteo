@@ -7,10 +7,11 @@ Buteo/
 │   │   ├── api/
 │   │   │   ├── main.py             # create_app(), lifespan, CORS, middleware, router wiring
 │   │   │   ├── deps.py             # FastAPI dependencies: current_user, get_db, ownership
-│   │   │   ├── ownership.py        # own_device / own_place / own_trip helpers (404 guards)
-│   │   │   ├── schemas.py          # Shared Pydantic schemas (PositionOut, UTCModel)
+│   │   │   ├── ownership.py        # own_* lookups + media owner resolution (404 guards; own_share_link 403)
+│   │   │   ├── schemas.py          # Shared Pydantic schemas (PositionOut, MediaOut, UTCModel)
 │   │   │   ├── limiter.py          # slowapi Limiter singleton
 │   │   │   ├── media_utils.py      # Media store: upload validation, on-disk layout, save/commit_new/delete/purge
+│   │   │   ├── share_view.py       # Public share privacy rules: lookup, password gate, window, blur
 │   │   │   ├── routers/
 │   │   │   │   ├── auth.py         # POST /auth/login, /logout, GET /me
 │   │   │   │   ├── trips.py        # CRUD + stats + positions + export (GPX/CSV)
@@ -24,21 +25,21 @@ Buteo/
 │   │   │   │   ├── positions.py    # Raw position queries
 │   │   │   │   └── media.py        # Media serve endpoint
 │   │   │   ├── plugins/
-│   │   │   │   ├── loader.py       # Dynamic plugin discovery + mounting
-│   │   │   │   └── dummy/          # Reference plugin skeleton
-│   │   │   └── tests/              # pytest integration tests (~19 files)
+│   │   │   │   └── loader.py       # Dynamic plugin discovery + mounting (no plugins shipped)
+│   │   │   └── tests/              # pytest unit + integration tests (api, ingest, core)
 │   │   └── requirements.txt
 │   │
 │   ├── ingest/                     # Location ingest service
 │   │   └── ingest/
+│   │       ├── ingest.py           # Entrypoint: starts Codec 8 TCP + OsmAnd HTTP servers
 │   │       ├── osmand/
 │   │       │   ├── api.py          # FastAPI app: /traccar_client, /owntracks
-│   │       │   └── helpers.py      # _ingest_one, IMEI → tenant routing, position write
+│   │       │   └── helpers.py      # Request parsing (OsmAnd params, OwnTracks JSON) → store.ingest
 │   │       └── codec8/             # Teltonika binary protocol parser + TCP server
 │   │
 │   └── web/                        # React SPA
 │       └── src/
-│           ├── App.tsx             # Top-level UI composition + UI state (~650 lines)
+│           ├── App.tsx             # Top-level UI composition + UI state
 │           ├── api.ts              # Typed fetch wrapper + all API calls
 │           ├── auth.tsx            # AuthProvider, useAuth hook
 │           ├── main.tsx            # ReactDOM root, route split (app vs /share/:token), PWA SW
@@ -49,7 +50,7 @@ Buteo/
 │           ├── modals/             # DateRangeModal, DetailsModal, GalleryModal, OvernightSpotModal, PlaceModal, TripModal, EntityDetailsModal
 │           ├── panels/             # AlarmsPanel, DevicesPanel, ExportPanel, PlacesPanel, SettingsPanel, SharePanel, TripsPanel
 │           ├── pages/              # Login, PublicShare
-│           ├── plugins/            # Frontend plugin registry + dummy
+│           ├── plugins/            # Frontend plugin registry (sidebar tabs, map-load hooks)
 │           ├── utils/              # time.ts, format.ts
 │           └── locales/            # Translation JSON files
 │
@@ -58,17 +59,21 @@ Buteo/
 │       ├── store/
 │       │   ├── models.py           # All ORM models (User→Entity→Device→Position→Trip→OvernightSpot→Place→ShareLink)
 │       │   ├── identity_db.py      # Identity engine, Tenant, GPSDevice models, init_identity_db
-│       │   ├── core_db.py          # Tenant engine base, init_core_db
+│       │   ├── core_db.py          # CoreBase, make_engine, upgrade_to_head, init_core_db
 │       │   ├── tenant_db_manager.py # TenantDatabaseManager singleton
+│       │   ├── ingest.py           # Shared ingest seam: authorize(IMEI → tenant/device), ingest_fixes (dedupe, spike filter, write)
 │       │   ├── security.py         # JWT make/parse/verify, bcrypt, share token hash
 │       │   └── ids.py              # PrefixUUID type, gen_public_id, gen_tenant_id
 │       ├── analytics.py            # Haversine, stop/trip/overnight detection, GPX/CSV export
 │       ├── overnight_service.py    # detect_and_persist_overnights, detect_stays
 │       ├── queries.py              # positions_in_window_capped (200k cap)
+│       ├── timeutil.py             # as_utc / align_tz timestamp helpers
+│       ├── features.py             # Feature flag registry (can_write)
+│       ├── custom_logger/          # structlog JSON logging setup
 │       ├── alembic/                # Core DB migrations
 │       ├── cli/
-│       │   ├── manage.py           # Admin CLI (create-user, create-entity, etc.)
-│       │   └── seed_demo.py        # Demo data seeder (uses OSRM for realistic routes)
+│       │   ├── manage.py           # Admin CLI (init-db, create-user, create-device, features, …)
+│       │   └── seed_demo.py        # Demo data seeder, `python -m tracker_core.cli.seed_demo` (uses OSRM)
 │       └── internal/appctx/
 │           └── config.py           # AppConfig (pydantic-settings)
 │
@@ -79,14 +84,9 @@ Buteo/
 └── .env.example
 ```
 
-## Key File Sizes / Complexity Signals
-| File | Lines | Notes |
-|---|---|---|
-| `App.tsx` | ~650 | UI composition; server data in `src/hooks/` |
-| `styles.css` | 55 KB | Hand-written global CSS (no Tailwind) |
-| `store/models.py` | 528 | All ORM models |
-| `share_links.py` | 437 | Complex privacy filter logic |
-| `public_share.py` | 435 | Unauthenticated share endpoint |
-| `seed_demo.py` | 20 KB | Demo data generator |
-| `manage.py` | 16 KB | CLI |
-| `pyproject.toml` | 165 | Ruff config |
+## Complexity Hotspots
+- `App.tsx` — UI composition; server data lives in `src/hooks/`
+- `styles.css` — hand-written global CSS (no Tailwind)
+- `store/models.py` — all ORM models
+- `routers/share_links.py` — share link CRUD + place/spot selection; public privacy rules live in `share_view.py`
+- `cli/seed_demo.py`, `cli/manage.py` — demo data generator, admin CLI

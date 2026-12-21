@@ -16,13 +16,15 @@ import logging
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from tracker_core.custom_logger import configure_logging
 from tracker_core.internal.appctx.config import AppConfig
+from tracker_core.queries import TooManyPositions
 from tracker_core.store.identity_db import IdentitySessionLocal, init_identity_db
 
 from .limiter import limiter
@@ -55,6 +57,10 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+async def _too_many_positions(_request: Request, exc: TooManyPositions) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, content={"detail": str(exc)})
+
+
 def create_app() -> FastAPI:
     """Build and configure the FastAPI application.
 
@@ -77,6 +83,7 @@ def create_app() -> FastAPI:
     # Rate limiter (slowapi) — shared instance used by auth.
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_exception_handler(TooManyPositions, _too_many_positions)
 
     app.add_middleware(
         CORSMiddleware,

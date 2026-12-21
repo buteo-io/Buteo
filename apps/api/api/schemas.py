@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, model_validator
+from tracker_core.store.ids import PrefixUUID
+from tracker_core.store.models import OvernightSpotMedia, PlaceMedia
 from tracker_core.timeutil import as_utc
 
 
@@ -41,3 +43,25 @@ class PositionOut(UTCModel):
     altitude: float | None = None
     speed: float | None = None
     satellites: int | None = None
+
+
+class MediaOut(BaseModel):
+    """Owner-side media item of a place or overnight spot."""
+
+    id: PrefixUUID
+    filename_original: str
+    media_type: str
+    mime_type: str
+    size_bytes: int
+    created_at: str
+
+
+def media_out(m: PlaceMedia | OvernightSpotMedia) -> MediaOut:
+    return MediaOut(
+        id=m.public_id,
+        filename_original=m.filename_original,
+        media_type=m.media_type,
+        mime_type=m.mime_type,
+        size_bytes=m.size_bytes,
+        created_at=m.created_at.isoformat(),
+    )

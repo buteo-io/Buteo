@@ -12,7 +12,7 @@ This folder contains detailed technical documentation for self-hosting and devel
 
 ## Services and Ports
 
-All published ports in `docker-compose.yml` are bound to `127.0.0.1` by default.
+In `docker-compose.yml` the API and Postgres ports are bound to `127.0.0.1`; the frontend and ingest ports are published on all interfaces (firewall them, or rely on the Traefik routes).
 
 | Service | Host port -> container port | What it does |
 |---|---|---|
@@ -22,17 +22,16 @@ All published ports in `docker-compose.yml` are bound to `127.0.0.1` by default.
 | `ingest` (OsmAnd) | `${INGEST_OSMAND_PORT:-8766}` -> same | OsmAnd/Traccar-style HTTP ingest endpoint |
 | `db` | `55432` -> `5432` | PostgreSQL 16 (optional `postgres` profile, experimental — SQLite is the supported default) |
 | `mock-tracker` | none | Optional profile service that streams live fake GPS data |
-| `tracking-admin` | none | Utility container for running CLI/admin tasks |
 
 ## Local Development Setup
 
 ### Prerequisites
 
 - Docker + Docker Compose
-- External Docker network named `traefik` (required by compose file)
+- External Docker network named `proxy` (required by compose file)
 
 ```bash
-docker network create traefik 2>/dev/null || true
+docker network create proxy 2>/dev/null || true
 ```
 
 ### Configure Environment
@@ -79,7 +78,7 @@ Use same `docker-compose.yml` with production env values.
 ### Requirements
 
 - Traefik running on same Docker host
-- External network `traefik` available
+- External network `proxy` available (Traefik attached to it)
 - TLS cert resolver configured in Traefik as `letsencrypt`
 
 ### Configure `.env`
@@ -129,7 +128,7 @@ services:
 ```
 
 - Alternative on Linux: use bridge gateway IP directly (often `172.17.0.1`).
-- Ingest ports (`5027`, `8766`) are loopback-bound by default. Remote trackers/phones cannot reach them until you explicitly expose/forward/VPN.
+- Ingest ports (`5027`, `8766`) are published on all host interfaces. Restrict them with a firewall, or expose only the Traefik HTTPS routes for `/traccar_client` and `/owntracks`.
 
 ## Seed Demo Data
 
@@ -191,6 +190,8 @@ Run commands either:
 | `activate-user --email` | Re-enable login | `python -m tracker_core.cli.manage activate-user --email you@example.com` |
 | `list-users` | List users | `python -m tracker_core.cli.manage list-users` |
 | `list-devices` | List devices | `python -m tracker_core.cli.manage list-devices` |
+| `delete-tenant --tenant-id` | Delete a tenant from the identity DB and remove its SQLite file (media under `uploads/<user_id>/` is not removed) | `python -m tracker_core.cli.manage delete-tenant --tenant-id <tenant_id>` |
+| `features available` / `list` / `grant` / `revoke` | Inspect and change feature flags (`can_write`) | `python -m tracker_core.cli.manage features revoke --email demo@example.com --feature can_write` |
 
 ### `tracker_core.cli.seed_demo` Command
 
@@ -286,13 +287,13 @@ The IMEI/identifier must match what you configure in the app.
 
 In the Traccar Client app:
 
-- **Server URL**: `https://your-domain.com:8766/traccar_client`
+- **Server URL**: `https://your-domain.com/traccar_client` (Traefik route; or plain `http://your-domain.com:8766/traccar_client`)
 - **Identifier**: `<your-registered-imei>`
 - **Device Name**: anything
 
 For **GPSLogger** (Android):
 - Select "OsmAnd" protocol
-- Server: `https://your-domain.com:8766/traccar_client`
+- Server: `https://your-domain.com/traccar_client`
 - Device ID: `<your-registered-imei>`
 
 #### 3. Adjust tracking frequency
@@ -321,7 +322,7 @@ The identifier can be any string (not just numeric IMEI).
 In OwnTracks settings:
 
 - **Mode**: HTTP
-- **URL**: `https://your-domain.com:8766/owntracks`
+- **URL**: `https://your-domain.com/owntracks` (Traefik route; or plain `http://your-domain.com:8766/owntracks`)
 - **Authentication**: Off (device auth is via identifier)
 - **Device ID**: `<your-registered-identifier>`
 - **User ID**: any (e.g., your email)
@@ -340,7 +341,8 @@ OwnTracks → Settings → Location → Publish interval (e.g., "Significant" or
 Traccar/OsmAnd protocol endpoint runs on ingest service (`INGEST_OSMAND_PORT`, default `8766`):
 
 ```text
-GET/POST http(s)://<host>:8766/traccar_client?id=<imei>&lat=<>&lon=<>&timestamp=<unix_or_iso>&speed=<knots>&bearing=<deg>&altitude=<m>
+GET/POST https://<DOMAIN>/traccar_client?id=<imei>&lat=<>&lon=<>&timestamp=<unix_or_iso>&speed=<knots>&altitude=<m>
+GET/POST http://<host>:8766/traccar_client?...   (direct, no TLS)
 ```
 
 Notes:
@@ -357,7 +359,7 @@ Security model:
 
 iOS Traccar Client quick config:
 
-- Server URL: `https://<your-host>:8766/traccar_client`
+- Server URL: `https://<DOMAIN>/traccar_client`
 - Identifier: registered IMEI
 
 ### OwnTracks HTTP
@@ -365,7 +367,8 @@ iOS Traccar Client quick config:
 OwnTracks HTTP endpoint runs on ingest service (`INGEST_OSMAND_PORT`, default `8766`):
 
 ```text
-POST http(s)://<host>:8766/owntracks
+POST https://<DOMAIN>/owntracks
+POST http://<host>:8766/owntracks   (direct, no TLS)
 ```
 
 Expected payload shape follows OwnTracks JSON docs:

@@ -1,7 +1,7 @@
 # STACK.md — Technology Stack
 
 ## Languages & Runtimes
-- **Python 3.11+** — API server, ingest server, shared core package
+- **Python 3.11+** (CI 3.11, Docker images 3.12) — API server, ingest server, shared core package
 - **TypeScript / React 18** — Web frontend (SPA)
 - **Node.js (build only)** — Vite bundler, no runtime Node in prod
 
@@ -22,23 +22,23 @@
 - **React 18** + Vite
 - **MapLibre GL** — interactive map rendering
 - **react-i18next** — i18n (English + at least 1 other locale)
-- **TailwindCSS** (inferred from styles.css size, 54 KB)
+- Hand-written global CSS (`styles.css`, no Tailwind)
 - Cookie-based auth; no token in JS
 
 ## Databases
 - **SQLite** (aiosqlite) — default dev + small self-hosted deployments
-- **PostgreSQL 16** (asyncpg) — production/multi-tenant profile (`docker-compose` `postgres` profile)
+- **PostgreSQL 16** (asyncpg) — experimental/untested (`docker-compose` `postgres` profile)
 - Two-database model: `identity.db` / `tracker_identity` (central) + per-tenant `tnt{id}.db` / `tracker_tenant_{id}` (data)
 
 ## Infrastructure / Deployment
-- Docker Compose (4 services: `db`, `api`, `ingest`, `frontend`)
+- Docker Compose: `migrate` (one-shot), `api`, `ingest`, `frontend`; `db` (Postgres) only with the `postgres` profile
 - **Traefik** reverse proxy + Let's Encrypt TLS
 - Optional `mock` profile for simulated GPS feed
 - Nginx serves the compiled SPA (`Dockerfile.web`)
 - `DATA_DIR` volume mounts for SQLite files and uploaded media
 
 ## Dev Tooling
-- **Ruff** (linter + formatter) — aggressive `ALL` rule set with explicit ignores
+- **Ruff** (linter + formatter) — selected rule set with explicit ignores; CI runs `ruff check` only
 - **pytest + pytest-asyncio** — async test suite
 - **httpx.ASGITransport** for integration tests (no real server needed)
-- `yarn` (workspace root) — JS dependency management
+- npm in CI (`apps/web/package-lock.json`); a `yarn.lock` also exists

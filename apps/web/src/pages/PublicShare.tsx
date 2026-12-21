@@ -58,7 +58,10 @@ export default function PublicShare({ token }: Props) {
   const [data, setData] = useState<PublicShareData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [galleryMedia, setGalleryMedia] = useState<Media[] | null>(null);
+  const [galleryMedia, setGalleryMedia] = useState<{
+    media: Media[];
+    idx: number;
+  } | null>(null);
   const [detailsModal, setDetailsModal] =
     useState<EntityDetailsModalState>(null);
   const [passwordRequired, setPasswordRequired] = useState(false);
@@ -585,7 +588,8 @@ export default function PublicShare({ token }: Props) {
 
         {galleryMedia && (
           <GalleryModal
-            media={galleryMedia}
+            media={galleryMedia.media}
+            initialIdx={galleryMedia.idx}
             getMediaUrl={getMediaUrl}
             onClose={() => setGalleryMedia(null)}
           />
@@ -608,8 +612,8 @@ export default function PublicShare({ token }: Props) {
               : []
           }
           onClose={() => setDetailsModal(null)}
-          onMediaClick={(media, _i) => {
-            setGalleryMedia(media);
+          onMediaClick={(media, idx) => {
+            setGalleryMedia({ media, idx });
           }}
         />
       </div>

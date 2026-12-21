@@ -16,13 +16,13 @@
 
 ## Authentication
 - **JWT HS256** — issued on login, stored in `httpOnly; Secure; SameSite=Strict` cookie
-- Cookie auto-slid on each 2xx response (keep-alive for active PWA sessions)
+- Cookie max-age refreshed on each 2xx/3xx response; the JWT's `exp` is not extended (re-login after `JWT_EXPIRE_MIN`)
 - `token_version` counter on `Tenant` row invalidates all outstanding tokens on logout/reset
 - Share links use a separate SHA-256(pepper+token) digest — never exposes internal IDs
 
 ## Public Share Links
-- `/share/:token` — unauthenticated route handled by `public_share.py`
-- Privacy controls: `delay_hours` (default 72h), `blur_meters` (default 100m), optional place/overnight-spot subset, time-range override, `is_active` toggle
+- `/share/:token` — unauthenticated routes in `public_share.py`; privacy rules in `share_view.py`
+- Privacy controls: `delay_hours` (default 72h), `blur_meters` (default 50m), optional password, optional place/overnight-spot subset, time-range override, `is_active` toggle
 
 ## File Storage
 - Local filesystem under `DATA_DIR/uploads/{user_id}/{spot_or_place_public_id}/`
@@ -33,13 +33,14 @@
 ## Reverse Proxy (Traefik)
 - Automatic TLS via Let's Encrypt (`letsencrypt` cert resolver)
 - Security headers middleware: HSTS, CSP, X-Frame-Options, etc.
-- Routes: `/` → frontend, `/api/*` + `/share/*` → API, `/traccar_client` + `/owntracks` → ingest
+- Routes: `${DOMAIN}` → frontend (Nginx proxies `/api/*` to the API), `${API_DOMAIN}` (default `api.${DOMAIN}`) → API, `${DOMAIN}/traccar_client` + `/owntracks` → ingest
+- Compose expects an external Docker network named `proxy` shared with Traefik
 
 ## Plugin System
 - `api/plugins/loader.py` — dynamic import of Python packages/modules in `api/plugins/`
 - Each plugin exposes either `register_plugin(app)` or a `router` variable
-- Dummy plugin included as reference (`api/plugins/dummy/`)
-- Frontend plugin registry at `src/plugins/registry.ts`
+- No plugins shipped
+- Frontend plugin registry at `src/plugins/registry.tsx`
 
 ## OSRM (Route Planning — CLI only)
 - `seed_demo.py` calls OSRM public API to generate realistic polylines for demo data seeding

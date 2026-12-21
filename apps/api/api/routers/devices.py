@@ -1,5 +1,7 @@
 """Device listing. Registration is CLI-only; this module is read-only."""
 
+from __future__ import annotations
+
 import logging
 from datetime import datetime
 

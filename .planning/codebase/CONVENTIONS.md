@@ -2,7 +2,7 @@
 
 ## Python Style
 - **Ruff** with a selected rule subset (E, W, F, I, B, UP, SIM, RUF, C4, PIE, PERF) plus ignores (see `packages/core/pyproject.toml`)
-- Target: Python 3.12, line length 120
+- Minimum Python 3.11 (`requires-python`, CI, ruff `target-version = "py311"`); Docker images run 3.12. Line length 120
 - Docstring style: Google (`convention = "google"`)
 - `from __future__ import annotations` in all Python files
 - Relative imports inside `api/` subpackage (explicitly allowed, `TID252` ignored)
@@ -15,7 +15,7 @@
 ## Database Conventions
 - Every mutable row has `created_at` + `updated_at` (UTC, `DateTime(timezone=True)`)
 - Emails stored lowercase; `CHECK` constraint enforces it
-- Ownership NOT duplicated: `Trip.user_id` does not exist — owner derived via `device.user_id`
+- Ownership NOT duplicated: `Trip.user_id` does not exist — owner derived via `device.entity.user_id`
 - `Device.revoked_at` is soft-delete; ingest rejects revoked devices
 - `Trip.ended_at = NULL` means ongoing trip; partial unique index enforces one-per-device
 - `CHECK` constraints on lat/lon ranges on `Position`, `Place`, `OvernightSpot`
@@ -32,7 +32,7 @@
 
 ## Auth / Security Conventions
 - `dummy_verify_password()` called on unknown-email login branch (timing-safe)
-- `JWT_SECRET` validated at startup: refuses known-default values, enforces 32+ chars
+- `JWT_SECRET` validated at startup: refuses known-default values and `replace-me*` placeholders, enforces 32+ chars
 - Cookie: `httpOnly=True`, `secure=True`, `samesite="strict"` in production
 - Share token stored as `SHA-256(pepper:token)` — plaintext never persisted
 - Share unlock cookie is an HMAC over link id, expiry and the link's current `password_hash`: changing or removing the password voids old cookies
@@ -42,7 +42,7 @@
 - API errors normalized: Pydantic 422 arrays and HTTPException strings both → single human string
 - `UTCModel` base class ensures datetime serialization consistency
 - Context providers: `DateRangeContext`, `EntityContext`, `MapStateContext` wrap `App`
-- Plugin pattern: `initDummyPlugin()` called at module load in `main.tsx`
+- Plugin pattern: `plugins/registry.tsx` lets optional features register sidebar tabs and map-load callbacks (none registered by default)
 
 ## Testing Conventions
 - All tests use `pytest-asyncio` with `asyncio_mode = "auto"`

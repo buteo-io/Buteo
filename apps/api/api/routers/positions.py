@@ -4,6 +4,8 @@ Writes come in through the ingest TCP server (``ingest.server``), not HTTP.
 The API only reads fixes and deletes single bad ones.
 """
 
+from __future__ import annotations
+
 import logging
 from datetime import datetime
 
