@@ -15,21 +15,28 @@ export function useOvernightSpots(
   useEffect(() => {
     onErrorRef.current = onError;
   });
+  // Only the latest request may write, so a previous trip's late response
+  // can't replace the current trip's spots.
+  const req = useRef(0);
 
   const reload = useCallback(async () => {
+    const id = ++req.current;
     if (!tripId) {
       setData([]);
       return;
     }
     setLoading(true);
     try {
-      setData(await api.tripOvernightSpots(tripId));
+      const spots = await api.tripOvernightSpots(tripId);
+      if (id !== req.current) return;
+      setData(spots);
       setError(null);
     } catch (e: unknown) {
+      if (id !== req.current) return;
       setError(errorMessage(e));
       onErrorRef.current?.(errorMessage(e));
     } finally {
-      setLoading(false);
+      if (id === req.current) setLoading(false);
     }
   }, [tripId]);
 

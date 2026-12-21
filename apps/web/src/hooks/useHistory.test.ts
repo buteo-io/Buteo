@@ -62,4 +62,22 @@ describe("useHistory", () => {
     act(() => result.current.clear());
     expect(result.current.data).toEqual([]);
   });
+
+  it("an older response does not overwrite a newer load", async () => {
+    let releaseOld!: (v: unknown) => void;
+    api.history.mockReturnValueOnce(new Promise((r) => (releaseOld = r)));
+    api.tripPositions.mockResolvedValue([pt]);
+    const { result } = renderHook(() => useHistory("d1", "a", "b"));
+    let older!: Promise<unknown>;
+    act(() => {
+      older = result.current.reload();
+    });
+    await act(() => result.current.loadTrip("t1"));
+    releaseOld([{ ...pt, time_id: "old" }]);
+    await act(async () => {
+      expect(await older).toBeUndefined();
+    });
+    expect(result.current.data).toEqual([pt]);
+    expect(result.current.loading).toBe(false);
+  });
 });
