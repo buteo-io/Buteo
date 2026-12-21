@@ -7,7 +7,7 @@ Buteo/
 │   │   ├── api/
 │   │   │   ├── main.py             # create_app(), lifespan, CORS, middleware, router wiring
 │   │   │   ├── deps.py             # FastAPI dependencies: current_user, get_db, ownership
-│   │   │   ├── ownership.py        # own_* lookups + media owner resolution (404 guards)
+│   │   │   ├── ownership.py        # own_device / own_place / own_trip helpers (404 guards)
 │   │   │   ├── schemas.py          # Shared Pydantic schemas (PositionOut, UTCModel)
 │   │   │   ├── limiter.py          # slowapi Limiter singleton
 │   │   │   ├── media_utils.py      # Media store: upload validation, on-disk layout, save/commit_new/delete/purge
@@ -34,7 +34,7 @@ Buteo/
 │   │       ├── ingest.py           # Entrypoint: starts Codec 8 TCP + OsmAnd HTTP servers
 │   │       ├── osmand/
 │   │       │   ├── api.py          # FastAPI app: /traccar_client, /owntracks
-│   │       │   └── helpers.py      # Request parsing (OsmAnd params, OwnTracks JSON) → store.ingest
+│   │       │   └── helpers.py      # _ingest_one, IMEI → tenant routing, position write
 │   │       └── codec8/             # Teltonika binary protocol parser + TCP server
 │   │
 │   └── web/                        # React SPA
