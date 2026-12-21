@@ -8,6 +8,8 @@ inverse read-only list under ``GET /trips/{id}/places``.
 Places can also have media (images/videos) attached.
 """
 
+from __future__ import annotations
+
 import logging
 from typing import Literal
 
@@ -142,7 +144,7 @@ async def list_places(
             select(Place).where(Place.user_id == user.id).order_by(Place.id.desc()),
         )
     ).all()
-    logger.debug("list_places user_id=%s count=%d", user.id, len(rows))
+    logger.debug("list_places", extra={"user_id": user.id, "count": len(rows)})
     place_ids = [p.id for p in rows]
     media_by_place: dict[int, list[PlaceMedia]] = {}
     if place_ids:
@@ -170,12 +172,7 @@ async def create_place(
     p.trips = trips
     db.add(p)
     await db.commit()
-    logger.info(
-        "place_create user_id=%s place_id=%s name=%r",
-        user.id,
-        p.public_id,
-        body.name,
-    )
+    logger.info("place_create", extra={"user_id": user.id, "place_id": str(p.public_id), "place_name": body.name})
     # Don't refresh: refresh expires `trips` and the selectin re-load would
     # need an awaitable IO call outside the greenlet. expire_on_commit=False
     # keeps the in-memory instance usable as-is.
@@ -198,7 +195,7 @@ async def update_place(
     # the place_trips table.
     p.trips = trips
     await db.commit()
-    logger.info("place_update user_id=%s place_id=%s", user.id, p.public_id)
+    logger.info("place_update", extra={"user_id": user.id, "place_id": str(p.public_id)})
     media_rows = (await db.scalars(select(PlaceMedia).where(PlaceMedia.place_id == p.id))).all()
     return _out(p, list(media_rows))
 
@@ -215,7 +212,7 @@ async def delete_place(
     await db.delete(p)
     await db.commit()
     media_utils.purge(p)
-    logger.info("place_delete user_id=%s place_id=%s", user.id, place_id)
+    logger.info("place_delete", extra={"user_id": user.id, "place_id": str(place_id)})
 
 
 @router.get("/places/{place_id}/media", response_model=list[PlaceMediaOut])
@@ -249,13 +246,10 @@ async def upload_place_media(
     """Upload media (image/video) to a place."""
     p = await own_place(db, user, place_id)
     m = PlaceMedia(place_id=p.id, user_id=user.id, **await media_utils.save(p, file))
-    db.add(m)
-    await db.commit()
+    await media_utils.commit_new(db, p, m)
     logger.info(
-        "media_upload user_id=%s place_id=%s media_id=%s",
-        user.id,
-        p.public_id,
-        m.public_id,
+        "media_upload",
+        extra={"user_id": user.id, "place_id": str(p.public_id), "media_id": str(m.public_id)},
     )
     return _media_out(m)
 
@@ -284,8 +278,6 @@ async def delete_place_media(
     await db.commit()
     media_utils.delete(p, m)
     logger.info(
-        "media_delete user_id=%s place_id=%s media_id=%s",
-        user.id,
-        p.public_id,
-        media_id,
+        "media_delete",
+        extra={"user_id": user.id, "place_id": str(p.public_id), "media_id": str(media_id)},
     )

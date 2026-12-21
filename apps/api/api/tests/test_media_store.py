@@ -68,6 +68,7 @@ async def test_save_rejects_magic_mismatch(data_dir):
     with pytest.raises(HTTPException) as exc:
         await media_utils.save(_owner(), _upload(b"not a png at all", "image/png"))
     assert exc.value.status_code == 400
+    assert not (data_dir / "uploads").exists()  # no empty owner folder left
 
 
 async def test_save_rejects_oversize(data_dir, monkeypatch):
@@ -146,6 +147,18 @@ async def test_media_delete_keeps_file_when_commit_fails(authed, data_dir, monke
     monkeypatch.undo()
     monkeypatch.setattr(AppConfig, "data_dir", str(data_dir))
     assert (await authed.get(f"/media/{mid}/serve")).status_code == 200
+
+
+async def test_media_upload_removes_file_when_commit_fails(authed, data_dir, monkeypatch):
+    r = await authed.post(
+        "/places",
+        json={"name": "Lake", "lon": 13.0, "lat": 52.0, "place_category": "POI"},
+    )
+    pid = r.json()["id"]
+    _fail_commits(monkeypatch)
+    with pytest.raises(RuntimeError):
+        await authed.post(f"/places/{pid}/media", files={"file": ("a.png", PNG, "image/png")})
+    assert _files(data_dir) == []
 
 
 async def test_place_delete_keeps_files_when_commit_fails(authed, data_dir, monkeypatch):

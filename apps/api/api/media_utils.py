@@ -4,7 +4,8 @@ Validation (MIME, magic bytes, size), on-disk layout
 (``data_dir/uploads/{user_id}/{owner_public_id}/{filename_stored}``) and
 file removal live here. Routers only resolve ownership, call ``save`` /
 ``path`` / ``delete`` / ``purge`` and shape responses. Callers must invoke
-``delete`` / ``purge`` only after the DB commit succeeded.
+``delete`` / ``purge`` only after the DB commit succeeded, and commit a new
+row via ``commit_new`` so a failed commit removes the just-saved file.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from typing import Any
 
 import anyio
 from fastapi import HTTPException, UploadFile
+from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.models import (
     OvernightSpot,
@@ -128,6 +130,7 @@ async def save_upload_file(
             f"file too large (max {max_size // (1024 * 1024)}MB)",
         )
 
+    dest.parent.mkdir(parents=True, exist_ok=True)
     with dest.open("wb") as f:
         await anyio.to_thread.run_sync(f.write, first_chunk)
 
@@ -211,7 +214,6 @@ async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
 
     stored = f"{uuid.uuid4()}.{EXTENSIONS.get(mime, 'bin')}"
     dest = _file_path(owner, stored)
-    dest.parent.mkdir(parents=True, exist_ok=True)
     try:
         size_bytes = await save_upload_file(upload, dest, max_mb * 1024 * 1024, mime)
     except BaseException:
@@ -226,12 +228,25 @@ async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
     }
 
 
+async def commit_new(db: AsyncSession, owner: MediaOwner, media: Media) -> None:
+    """Add and commit a row whose file ``save`` just wrote; drop the file if the commit fails."""
+    db.add(media)
+    try:
+        await db.commit()
+    except BaseException:
+        delete(owner, media)
+        raise
+
+
 def delete(owner: MediaOwner, media: Media) -> None:
     """Remove one media file. Call after commit; never raises."""
     try:
         path(owner, media).unlink(missing_ok=True)
     except (MediaPathError, OSError) as e:
-        logger.error("media_delete_failed user_id=%s media_id=%s error=%s", owner.user_id, media.public_id, e)
+        logger.error(
+            "media_delete_failed",
+            extra={"user_id": owner.user_id, "media_id": str(media.public_id), "error": str(e)},
+        )
 
 
 def purge(owner: MediaOwner) -> None:
@@ -240,6 +255,12 @@ def purge(owner: MediaOwner) -> None:
         d = _owner_dir(owner)
         if d.is_dir():
             shutil.rmtree(d)
-            logger.info("media_purge user_id=%s owner_id=%s path=%s", owner.user_id, owner.public_id, d)
+            logger.info(
+                "media_purge",
+                extra={"user_id": owner.user_id, "owner_id": str(owner.public_id), "path": str(d)},
+            )
     except (MediaPathError, OSError) as e:
-        logger.error("media_purge_failed user_id=%s owner_id=%s error=%s", owner.user_id, owner.public_id, e)
+        logger.error(
+            "media_purge_failed",
+            extra={"user_id": owner.user_id, "owner_id": str(owner.public_id), "error": str(e)},
+        )
