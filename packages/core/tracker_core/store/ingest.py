@@ -8,6 +8,7 @@ tenants or the ORM schema; each maps :class:`AuthStatus` onto its transport.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import datetime
@@ -22,6 +23,11 @@ from tracker_core.store.tenant_db_manager import get_tenant_by_imei, tenant_db_m
 from tracker_core.timeutil import as_utc
 
 logger = logging.getLogger(__name__)
+
+# One lock per (tenant, device): the dedupe check and the insert must not interleave.
+# shortcut: in-process only, correct while one ingest process writes positions; if ingest is
+# scaled to several processes, add a unique (device_id, time_id, lon, lat) index instead.
+_device_locks: dict[tuple[str, int], asyncio.Lock] = {}
 
 # Spike filter constants (strict isolated-spike rule)
 MAX_NEIGHBOR_GAP_S = 900  # 15 minutes
@@ -116,8 +122,6 @@ async def store_positions(
     if not fixes:
         return 0
 
-    # shortcut: no unique index on positions, so two concurrent sessions can still race the
-    # same fix in; add a (device_id, time_id, lon, lat) index if duplicates show up anyway.
     times = [as_utc(f.time_id) for f in fixes]
     stored = await db.execute(
         select(Position.time_id, Position.lon, Position.lat).where(
@@ -269,5 +273,6 @@ async def ingest_fixes(auth: DeviceAuth, fixes: list[PositionData]) -> int:
     """
     if auth.status is not AuthStatus.OK:
         raise ValueError(f"ingest_fixes needs an OK DeviceAuth, got {auth.status}")
-    async with tenant_db_manager.get_tenant_session(auth.tenant_id) as db:
+    lock = _device_locks.setdefault((auth.tenant_id, auth.device_id), asyncio.Lock())
+    async with lock, tenant_db_manager.get_tenant_session(auth.tenant_id) as db:
         return await store_positions(db, auth.device_id, fixes)
