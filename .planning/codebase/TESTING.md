@@ -4,7 +4,7 @@
 - **Framework**: pytest + pytest-asyncio (`asyncio_mode = "auto"`, session-scoped loop)
 - **HTTP client**: httpx `ASGITransport` — no real server, direct ASGI dispatch
 - **Location**: `apps/api/api/tests/` (~19 test files)
-- **Fixtures**: `conftest.py` provides `account`, `other_account`, `client`, `authed`, `other_authed`, `osmand_client`
+- **Fixtures**: `conftest.py` provides `account`, `other_account`, `orphan_imei`, `revoked_account`, `client`, `authed`, `other_authed`, `osmand_client`
 
 ## Fixture Setup Pattern
 Each test gets a fully isolated tenant:
