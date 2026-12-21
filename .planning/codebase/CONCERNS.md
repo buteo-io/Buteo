@@ -12,6 +12,7 @@
 - `TenantDatabaseManager.ensure_migrated` runs Alembic synchronously (via `asyncio.to_thread`) on the first request per tenant per runtime
 - Protected by `asyncio.Lock` per tenant — correct, but cold-start latency spike on first request
 - If the API restarts while a request is in-flight, migration state in `TenantDatabaseManager._migrated_urls` is lost (idempotent so re-run is safe)
+- The lock is per process: api and ingest could migrate the same DB at once (0003 rebuilds a table → "table already exists"). Compose runs `init-db` in a one-shot `migrate` service before both start, so this only remains for tenants created at runtime (only the API touches those until a device exists)
 - **Risk**: Low (idempotent), but worth noting
 
 ### 3. No Refresh Token / Token Rotation

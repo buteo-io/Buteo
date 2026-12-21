@@ -76,6 +76,7 @@ A reverse proxy is recommended for the ingest service (parses incoming GPS data 
    ```bash
    docker compose up -d
    ```
+   A one-shot `migrate` service applies database migrations first and then exits (`docker compose ps -a` shows it as `Exited (0)`).
 
 ---
 

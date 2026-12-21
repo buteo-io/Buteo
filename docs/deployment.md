@@ -86,6 +86,8 @@ Launch the unified Docker stack in detached mode:
 docker compose up -d --build
 ```
 
+The one-shot `migrate` service runs `init-db` (identity + all active tenant databases) and exits; `api` and `ingest` start only after it succeeds. It reruns on every `up`, so upgrades migrate before the new code serves traffic. If `api` stays in `Created`, check `docker compose logs migrate`.
+
 Verify that all services started successfully:
 ```bash
 docker compose ps

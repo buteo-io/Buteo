@@ -97,7 +97,12 @@ class TenantDatabaseManager:
         return maker
 
     async def ensure_migrated(self, tenant_id: str) -> None:
-        """Ensure core database migrations are run for this tenant (only once per runtime)."""
+        """Ensure core database migrations are run for this tenant (only once per runtime).
+
+        shortcut: the lock is per process; api and ingest could still migrate the same DB at once.
+        Deploys run ``manage.py init-db`` first (compose ``migrate`` service), so this is a fallback
+        for tenants created at runtime. Upgrade to a file lock if more writers appear.
+        """
         url = self.get_tenant_url(tenant_id)
         if url in self._migrated_urls:
             return
