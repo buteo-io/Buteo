@@ -8,6 +8,8 @@ Sessions come from :meth:`tracker_core.store.tenant_db_manager.TenantDatabaseMan
 which also tracks which databases were already migrated in this runtime.
 """
 
+from __future__ import annotations
+
 import asyncio
 import logging
 from pathlib import Path

@@ -1,5 +1,7 @@
 """Tenant-specific dynamic database connection routing and session management."""
 
+from __future__ import annotations
+
 import asyncio
 import logging
 from collections.abc import AsyncIterator
@@ -13,7 +15,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.pool import NullPool, StaticPool
+from sqlalchemy.pool import NullPool
 
 from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.core_db import init_core_db
@@ -68,12 +70,8 @@ class TenantDatabaseManager:
         logger.info("Creating dynamic engine for tenant %s (type: %s)", tenant_id, AppConfig.database_type)
 
         if url.startswith("sqlite"):
-            engine = create_async_engine(
-                url,
-                future=True,
-                poolclass=StaticPool,
-                connect_args={"check_same_thread": False},
-            )
+            # Default queue pool: one connection per session, so sessions never share a transaction.
+            engine = create_async_engine(url, future=True)
 
             @event.listens_for(engine.sync_engine, "connect")
             def _set_sqlite_pragmas(dbapi_conn, _connection_record):
