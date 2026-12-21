@@ -39,6 +39,58 @@ describe("TripPhotosModal", () => {
     );
   });
 
+  it("removes a photo from the upload and recounts the warning", async () => {
+    const onUpload = vi.fn().mockResolvedValue(undefined);
+    const gps1 = file("gps1.jpg");
+    render(
+      <TripPhotosModal
+        tripName="Norway"
+        files={[gps1, file("gps2.jpg"), file("a.jpg")]}
+        onClose={() => {}}
+        onUpload={onUpload}
+      />,
+    );
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Remove a.jpg" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove gps2.jpg" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upload 1 photo" }));
+    await waitFor(() =>
+      expect(onUpload).toHaveBeenCalledWith([{ file: gps1, geo }]),
+    );
+  });
+
+  it("closes when the last photo is removed", async () => {
+    const onClose = vi.fn();
+    render(
+      <TripPhotosModal
+        tripName="Norway"
+        files={[file("a.jpg")]}
+        onClose={onClose}
+        onUpload={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove a.jpg" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("opens a photo large; Escape closes only the large view", async () => {
+    const onClose = vi.fn();
+    render(
+      <TripPhotosModal
+        tripName="Norway"
+        files={[file("gps.jpg"), file("a.jpg")]}
+        onClose={onClose}
+        onUpload={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "View a.jpg" }));
+    expect(screen.getByText("2 / 2")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByText("2 / 2")).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("disables upload when no photo has a location", async () => {
     render(
       <TripPhotosModal
