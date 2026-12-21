@@ -214,7 +214,7 @@ async def list_place_media(
 
 
 @router.post("/places/{place_id}/media", response_model=MediaOut)
-@limiter.limit("10/minute;50/hour")
+@limiter.limit("60/minute;600/hour")  # batch photo uploads from a trip
 async def upload_place_media(
     request: Request,
     place_id: PrefixUUID,

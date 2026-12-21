@@ -260,8 +260,7 @@ function AddPhotosButton({
     <>
       <button
         type="button"
-        className="ghost small"
-        style={{ marginTop: "12px", width: "100%", justifyContent: "center" }}
+        className="ghost small trip-add-photos"
         disabled={busy}
         onClick={() => input.current?.click()}
       >

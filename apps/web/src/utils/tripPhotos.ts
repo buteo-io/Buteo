@@ -2,7 +2,7 @@ import { api, Place } from "../api";
 import { errorMessage } from "./format";
 
 // Photos within this distance of an existing trip place join that place.
-export const GROUP_RADIUS_M = 200;
+const GROUP_RADIUS_M = 200;
 
 export type TripPhotoResult = {
   placed: number;
@@ -23,23 +23,23 @@ export function distanceM(
   return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
 }
 
-export function nearestPlace(
+function nearestPlace(
   places: Place[],
   pos: { lat: number; lon: number },
 ): Place | undefined {
   let best: Place | undefined;
-  let bestD = GROUP_RADIUS_M;
+  let bestDist = GROUP_RADIUS_M;
   for (const p of places) {
     const d = distanceM(p, pos);
-    if (d <= bestD) {
+    if (d <= bestDist) {
       best = p;
-      bestD = d;
+      bestDist = d;
     }
   }
   return best;
 }
 
-async function readExif(
+async function readGeoTag(
   file: File,
 ): Promise<{ lat: number; lon: number; date: Date } | null> {
   // Lazy: keeps exifr out of the main bundle.
@@ -51,6 +51,7 @@ async function readExif(
   // Some phones write 0/0 when they have no fix.
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || (!lat && !lon))
     return null;
+  // No capture date: name the place after the upload day.
   const date =
     exif.DateTimeOriginal instanceof Date ? exif.DateTimeOriginal : new Date();
   return { lat, lon, date };
@@ -62,14 +63,14 @@ async function readExif(
 export async function uploadTripPhotos(
   tripId: string,
   files: File[],
-  places: Place[],
   placeName: (date: Date) => string,
   noLocationReason: string,
 ): Promise<TripPhotoResult> {
-  const tripPlaces = places.filter((p) => p.trip_ids.includes(tripId));
+  // Fresh from the server: the app's place list may not be loaded yet.
+  const tripPlaces = await api.tripPlaces(tripId);
   const result: TripPhotoResult = { placed: 0, created: 0, rejected: [] };
   for (const file of files) {
-    const exif = await readExif(file);
+    const exif = await readGeoTag(file);
     if (!exif) {
       result.rejected.push({ file: file.name, reason: noLocationReason });
       continue;

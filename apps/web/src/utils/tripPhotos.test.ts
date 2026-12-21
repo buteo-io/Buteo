@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Place } from "../api";
 
 const api = vi.hoisted(() => ({
+  tripPlaces: vi.fn(),
   createPlace: vi.fn(),
   uploadPlaceMedia: vi.fn(),
   deletePlace: vi.fn(),
@@ -24,17 +25,19 @@ const at = (lat: number, lon = 10) => ({
   DateTimeOriginal: new Date("2026-07-01T12:00:00Z"),
 });
 const file = (name: string) => new File(["x"], name, { type: "image/jpeg" });
-const place = (id: string, lat: number, trip_ids = [TRIP]): Place => ({
+const place = (id: string, lat: number): Place => ({
   id,
   name: id,
   lat,
   lon: 10,
   notes: null,
   place_category: "Camping",
-  trip_ids,
+  trip_ids: [TRIP],
 });
-const run = (files: File[], places: Place[] = []) =>
-  uploadTripPhotos(TRIP, files, places, () => "Photo", "no gps");
+const run = (files: File[], places: Place[] = []) => {
+  api.tripPlaces.mockResolvedValue(places);
+  return uploadTripPhotos(TRIP, files, () => "Photo", "no gps");
+};
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -58,8 +61,9 @@ describe("uploadTripPhotos", () => {
     exif["a.jpg"] = at(50.0015);
     const r = await run(
       [file("a.jpg")],
-      [place("far", 50), place("near", 50.002), place("other", 50.0015, [])],
+      [place("far", 50), place("near", 50.002)],
     );
+    expect(api.tripPlaces).toHaveBeenCalledWith(TRIP);
     expect(api.createPlace).not.toHaveBeenCalled();
     expect(api.uploadPlaceMedia).toHaveBeenCalledWith("near", expect.any(File));
     expect(r).toEqual({ placed: 1, created: 0, rejected: [] });
@@ -112,6 +116,25 @@ describe("uploadTripPhotos", () => {
       placed: 0,
       created: 0,
       rejected: [{ file: "a.jpg", reason: "too big" }],
+    });
+  });
+
+  it("keeps going after a failed upload without reusing the deleted place", async () => {
+    exif["a.jpg"] = at(50);
+    exif["b.jpg"] = at(50);
+    api.uploadPlaceMedia
+      .mockRejectedValueOnce(new Error("429"))
+      .mockResolvedValue({});
+    const r = await run([file("a.jpg"), file("b.jpg")]);
+    expect(api.deletePlace).toHaveBeenCalledWith("new1");
+    expect(api.uploadPlaceMedia).toHaveBeenLastCalledWith(
+      "new2",
+      expect.any(File),
+    );
+    expect(r).toEqual({
+      placed: 1,
+      created: 1,
+      rejected: [{ file: "a.jpg", reason: "429" }],
     });
   });
 });

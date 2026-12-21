@@ -1043,6 +1043,12 @@ select:focus {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
+.trip-add-photos {
+  margin-top: 12px;
+  width: 100%;
+  justify-content: center;
+}
+
 /* Camera badge on markers that have media attached. */
 .media-badge {
   position: absolute;

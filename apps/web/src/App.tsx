@@ -47,7 +47,7 @@ const toCoords = (pts: { lon: number; lat: number }[]) =>
 
 export default function App() {
   useTheme(); // Initialize global theme
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { me, logout } = useAuth();
   const { range, setRange, fromIso, toIso } = useDateRange();
   const { devices, device, setDevice } = useEntity();
@@ -430,25 +430,30 @@ export default function App() {
             }}
             onAddPhotos={async (trip, files) => {
               try {
-                const r = await uploadTripPhotos(
+                const result = await uploadTripPhotos(
                   trip.id,
                   files,
-                  places.data,
                   (d) =>
-                    t("trips.photoPlaceName", { date: d.toLocaleDateString() }),
+                    t("trips.photoPlaceName", {
+                      date: d.toLocaleDateString(i18n.language, {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      }),
+                    }),
                   t("trips.photoNoLocation"),
                 );
-                if (r.placed)
+                if (result.placed)
                   showToast(
                     t("trips.photosPlaced", {
-                      count: r.placed,
-                      created: r.created,
+                      placed: result.placed,
+                      created: result.created,
                     }),
                   );
-                if (r.rejected.length)
+                if (result.rejected.length)
                   setErr(
-                    `${t("trips.photosRejected")} ${r.rejected
-                      .map((x) => `${x.file}: ${x.reason}`)
+                    `${t("trips.photosRejected")} ${result.rejected
+                      .map((r) => `${r.file}: ${r.reason}`)
                       .join(" · ")}`,
                   );
               } catch (e: unknown) {
