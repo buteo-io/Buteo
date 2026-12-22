@@ -80,12 +80,12 @@ export async function knownPhotos(
   }
 }
 
-/** Upload photos one request each; the server attaches each to a nearby
- *  Place on the Trip or creates one. Sequential so photos of one batch
+/** Upload photos and videos one request each; the server attaches each to a
+ *  nearby Place on the Trip or creates one. Sequential so files of one batch
  *  group with each other. `lang` names new Places. */
 export async function uploadTripPhotos(
   tripId: string,
-  photos: GeoPhoto[],
+  files: File[],
   lang: string,
   onProgress?: (n: number, m: number) => void,
 ): Promise<TripPhotoSummary> {
@@ -95,8 +95,8 @@ export async function uploadTripPhotos(
     duplicate: 0,
     failed: [],
   };
-  for (const [i, { file }] of photos.entries()) {
-    onProgress?.(i + 1, photos.length);
+  for (const [i, file] of files.entries()) {
+    onProgress?.(i + 1, files.length);
     try {
       summary[(await api.uploadTripPhoto(tripId, file, lang)).status]++;
     } catch (e: unknown) {

@@ -50,10 +50,7 @@ describe("TripPhotosModal", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Upload 1 photo" }));
     await waitFor(() =>
-      expect(onUpload).toHaveBeenCalledWith(
-        [{ file: gps, geo }],
-        expect.any(Function),
-      ),
+      expect(onUpload).toHaveBeenCalledWith([gps], expect.any(Function)),
     );
   });
 
@@ -75,10 +72,29 @@ describe("TripPhotosModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove gps2.jpg" }));
     fireEvent.click(screen.getByRole("button", { name: "Upload 1 photo" }));
     await waitFor(() =>
-      expect(onUpload).toHaveBeenCalledWith(
-        [{ file: gps1, geo }],
-        expect.any(Function),
-      ),
+      expect(onUpload).toHaveBeenCalledWith([gps1], expect.any(Function)),
+    );
+  });
+
+  it("uploads videos unchecked: the server reads their location", async () => {
+    const onUpload = vi.fn().mockResolvedValue(undefined);
+    const gps = file("gps.jpg");
+    const clip = new File(["x"], "IMG_0001.MOV", { type: "video/quicktime" });
+    render(
+      <TripPhotosModal
+        tripId={TRIP}
+        tripName="Norway"
+        files={[gps, clip]}
+        onClose={() => {}}
+        onUpload={onUpload}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Upload 2 photos" }),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() =>
+      expect(onUpload).toHaveBeenCalledWith([gps, clip], expect.any(Function)),
     );
   });
 
@@ -162,10 +178,7 @@ describe("TripPhotosModal", () => {
     ).toHaveLength(1);
     expect(screen.queryByRole("alert")).toBeNull();
     await waitFor(() =>
-      expect(onUpload).toHaveBeenCalledWith(
-        [{ file: fresh, geo }],
-        expect.any(Function),
-      ),
+      expect(onUpload).toHaveBeenCalledWith([fresh], expect.any(Function)),
     );
   });
 

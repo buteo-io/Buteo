@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Modal } from "../components/Modal";
 import { GalleryModal } from "./GalleryModal";
-import { GeoPhoto, GeoTag, knownPhotos, readGeoTag } from "../utils/tripPhotos";
+import { GeoTag, knownPhotos, readGeoTag } from "../utils/tripPhotos";
 
 type Props = {
   tripId: string;
@@ -11,13 +11,18 @@ type Props = {
   files: File[];
   onClose: () => void;
   onUpload: (
-    photos: GeoPhoto[],
+    files: File[],
     onProgress: (n: number, m: number) => void,
   ) => Promise<void>;
 };
 
-/** Preview picked photos, flag the ones without GPS and the ones already
- *  uploaded, let the user drop or enlarge single photos, upload on confirm. */
+const isVideo = (f: File) => f.type.startsWith("video/");
+// shortcut: videos get no "no location" / "already uploaded" badge before upload;
+// the server rejects or skips them. Upgrade if users upload many unlocated videos.
+
+/** Preview picked photos and videos, flag the photos without GPS and the ones
+ *  already uploaded, let the user drop or enlarge single files, upload on confirm.
+ *  Videos go up unchecked: the browser cannot read their location, the server can. */
 export function TripPhotosModal({
   tripId,
   tripName,
@@ -45,7 +50,9 @@ export function TripPhotosModal({
 
   useEffect(() => {
     let live = true;
-    void Promise.all(files.map(readGeoTag)).then(async (g) => {
+    void Promise.all(
+      files.map((f) => (isVideo(f) ? null : readGeoTag(f))),
+    ).then(async (g) => {
       if (!live) return;
       setGeos(g);
       // Upload may start before this answers: the server still skips duplicates.
@@ -64,11 +71,11 @@ export function TripPhotosModal({
   }, [tripId, files]);
 
   const kept = files.flatMap((_, i) => (removed.has(i) ? [] : [i]));
-  const ready = kept.flatMap((i) => {
-    const geo = geos?.[i];
-    return geo && !known.has(files[i]) ? [{ file: files[i], geo }] : [];
-  });
-  const missing = geos ? kept.filter((i) => !geos[i]).length : 0;
+  const ready = kept
+    .map((i) => files[i])
+    .filter((f, j) => isVideo(f) || (geos?.[kept[j]] && !known.has(f)));
+  const noGeo = (i: number) => geos !== null && !geos[i] && !isVideo(files[i]);
+  const missing = kept.filter(noGeo).length;
 
   const remove = (i: number) => {
     if (kept.length === 1) return onClose();
@@ -123,12 +130,11 @@ export function TripPhotosModal({
       <ul className="photo-grid">
         {kept.map((i, pos) => {
           const f = files[i];
-          const noGeo = geos !== null && !geos[i];
           const uploaded = known.has(f);
           return (
             <li
               key={i}
-              className={noGeo ? "no-geo" : uploaded ? "known" : undefined}
+              className={noGeo(i) ? "no-geo" : uploaded ? "known" : undefined}
             >
               <button
                 type="button"
@@ -137,9 +143,20 @@ export function TripPhotosModal({
                 aria-label={t("trips.viewPhoto", { name: f.name })}
               >
                 {/* HEIC only previews in Safari; alt shows the name elsewhere. */}
-                {urls[i] && <img src={urls[i]} alt={f.name} />}
+                {urls[i] &&
+                  (isVideo(f) ? (
+                    // #t: iOS Safari shows no first frame with preload="metadata" alone.
+                    <video
+                      src={`${urls[i]}#t=0.1`}
+                      muted
+                      playsInline
+                      preload="metadata"
+                    />
+                  ) : (
+                    <img src={urls[i]} alt={f.name} />
+                  ))}
               </button>
-              {noGeo && (
+              {noGeo(i) && (
                 <span
                   className="photo-geo-badge"
                   role="img"
@@ -179,7 +196,7 @@ export function TripPhotosModal({
             media={kept.map((i) => ({
               id: String(i),
               filename_original: files[i].name,
-              media_type: "image",
+              media_type: isVideo(files[i]) ? "video" : "image",
             }))}
             initialIdx={viewing}
             getMediaUrl={(id) => urls[Number(id)]}

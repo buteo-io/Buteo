@@ -1,14 +1,15 @@
 """Batch photo upload to a Trip, one photo per request.
 
-The server places each photo: it attaches it to the nearest Place on the Trip
-within ``ATTACH_RADIUS_M`` or creates a Place (category POI) at the photo's EXIF position.
+The server places each photo or video: it attaches it to the nearest Place on the Trip
+within ``ATTACH_RADIUS_M`` or creates a Place (category POI) at its EXIF / QuickTime position.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import anyio
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
@@ -17,9 +18,10 @@ from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.analytics import haversine_km
 from tracker_core.features import Feature
-from tracker_core.store.ids import PrefixUUID
-from tracker_core.store.models import Place, PlaceMedia, User
+from tracker_core.store.ids import PrefixUUID, gen_public_id
+from tracker_core.store.models import Place, PlaceMedia, Trip, User
 from tracker_core.store.models import place_trips as place_trips_t
+from tracker_core.towns import nearest_town
 
 from .. import media_clean, media_utils
 from ..deps import current_user, get_db, own_trip, require_feature
@@ -107,18 +109,55 @@ async def upload_trip_photo(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(require_feature(Feature.CAN_WRITE)),
 ):
-    """Place one photo on the Trip; one commit, so a failure leaves no Place, row or file."""
+    """Place one photo or video on the Trip; one commit, so a failure leaves no Place, row or file."""
     trip, _device = await own_trip(db, user, trip_id)
+    if file.content_type in media_utils.ALLOWED_VIDEO_MIMES:
+        # Inside the block so ffmpeg errors become 400/503; HTTPExceptions pass through.
+        async with media_utils.spool_video(file, user.id) as (src, sha256):
+            taken_at, lat, lon = await media_clean.probe_video(src)
+
+            async def store_video(place: Place) -> dict[str, Any]:
+                return {**await media_utils.store_video(place, src, file.content_type), "sha256_original": sha256}
+
+            return await _place_on_trip(request, db, user, trip, file, sha256, taken_at, None, lat, lon, store_video)
     cleaned = await media_utils.clean(file)
-    lat, lon = cleaned.lat, cleaned.lon
+    return await _place_on_trip(
+        request,
+        db,
+        user,
+        trip,
+        file,
+        cleaned.sha256_original,
+        cleaned.taken_at,
+        cleaned.taken_on,
+        cleaned.lat,
+        cleaned.lon,
+        lambda place: media_utils.store_image(place, cleaned),
+    )
+
+
+async def _place_on_trip(
+    request: Request,
+    db: AsyncSession,
+    user: User,
+    trip: Trip,
+    file: UploadFile,
+    sha256: str,
+    taken_at: datetime | None,
+    taken_on: date | None,
+    lat: float | None,
+    lon: float | None,
+    store: Callable[[Place], Awaitable[dict[str, Any]]],
+) -> TripPhotoOut:
+    """Attach the medium to the nearest Place on the Trip or create one; ``store`` writes its file."""
     if lat is None or lon is None or (lat == 0 and lon == 0):  # phones write 0/0 without a fix
-        raise HTTPException(422, "photo has no GPS position")
+        raise HTTPException(422, "no GPS position in this photo or video")
 
     dup = (
         await db.execute(
             select(PlaceMedia.public_id, Place.public_id)
             .join(Place, Place.id == PlaceMedia.place_id)
-            .where(PlaceMedia.user_id == user.id, _same_photo(cleaned.sha256_original, cleaned.taken_at, lat, lon)),
+            .where(PlaceMedia.user_id == user.id, _same_photo(sha256, taken_at, lat, lon)),
         )
     ).first()
     if dup:
@@ -139,31 +178,35 @@ async def upload_trip_photo(
     place = min(trip_places, key=dist_m, default=None)
     status = "attached"
     if place is None or dist_m(place) > ATTACH_RADIUS_M:
-        # No EXIF time: the upload day, local by the same lon/15 estimate as the Capture time.
-        day = cleaned.taken_on or (datetime.now(UTC) + timedelta(hours=lon / 15)).date()
-        town = cleaned.town and cleaned.town.name
+        # Without an EXIF wall-clock date (videos, photos without EXIF time): the Capture time or
+        # the upload time, local by the lon/15 estimate.
+        day = taken_on or ((taken_at or datetime.now(UTC)) + timedelta(hours=lon / 15)).date()
+        town = await anyio.to_thread.run_sync(nearest_town, lat, lon)
         place = Place(
+            public_id=gen_public_id(prefix="plc"),  # the folder name, before the INSERT
             user_id=user.id,
-            name=default_name(day, request.headers.get("accept-language"), town),
+            name=default_name(day, request.headers.get("accept-language"), town and town.name),
             place_category="POI",
             lat=lat,
             lon=lon,
             trips=[trip],
         )
-        db.add(place)
-        await db.flush()  # place.id for the media row; rolled back unless commit_new commits
         status = "created"
 
-    m = PlaceMedia(
-        place_id=place.id,
-        user_id=user.id,
-        filename_original=file.filename or "unknown",
-        **await media_utils.store_image(place, cleaned),
-    )
+    # File before the Place's INSERT: a video's ffmpeg run must not hold SQLite's write lock.
+    m = PlaceMedia(user_id=user.id, filename_original=file.filename or "unknown", **await store(place))
+    if status == "created":
+        db.add(place)
+        try:
+            await db.flush()  # place.id for the media row; rolled back unless commit_new commits
+        except Exception:
+            media_utils.remove_new(media_utils.path(place, m))
+            raise
+    m.place_id = place.id
     await media_utils.commit_new(db, place, m)
     logger.info(
         "trip_photo_upload",
-        extra={"user_id": user.id, "trip_id": str(trip_id), "place_id": str(place.public_id), "status": status},
+        extra={"user_id": user.id, "trip_id": str(trip.public_id), "place_id": str(place.public_id), "status": status},
     )
     return TripPhotoOut(status=status, place_id=place.public_id, media_id=m.public_id)
 

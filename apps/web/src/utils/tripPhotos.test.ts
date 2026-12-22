@@ -17,8 +17,7 @@ import { knownPhotos, readGeoTag, uploadTripPhotos } from "./tripPhotos";
 const TRIP = "trp_1";
 const at = (lat: number, lon = 10) => ({ latitude: lat, longitude: lon });
 const file = (name: string) => new File(["x"], name, { type: "image/jpeg" });
-const photos = (...names: string[]) =>
-  names.map((n) => ({ file: file(n), geo: { lat: 50, lon: 10 } }));
+const photos = (...names: string[]) => names.map(file);
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -106,7 +105,9 @@ describe("uploadTripPhotos", () => {
     api.uploadTripPhoto
       .mockResolvedValueOnce({ status: "created" })
       .mockResolvedValueOnce({ status: "attached" })
-      .mockRejectedValueOnce(new Error("photo has no GPS position"))
+      .mockRejectedValueOnce(
+        new Error("no GPS position in this photo or video"),
+      )
       .mockResolvedValueOnce({ status: "attached" })
       .mockResolvedValueOnce({ status: "duplicate" });
     const r = await uploadTripPhotos(
@@ -118,7 +119,7 @@ describe("uploadTripPhotos", () => {
       attached: 2,
       created: 1,
       duplicate: 1,
-      failed: [{ file: "c", reason: "photo has no GPS position" }],
+      failed: [{ file: "c", reason: "no GPS position in this photo or video" }],
     });
   });
 });
