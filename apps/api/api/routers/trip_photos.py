@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.analytics import haversine_km
 from tracker_core.features import Feature
@@ -20,7 +20,7 @@ from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import Place, PlaceMedia, User
 from tracker_core.store.models import place_trips as place_trips_t
 
-from .. import media_utils
+from .. import media_clean, media_utils
 from ..deps import current_user, get_db, own_trip, require_feature
 from ..limiter import limiter
 
@@ -55,8 +55,23 @@ class TripPhotoOut(BaseModel):
 Sha256Hex = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 
+ExifText = Annotated[str, StringConstraints(max_length=32)]
+
+
+class Capture(BaseModel):
+    """A picked photo's raw EXIF as the browser reads it; the server derives the Capture time from it."""
+
+    sha256: Sha256Hex
+    datetime_original: ExifText
+    offset_time_original: ExifText | None = None
+    subsec_time_original: ExifText | None = None
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
 class KnownHashesIn(BaseModel):
     hashes: list[Sha256Hex] = Field(max_length=1000)
+    captures: list[Capture] = Field(default=[], max_length=1000)
 
 
 class KnownHashesOut(BaseModel):
@@ -68,6 +83,17 @@ def default_name(day: date, accept_language: str | None, town: str | None) -> st
     lang = (accept_language or "").split(",")[0].split(";")[0].split("-")[0].strip().lower()
     photo, fmt, months = _NAME_FORMATS.get(lang, _NAME_FORMATS["en"])
     return f"{town or photo} · " + fmt.format(day=day.day, month=months[day.month - 1], year=day.year)
+
+
+def _same_photo(sha256: str, taken_at: datetime | None, lat: float, lon: float) -> ColumnElement[bool]:
+    """Same original bytes, or the same Capture time at exactly the same EXIF position.
+
+    iPhone Safari re-encodes HEIC to JPEG on every pick, so the hash alone misses repeats.
+    """
+    same = PlaceMedia.sha256_original == sha256
+    if taken_at is None:
+        return same
+    return or_(same, and_(PlaceMedia.taken_at == taken_at, PlaceMedia.lat == lat, PlaceMedia.lon == lon))
 
 
 @router.post("/trips/{trip_id}/photos", response_model=TripPhotoOut)
@@ -91,7 +117,7 @@ async def upload_trip_photo(
         await db.execute(
             select(PlaceMedia.public_id, Place.public_id)
             .join(Place, Place.id == PlaceMedia.place_id)
-            .where(PlaceMedia.user_id == user.id, PlaceMedia.sha256_original == cleaned.sha256_original),
+            .where(PlaceMedia.user_id == user.id, _same_photo(cleaned.sha256_original, cleaned.taken_at, lat, lon)),
         )
     ).first()
     if dup:
@@ -150,9 +176,13 @@ async def known_hashes(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """The input hashes already stored as an original in this user's Place media, for the upload pre-check."""
+    """The input hashes already stored in this user's Place media, for the upload pre-check.
+
+    A hash counts as known when its original is stored, or when its capture matches a stored
+    medium the way the upload's duplicate check does (same Capture time, exactly the same position).
+    """
     await own_trip(db, user, trip_id)
-    stored = set(
+    known = set(
         await db.scalars(
             select(PlaceMedia.sha256_original).where(
                 PlaceMedia.user_id == user.id,
@@ -160,4 +190,20 @@ async def known_hashes(
             ),
         )
     )
-    return KnownHashesOut(known=[h for h in body.hashes if h in stored])
+    times = {
+        c.sha256: media_clean.capture_time(
+            c.datetime_original, c.offset_time_original, c.subsec_time_original, c.lat, c.lon
+        )
+        for c in body.captures
+    }
+    rows = await db.execute(
+        select(PlaceMedia.taken_at, PlaceMedia.lat, PlaceMedia.lon).where(
+            PlaceMedia.user_id == user.id,
+            PlaceMedia.taken_at.in_({t for t in times.values() if t}),
+        ),
+    )
+    # SQLite returns naive UTC datetimes
+    stored = {(t if t.tzinfo else t.replace(tzinfo=UTC), lat, lon) for t, lat, lon in rows}
+    known |= {c.sha256 for c in body.captures if (times[c.sha256], c.lat, c.lon) in stored}
+    inputs = dict.fromkeys([*body.hashes, *times])
+    return KnownHashesOut(known=[h for h in inputs if h in known])

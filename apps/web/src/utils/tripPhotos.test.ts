@@ -31,6 +31,28 @@ describe("readGeoTag", () => {
     expect(await readGeoTag(file("a.jpg"))).toEqual({ lat: 50, lon: 10 });
   });
 
+  it("keeps the raw EXIF Capture time for the duplicate pre-check", async () => {
+    exif["a.jpg"] = {
+      ...at(50),
+      DateTimeOriginal: "2026:01:14 15:30:00",
+      OffsetTimeOriginal: "+02:00",
+      SubSecTimeOriginal: "123",
+    };
+    exif["b.jpg"] = { ...at(50), DateTimeOriginal: "2026:01:14 15:30:00" };
+    expect(await readGeoTag(file("a.jpg"))).toEqual({
+      lat: 50,
+      lon: 10,
+      time: {
+        datetime_original: "2026:01:14 15:30:00",
+        offset_time_original: "+02:00",
+        subsec_time_original: "123",
+      },
+    });
+    expect((await readGeoTag(file("b.jpg")))?.time).toEqual({
+      datetime_original: "2026:01:14 15:30:00",
+    });
+  });
+
   it("is null without GPS or with 0/0", async () => {
     exif["zero.jpg"] = at(0, 0);
     expect(await readGeoTag(file("none.jpg"))).toBeNull();
@@ -111,19 +133,36 @@ describe("knownPhotos", () => {
   const HX = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
   const HY = "a1fce4363854ff888cff4b8e7875d600c2682390412a8cf79b37d0b11148b0fa";
 
+  const geo = { lat: 50, lon: 10 };
+  const geoPhoto = (text: string) => ({ file: withBytes(text), geo });
+
   it("asks the server by SHA-256 and returns the photos it already has", async () => {
     api.knownHashes.mockResolvedValue({ known: [HX] });
-    const x = withBytes("x");
-    const y = withBytes("y");
-    expect(await knownPhotos(TRIP, [x, y])).toEqual(new Set([x]));
-    expect(api.knownHashes).toHaveBeenCalledWith(TRIP, [HX, HY]);
+    const x = geoPhoto("x");
+    const y = geoPhoto("y");
+    expect(await knownPhotos(TRIP, [x, y])).toEqual(new Set([x.file]));
+    expect(api.knownHashes).toHaveBeenCalledWith(TRIP, [HX, HY], []);
+  });
+
+  it("also asks by Capture time and position, which survive re-encoding", async () => {
+    // iPhone Safari re-encodes HEIC on every pick: only the EXIF identifies the photo.
+    api.knownHashes.mockResolvedValue({ known: [HY] });
+    const time = { datetime_original: "2026:01:14 15:30:00" };
+    const x = geoPhoto("x");
+    const y = { file: withBytes("y"), geo: { ...geo, time } };
+    expect(await knownPhotos(TRIP, [x, y])).toEqual(new Set([y.file]));
+    expect(api.knownHashes).toHaveBeenCalledWith(
+      TRIP,
+      [HX, HY],
+      [{ sha256: HY, lat: 50, lon: 10, ...time }],
+    );
   });
 
   it("asks in requests of at most 1000 hashes", async () => {
     api.knownHashes.mockResolvedValue({ known: [] });
     await knownPhotos(
       TRIP,
-      Array.from({ length: 1001 }, () => withBytes("x")),
+      Array.from({ length: 1001 }, () => geoPhoto("x")),
     );
     expect(api.knownHashes.mock.calls.map(([, h]) => h.length)).toEqual([
       1000, 1,
@@ -132,7 +171,9 @@ describe("knownPhotos", () => {
 
   it("knows nothing when the check fails", async () => {
     api.knownHashes.mockRejectedValue(new Error("offline"));
-    expect(await knownPhotos(TRIP, [file("a.jpg")])).toEqual(new Set());
+    expect(await knownPhotos(TRIP, [{ file: file("a.jpg"), geo }])).toEqual(
+      new Set(),
+    );
   });
 
   it("skips the request without photos", async () => {

@@ -13,8 +13,12 @@ const TRIP = "trp_1";
 vi.mock("../utils/tripPhotos", () => ({
   readGeoTag: async (f: File) => (f.name.startsWith("gps") ? geo : null),
   // Already stored on the server: names containing "old".
-  knownPhotos: async (tripId: string, files: File[]) =>
-    new Set(files.filter((f) => tripId === TRIP && f.name.includes("old"))),
+  knownPhotos: async (tripId: string, photos: { file: File }[]) =>
+    new Set(
+      photos
+        .map((p) => p.file)
+        .filter((f) => tripId === TRIP && f.name.includes("old")),
+    ),
 }));
 
 import { TripPhotosModal } from "./TripPhotosModal";

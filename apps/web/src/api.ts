@@ -115,6 +115,13 @@ export type Place = {
   media?: Media[];
 };
 
+/** Raw EXIF Capture time; the server converts it the same way as on upload. */
+export type ExifTime = {
+  datetime_original: string;
+  offset_time_original?: string;
+  subsec_time_original?: string;
+};
+
 export type TripPhotoResult = {
   status: "created" | "attached" | "duplicate";
   place_id: string;
@@ -239,10 +246,14 @@ export const api = {
     upload<TripPhotoResult>(`/trips/${tripId}/photos`, file, {
       "Accept-Language": lang,
     }),
-  knownHashes: (tripId: string, hashes: string[]) =>
+  knownHashes: (
+    tripId: string,
+    hashes: string[],
+    captures: (ExifTime & { sha256: string; lat: number; lon: number })[],
+  ) =>
     http<{ known: string[] }>(`/trips/${tripId}/media/known-hashes`, {
       method: "POST",
-      body: JSON.stringify({ hashes }),
+      body: JSON.stringify({ hashes, captures }),
     }),
   tripOvernightSpots: (id: string) =>
     http<OvernightSpot[]>(`/trips/${id}/overnight-spots`),

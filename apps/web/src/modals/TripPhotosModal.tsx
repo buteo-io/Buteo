@@ -51,7 +51,10 @@ export function TripPhotosModal({
       // Upload may start before this answers: the server still skips duplicates.
       const k = await knownPhotos(
         tripId,
-        files.filter((_, i) => g[i]),
+        files.flatMap((file, i) => {
+          const geo = g[i];
+          return geo ? [{ file, geo }] : [];
+        }),
       );
       if (live) setKnown(k);
     });

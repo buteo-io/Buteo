@@ -99,6 +99,26 @@ async def test_creates_attaches_and_skips_duplicates(authed, account, data_dir):
     assert {m["id"] for m in media} == {first["media_id"], attached["media_id"]}
 
 
+async def test_same_photo_reencoded_is_a_duplicate_by_capture_time_and_position(authed, account, data_dir):
+    # iPhone Safari converts HEIC to JPEG on every pick: same EXIF, different bytes.
+    trip = await _trip(authed, account)
+    first = (await _post(authed, trip, _photo(sub_sec_time_original="123"))).json()
+
+    r = await _post(authed, trip, _jpeg(width=65, height=48, lat=LAT, lon=LON, sub_sec_time_original="123"))
+    assert r.status_code == 200, r.text
+    assert r.json() == {**first, "status": "duplicate"}
+    assert await _counts(account) == (1, 1)
+    assert len(_files(data_dir)) == 1
+
+
+async def test_burst_photos_in_the_same_second_are_not_duplicates(authed, account, data_dir):
+    trip = await _trip(authed, account)
+    r1 = await _post(authed, trip, _photo(sub_sec_time_original="120"))
+    r2 = await _post(authed, trip, _photo(sub_sec_time_original="450"))
+    assert (r1.json()["status"], r2.json()["status"]) == ("created", "attached")
+    assert await _counts(account) == (1, 2)
+
+
 async def test_does_not_attach_to_places_outside_the_trip(authed, account, data_dir):
     trip = await _trip(authed, account)
     r = await authed.post("/places", json={"name": "Lake", "lon": LON, "lat": LAT, "place_category": "POI"})
@@ -225,9 +245,34 @@ async def test_known_hashes_returns_only_this_users_known_subset(
     assert r.json() == {"known": [h_mine]}
 
 
+async def test_known_hashes_matches_a_reencoded_photo_by_its_raw_exif_capture(authed, account, data_dir):
+    trip = await _trip(authed, account)
+    await _post(authed, trip, _photo(sub_sec_time_original="123"))
+    # A re-encoded copy has an unknown hash; its EXIF as the browser reads it identifies it.
+    exif = {"datetime_original": "2026:01:14 15:30:00", "offset_time_original": "+02:00", "lat": LAT, "lon": LON}
+    reencoded, burst, other_spot = "a" * 64, "b" * 64, "c" * 64
+
+    r = await authed.post(
+        f"/trips/{trip}/media/known-hashes",
+        json={
+            "hashes": [reencoded, burst, other_spot],
+            "captures": [
+                {"sha256": reencoded, **exif, "subsec_time_original": "123"},
+                {"sha256": burst, **exif, "subsec_time_original": "450"},
+                {"sha256": other_spot, **exif, "subsec_time_original": "123", "lat": LAT + 1e-9},
+            ],
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {"known": [reencoded]}
+
+
 async def test_known_hashes_rejects_more_than_1000(authed, account, data_dir):
     trip = await _trip(authed, account)
     r = await authed.post(f"/trips/{trip}/media/known-hashes", json={"hashes": ["0" * 64] * 1001})
+    assert r.status_code == 422
+    capture = {"sha256": "0" * 64, "datetime_original": "2026:01:14 15:30:00", "lat": LAT, "lon": LON}
+    r = await authed.post(f"/trips/{trip}/media/known-hashes", json={"hashes": [], "captures": [capture] * 1001})
     assert r.status_code == 422
     r = await authed.post(f"/trips/{trip}/media/known-hashes", json={"hashes": ["0" * 64] * 1000})
     assert r.status_code == 200

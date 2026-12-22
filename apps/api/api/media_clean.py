@@ -33,6 +33,7 @@ FFMPEG_TIMEOUT_S = 300  # stream copy of a max-size video takes seconds
 
 _DATETIME_ORIGINAL = 0x9003
 _OFFSET_TIME_ORIGINAL = 0x9011
+_SUBSEC_TIME_ORIGINAL = 0x9291
 _EXIF_FORMAT = "%Y:%m:%d %H:%M:%S%z"
 
 
@@ -69,23 +70,35 @@ def _read_gps(exif: Image.Exif) -> tuple[float | None, float | None]:
     return lat, lon
 
 
-def _read_taken_at(exif: Image.Exif, lat: float | None, lon: float | None, town: Town | None) -> datetime | None:
-    """Capture time in UTC: EXIF offset, else the nearest Town's zone, else the lon/15 estimate, else None."""
-    exif_ifd = exif.get_ifd(ExifTags.IFD.Exif)
-    wall = str(exif_ifd.get(_DATETIME_ORIGINAL, "")).strip("\x00 ")
-    offset = str(exif_ifd.get(_OFFSET_TIME_ORIGINAL, "")).strip("\x00 ")
+def capture_time(
+    wall: str | None, offset: str | None, subsec: str | None, lat: float | None, lon: float | None
+) -> datetime | None:
+    """Capture time in UTC from the raw EXIF ``DateTimeOriginal``, ``OffsetTimeOriginal`` and
+    ``SubSecTimeOriginal``: EXIF offset, else the nearest Town's zone, else the lon/15 estimate, else None.
+
+    Sub-seconds keep burst photos taken in the same second apart for duplicate detection.
+    """
+    wall, offset, subsec = ((v or "").strip("\x00 ") for v in (wall, offset, subsec))
+    sub = timedelta(microseconds=int(subsec[:6].ljust(6, "0"))) if subsec.isdigit() else timedelta()
     with contextlib.suppress(ValueError):
-        return datetime.strptime(wall + offset, _EXIF_FORMAT).astimezone(UTC)
+        return datetime.strptime(wall + offset, _EXIF_FORMAT).astimezone(UTC) + sub
     if lat is None or lon is None:
         return None
     try:
-        wall_as_utc = datetime.strptime(wall + "+00:00", _EXIF_FORMAT)
+        wall_as_utc = datetime.strptime(wall + "+00:00", _EXIF_FORMAT) + sub
     except ValueError:
         return None
+    town = nearest_town(lat, lon)
     if town:
         with contextlib.suppress(ZoneInfoNotFoundError, ValueError):  # bad zone name in the data: estimate instead
             return wall_as_utc.replace(tzinfo=ZoneInfo(town.tz)).astimezone(UTC)
     return wall_as_utc - timedelta(hours=lon / 15)  # same estimate as overnight detection
+
+
+def _read_taken_at(exif: Image.Exif, lat: float | None, lon: float | None) -> datetime | None:
+    exif_ifd = exif.get_ifd(ExifTags.IFD.Exif)
+    tags = (_DATETIME_ORIGINAL, _OFFSET_TIME_ORIGINAL, _SUBSEC_TIME_ORIGINAL)
+    return capture_time(*(None if exif_ifd.get(t) is None else str(exif_ifd[t]) for t in tags), lat, lon)
 
 
 def _read_taken_on(exif: Image.Exif) -> date | None:
@@ -170,7 +183,7 @@ def clean_image(original: bytes) -> CleanedImage:
         exif = img.getexif()
         lat, lon = _read_gps(exif)
         town = nearest_town(lat, lon) if lat is not None and lon is not None else None
-        taken_at = _read_taken_at(exif, lat, lon, town)
+        taken_at = _read_taken_at(exif, lat, lon)
         taken_on = _read_taken_on(exif)
         img = ImageOps.exif_transpose(img).convert("RGB")
         img.thumbnail((MAX_LONG_EDGE, MAX_LONG_EDGE), Image.Resampling.LANCZOS)  # never upscales

@@ -68,6 +68,7 @@ def _exif(
     lon: float | None = 13.4,
     date_time_original: str | None = "2026:01:14 15:30:00",
     offset_time_original: str | None = "+02:00",
+    sub_sec_time_original: str | None = None,
 ) -> Image.Exif:
     exif = Image.Exif()
     if orientation is not None:
@@ -84,6 +85,8 @@ def _exif(
         exif_ifd[0x9003] = date_time_original
     if offset_time_original is not None:
         exif_ifd[0x9011] = offset_time_original
+    if sub_sec_time_original is not None:
+        exif_ifd[0x9291] = sub_sec_time_original
     if exif_ifd:
         exif[0x8769] = exif_ifd
     return exif
