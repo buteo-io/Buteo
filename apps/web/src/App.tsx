@@ -134,7 +134,12 @@ export default function App() {
     setSidebarOpen(false);
   }, []);
 
+  // Bumped by every trip load and by leaving a trip; a load only touches the
+  // map while still latest (trip switches can overlap).
+  const tripReq = useRef(0);
+
   const resetTripSelection = useCallback(() => {
+    tripReq.current++;
     setSelectedTripId(null);
     setExpandedTripId(null);
     setPlacesFilterByTrip(false);
@@ -152,15 +157,15 @@ export default function App() {
 
   // Clears the map, re-runs overnight detection, then puts the trip's track
   // and spots on the map. Throws on failure. `quiet` skips the cooldown/race
-  // toasts. A newer call supersedes this one (resolves undefined).
-  const tripLoad = useRef(0);
+  // toasts. Resolves undefined if superseded.
   const loadTripOntoMap = async (tripId: string, quiet = false) => {
-    const loadId = ++tripLoad.current;
+    const reqId = ++tripReq.current;
     history.clear();
     map.current?.setOvernightSpots([]);
     const d = await overnightSpots.detect(tripId);
     // Stats count saved spots; best effort like the initial stats load.
     if (d.status === "updated") trips.refreshStats(tripId).catch(() => {});
+    if (reqId !== tripReq.current) return undefined;
     if (d.status === "updated" && d.created > 0) {
       showToast(t("toasts.overnightSpotsDetected", { count: d.created }));
     } else if (!quiet && d.status === "cooldown") {
@@ -169,9 +174,9 @@ export default function App() {
       showToast(t("toasts.raceLost"));
     }
     const pts = await history.loadTrip(tripId);
-    if (!pts) return pts; // a newer load replaced this trip
+    if (!pts) return undefined; // a newer history load replaced this trip
     const spots = await api.tripOvernightSpots(tripId);
-    if (loadId !== tripLoad.current) return undefined;
+    if (reqId !== tripReq.current) return undefined;
     map.current?.setOvernightSpots(spots);
     return pts;
   };
@@ -335,11 +340,14 @@ export default function App() {
               onClick={() =>
                 openModal({
                   kind: "trip",
-                  // An open trip set `range` to its own window; don't
-                  // prefill the new trip with it.
+                  // Prefill only from a history range the user is viewing:
+                  // opening a trip set `range` to that trip's window, and it
+                  // stays after leaving the trip for live mode.
                   state: {
                     mode: "create",
-                    ...(selectedTripId ? defaultRange() : range),
+                    ...(mode === "history" && !selectedTripId
+                      ? range
+                      : defaultRange()),
                   },
                 })
               }
@@ -667,6 +675,7 @@ export default function App() {
           try {
             await trips.remove(id);
             if (selectedTripId === id) {
+              tripReq.current++;
               setSelectedTripId(null);
               setPlacesFilterByTrip(false);
               history.clear();
