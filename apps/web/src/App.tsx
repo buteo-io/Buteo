@@ -435,28 +435,20 @@ export default function App() {
               else setPrefilledTripId(trip.id);
               setTab("share");
             }}
-            onAddPhotos={async (trip, photos) => {
+            onAddPhotos={async (trip, photos, onProgress) => {
               try {
-                const result = await uploadTripPhotos(trip.id, photos, (d) =>
-                  t("trips.photoPlaceName", {
-                    date: d.toLocaleDateString(i18n.language, {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    }),
-                  }),
+                const r = await uploadTripPhotos(
+                  trip.id,
+                  photos,
+                  i18n.language,
+                  onProgress,
                 );
-                if (result.placed)
-                  showToast(
-                    t("trips.photosPlaced", {
-                      placed: result.placed,
-                      created: result.created,
-                    }),
-                  );
-                if (result.rejected.length)
+                if (r.attached + r.created + r.duplicate)
+                  showToast(t("trips.photosSummary", r));
+                if (r.failed.length)
                   setErr(
-                    `${t("trips.photosRejected")} ${result.rejected
-                      .map((r) => `${r.file}: ${r.reason}`)
+                    `${t("trips.photosFailed", { count: r.failed.length })} ${r.failed
+                      .map((f) => `${f.file}: ${f.reason}`)
                       .join(" · ")}`,
                   );
               } catch (e: unknown) {

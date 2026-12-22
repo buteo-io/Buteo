@@ -22,6 +22,9 @@ import { tPopupLabel } from "../i18n";
 // so we omit it from the on-map credit.
 const OSM_ATTRIBUTION =
   '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
+// Town names in Default names come from GeoNames (CC BY 4.0, attribution required).
+const GEONAMES_ATTRIBUTION =
+  'Town names © <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>)';
 
 const STYLE = {
   version: 8,
@@ -149,8 +152,8 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
       center: [13.405, 52.52],
       zoom: 5,
       // Suppress the default attribution so we can control its content (drop
-      // the MapLibre credit, keep only the OSM line that the data license
-      // requires).
+      // the MapLibre credit, keep only the OSM and GeoNames lines that the
+      // data licenses require).
       attributionControl: false,
     });
     map.addControl(new maplibregl.NavigationControl(), "bottom-right");
@@ -161,7 +164,7 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
     map.addControl(
       new maplibregl.AttributionControl({
         compact: true,
-        customAttribution: OSM_ATTRIBUTION,
+        customAttribution: [OSM_ATTRIBUTION, GEONAMES_ATTRIBUTION],
       }),
       "bottom-right",
     );

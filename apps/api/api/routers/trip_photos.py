@@ -1,0 +1,163 @@
+"""Batch photo upload to a Trip, one photo per request.
+
+The server places each photo: it attaches it to the nearest Place on the Trip
+within ``ATTACH_RADIUS_M`` or creates a Place (category POI) at the photo's EXIF position.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, date, datetime, timedelta
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from tracker_core.analytics import haversine_km
+from tracker_core.features import Feature
+from tracker_core.store.ids import PrefixUUID
+from tracker_core.store.models import Place, PlaceMedia, User
+from tracker_core.store.models import place_trips as place_trips_t
+
+from .. import media_utils
+from ..deps import current_user, get_db, own_trip, require_feature
+from ..limiter import limiter
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+ATTACH_RADIUS_M = 200
+
+# Default name per supported UI language: the Town (or the word for photo) and the date as
+# the web app's former ``trips.photoPlaceName`` with ``toLocaleDateString(lang, {day, month: "short", year})``.
+_NAME_FORMATS = {
+    "en": (
+        "Photo",
+        "{month} {day}, {year}",
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+    ),
+    "de": (
+        "Foto",
+        "{day}. {month} {year}",
+        ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."],
+    ),
+}
+
+
+class TripPhotoOut(BaseModel):
+    status: Literal["created", "attached", "duplicate"]
+    place_id: PrefixUUID
+    media_id: PrefixUUID
+
+
+Sha256Hex = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class KnownHashesIn(BaseModel):
+    hashes: list[Sha256Hex] = Field(max_length=1000)
+
+
+class KnownHashesOut(BaseModel):
+    known: list[str]
+
+
+def default_name(day: date, accept_language: str | None, town: str | None) -> str:
+    """Default name "<Town or Photo> · <date>" in the request language (first ``Accept-Language`` tag), else English."""
+    lang = (accept_language or "").split(",")[0].split(";")[0].split("-")[0].strip().lower()
+    photo, fmt, months = _NAME_FORMATS.get(lang, _NAME_FORMATS["en"])
+    return f"{town or photo} · " + fmt.format(day=day.day, month=months[day.month - 1], year=day.year)
+
+
+@router.post("/trips/{trip_id}/photos", response_model=TripPhotoOut)
+@limiter.limit("60/minute;600/hour")  # same budget as per-Place uploads
+async def upload_trip_photo(
+    request: Request,
+    trip_id: PrefixUUID,
+    file: UploadFile = File(...),
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(require_feature(Feature.CAN_WRITE)),
+):
+    """Place one photo on the Trip; one commit, so a failure leaves no Place, row or file."""
+    trip, _device = await own_trip(db, user, trip_id)
+    cleaned = await media_utils.clean(file)
+    lat, lon = cleaned.lat, cleaned.lon
+    if lat is None or lon is None or (lat == 0 and lon == 0):  # phones write 0/0 without a fix
+        raise HTTPException(422, "photo has no GPS position")
+
+    dup = (
+        await db.execute(
+            select(PlaceMedia.public_id, Place.public_id)
+            .join(Place, Place.id == PlaceMedia.place_id)
+            .where(PlaceMedia.user_id == user.id, PlaceMedia.sha256_original == cleaned.sha256_original),
+        )
+    ).first()
+    if dup:
+        media_pid, place_pid = dup
+        return TripPhotoOut(status="duplicate", place_id=place_pid, media_id=media_pid)
+
+    trip_places = (
+        await db.scalars(
+            select(Place)
+            .join(place_trips_t, place_trips_t.c.place_id == Place.id)
+            .where(place_trips_t.c.trip_id == trip.id),
+        )
+    ).all()
+
+    def dist_m(p: Place) -> float:
+        return haversine_km(lat, lon, p.lat, p.lon) * 1000
+
+    place = min(trip_places, key=dist_m, default=None)
+    status = "attached"
+    if place is None or dist_m(place) > ATTACH_RADIUS_M:
+        # No EXIF time: the upload day, local by the same lon/15 estimate as the Capture time.
+        day = cleaned.taken_on or (datetime.now(UTC) + timedelta(hours=lon / 15)).date()
+        town = cleaned.town and cleaned.town.name
+        place = Place(
+            user_id=user.id,
+            name=default_name(day, request.headers.get("accept-language"), town),
+            place_category="POI",
+            lat=lat,
+            lon=lon,
+            trips=[trip],
+        )
+        db.add(place)
+        await db.flush()  # place.id for the media row; rolled back unless commit_new commits
+        status = "created"
+
+    m = PlaceMedia(
+        place_id=place.id,
+        user_id=user.id,
+        filename_original=file.filename or "unknown",
+        **await media_utils.store_image(place, cleaned),
+    )
+    await media_utils.commit_new(db, place, m)
+    logger.info(
+        "trip_photo_upload",
+        extra={"user_id": user.id, "trip_id": str(trip_id), "place_id": str(place.public_id), "status": status},
+    )
+    return TripPhotoOut(status=status, place_id=place.public_id, media_id=m.public_id)
+
+
+@router.post("/trips/{trip_id}/media/known-hashes", response_model=KnownHashesOut)
+@limiter.limit("60/minute;600/hour")  # one call per picked batch of up to 1000 photos
+async def known_hashes(
+    request: Request,
+    trip_id: PrefixUUID,
+    body: KnownHashesIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The input hashes already stored as an original in this user's Place media, for the upload pre-check."""
+    await own_trip(db, user, trip_id)
+    stored = set(
+        await db.scalars(
+            select(PlaceMedia.sha256_original).where(
+                PlaceMedia.user_id == user.id,
+                PlaceMedia.sha256_original.in_(body.hashes),
+            ),
+        )
+    )
+    return KnownHashesOut(known=[h for h in body.hashes if h in stored])

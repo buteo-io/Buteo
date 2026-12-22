@@ -1,10 +1,20 @@
 import { describe, it, expect, vi, beforeAll } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import i18n from "../i18n";
 
-const geo = { lat: 50, lon: 10, date: new Date("2026-07-01") };
+const geo = { lat: 50, lon: 10 };
+const TRIP = "trp_1";
 vi.mock("../utils/tripPhotos", () => ({
   readGeoTag: async (f: File) => (f.name.startsWith("gps") ? geo : null),
+  // Already stored on the server: names containing "old".
+  knownPhotos: async (tripId: string, files: File[]) =>
+    new Set(files.filter((f) => tripId === TRIP && f.name.includes("old"))),
 }));
 
 import { TripPhotosModal } from "./TripPhotosModal";
@@ -23,6 +33,7 @@ describe("TripPhotosModal", () => {
     const gps = file("gps.jpg");
     render(
       <TripPhotosModal
+        tripId={TRIP}
         tripName="Norway"
         files={[gps, file("a.jpg"), file("b.jpg")]}
         onClose={() => {}}
@@ -35,7 +46,10 @@ describe("TripPhotosModal", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Upload 1 photo" }));
     await waitFor(() =>
-      expect(onUpload).toHaveBeenCalledWith([{ file: gps, geo }]),
+      expect(onUpload).toHaveBeenCalledWith(
+        [{ file: gps, geo }],
+        expect.any(Function),
+      ),
     );
   });
 
@@ -44,6 +58,7 @@ describe("TripPhotosModal", () => {
     const gps1 = file("gps1.jpg");
     render(
       <TripPhotosModal
+        tripId={TRIP}
         tripName="Norway"
         files={[gps1, file("gps2.jpg"), file("a.jpg")]}
         onClose={() => {}}
@@ -56,7 +71,10 @@ describe("TripPhotosModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove gps2.jpg" }));
     fireEvent.click(screen.getByRole("button", { name: "Upload 1 photo" }));
     await waitFor(() =>
-      expect(onUpload).toHaveBeenCalledWith([{ file: gps1, geo }]),
+      expect(onUpload).toHaveBeenCalledWith(
+        [{ file: gps1, geo }],
+        expect.any(Function),
+      ),
     );
   });
 
@@ -64,6 +82,7 @@ describe("TripPhotosModal", () => {
     const onClose = vi.fn();
     render(
       <TripPhotosModal
+        tripId={TRIP}
         tripName="Norway"
         files={[file("a.jpg")]}
         onClose={onClose}
@@ -78,6 +97,7 @@ describe("TripPhotosModal", () => {
     const onClose = vi.fn();
     render(
       <TripPhotosModal
+        tripId={TRIP}
         tripName="Norway"
         files={[file("gps.jpg"), file("a.jpg")]}
         onClose={onClose}
@@ -91,9 +111,64 @@ describe("TripPhotosModal", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("shows upload progress as n of m", async () => {
+    let progress: (n: number, m: number) => void = () => {};
+    let finish: () => void = () => {};
+    const onUpload = vi.fn((_photos, onProgress) => {
+      progress = onProgress;
+      return new Promise<void>((r) => (finish = r));
+    });
+    render(
+      <TripPhotosModal
+        tripId={TRIP}
+        tripName="Norway"
+        files={[file("gps1.jpg"), file("gps2.jpg")]}
+        onClose={() => {}}
+        onUpload={onUpload}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Upload 2 photos" }),
+    );
+    await waitFor(() => expect(onUpload).toHaveBeenCalled());
+    act(() => progress(1, 2));
+    expect(screen.getByRole("button", { name: "Uploading 1 of 2…" }));
+    act(() => progress(2, 2));
+    expect(screen.getByRole("button", { name: "Uploading 2 of 2…" }));
+    await act(async () => finish());
+  });
+
+  it("marks already uploaded photos and leaves them out of the upload", async () => {
+    const onUpload = vi.fn().mockResolvedValue(undefined);
+    const fresh = file("gps-new.jpg");
+    render(
+      <TripPhotosModal
+        tripId={TRIP}
+        tripName="Norway"
+        files={[file("gps-old.jpg"), fresh]}
+        onClose={() => {}}
+        onUpload={onUpload}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Upload 1 photo" }),
+    );
+    expect(
+      screen.getAllByRole("img", { name: "Already uploaded" }),
+    ).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() =>
+      expect(onUpload).toHaveBeenCalledWith(
+        [{ file: fresh, geo }],
+        expect.any(Function),
+      ),
+    );
+  });
+
   it("disables upload when no photo has a location", async () => {
     render(
       <TripPhotosModal
+        tripId={TRIP}
         tripName="Norway"
         files={[file("a.jpg")]}
         onClose={() => {}}

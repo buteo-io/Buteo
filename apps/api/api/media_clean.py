@@ -16,12 +16,14 @@ import math
 import re
 import subprocess
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import anyio
 import pillow_heif
 from PIL import ExifTags, Image, ImageOps
+from tracker_core.towns import Town, nearest_town
 
 pillow_heif.register_heif_opener()
 
@@ -43,8 +45,10 @@ class CleanedImage:
     data: bytes
     sha256_original: str
     taken_at: datetime | None
+    taken_on: date | None  # local calendar date of the EXIF wall-clock time, for the Default name
     lat: float | None
     lon: float | None
+    town: Town | None  # nearest Town to the EXIF position
 
 
 def _dms_to_decimal(dms, ref: str) -> float:
@@ -65,20 +69,31 @@ def _read_gps(exif: Image.Exif) -> tuple[float | None, float | None]:
     return lat, lon
 
 
-def _read_taken_at(exif: Image.Exif, lon: float | None) -> datetime | None:
-    """Capture time in UTC: EXIF offset, else the lon/15 estimate, else None."""
+def _read_taken_at(exif: Image.Exif, lat: float | None, lon: float | None, town: Town | None) -> datetime | None:
+    """Capture time in UTC: EXIF offset, else the nearest Town's zone, else the lon/15 estimate, else None."""
     exif_ifd = exif.get_ifd(ExifTags.IFD.Exif)
     wall = str(exif_ifd.get(_DATETIME_ORIGINAL, "")).strip("\x00 ")
     offset = str(exif_ifd.get(_OFFSET_TIME_ORIGINAL, "")).strip("\x00 ")
     with contextlib.suppress(ValueError):
         return datetime.strptime(wall + offset, _EXIF_FORMAT).astimezone(UTC)
-    if lon is None:
+    if lat is None or lon is None:
         return None
     try:
         wall_as_utc = datetime.strptime(wall + "+00:00", _EXIF_FORMAT)
     except ValueError:
         return None
+    if town:
+        with contextlib.suppress(ZoneInfoNotFoundError, ValueError):  # bad zone name in the data: estimate instead
+            return wall_as_utc.replace(tzinfo=ZoneInfo(town.tz)).astimezone(UTC)
     return wall_as_utc - timedelta(hours=lon / 15)  # same estimate as overnight detection
+
+
+def _read_taken_on(exif: Image.Exif) -> date | None:
+    wall = str(exif.get_ifd(ExifTags.IFD.Exif).get(_DATETIME_ORIGINAL, "")).strip("\x00 ")
+    try:
+        return datetime.strptime(wall, "%Y:%m:%d %H:%M:%S").date()
+    except ValueError:
+        return None
 
 
 class UnreadableVideoError(ValueError):
@@ -154,7 +169,9 @@ def clean_image(original: bytes) -> CleanedImage:
         img.load()
         exif = img.getexif()
         lat, lon = _read_gps(exif)
-        taken_at = _read_taken_at(exif, lon)
+        town = nearest_town(lat, lon) if lat is not None and lon is not None else None
+        taken_at = _read_taken_at(exif, lat, lon, town)
+        taken_on = _read_taken_on(exif)
         img = ImageOps.exif_transpose(img).convert("RGB")
         img.thumbnail((MAX_LONG_EDGE, MAX_LONG_EDGE), Image.Resampling.LANCZOS)  # never upscales
         img.info.clear()  # Pillow carries XMP/ICC from info into the JPEG otherwise
@@ -166,6 +183,8 @@ def clean_image(original: bytes) -> CleanedImage:
         data=buf.getvalue(),
         sha256_original=hashlib.sha256(original).hexdigest(),
         taken_at=taken_at,
+        taken_on=taken_on,
         lat=lat,
         lon=lon,
+        town=town,
     )

@@ -1,48 +1,17 @@
-import { api, Place } from "../api";
+import { api } from "../api";
 import { errorMessage } from "./format";
 
-// Photos within this distance of an existing trip place join that place.
-const GROUP_RADIUS_M = 200;
-
-export type TripPhotoResult = {
-  placed: number;
+export type TripPhotoSummary = {
+  attached: number;
   created: number;
-  rejected: { file: string; reason: string }[];
+  duplicate: number;
+  failed: { file: string; reason: string }[];
 };
 
-export function distanceM(
-  a: { lat: number; lon: number },
-  b: { lat: number; lon: number },
-): number {
-  const rad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * rad;
-  const dLon = (b.lon - a.lon) * rad;
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
-}
-
-function nearestPlace(
-  places: Place[],
-  pos: { lat: number; lon: number },
-): Place | undefined {
-  let best: Place | undefined;
-  let bestDist = GROUP_RADIUS_M;
-  for (const p of places) {
-    const d = distanceM(p, pos);
-    if (d <= bestDist) {
-      best = p;
-      bestDist = d;
-    }
-  }
-  return best;
-}
-
-export type GeoTag = { lat: number; lon: number; date: Date };
+export type GeoTag = { lat: number; lon: number };
 export type GeoPhoto = { file: File; geo: GeoTag };
 
-/** GPS position and capture date from a photo's EXIF, or null if missing. */
+/** GPS position from a photo's EXIF, or null if missing. */
 export async function readGeoTag(file: File): Promise<GeoTag | null> {
   // Lazy: keeps exifr out of the main bundle.
   const { default: exifr } = await import("exifr");
@@ -53,49 +22,64 @@ export async function readGeoTag(file: File): Promise<GeoTag | null> {
   // Some phones write 0/0 when they have no fix.
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || (!lat && !lon))
     return null;
-  // No capture date: name the place after the upload day.
-  const date =
-    exif.DateTimeOriginal instanceof Date ? exif.DateTimeOriginal : new Date();
-  return { lat, lon, date };
+  return { lat, lon };
 }
 
-/** Place each photo at its GPS position on the given trip: attach it to the
- *  nearest trip place within GROUP_RADIUS_M, else create a new POI. Runs
- *  sequentially so photos of one batch group with each other. */
+/** The photos whose original is already stored on the server, by SHA-256.
+ *  A failed check knows nothing; the server still skips duplicates. */
+export async function knownPhotos(
+  tripId: string,
+  files: File[],
+): Promise<Set<File>> {
+  if (!files.length) return new Set();
+  try {
+    const hashes: string[] = [];
+    // One file at a time: a batch of full-size photos won't fit in memory at once.
+    for (const f of files) {
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        await f.arrayBuffer(),
+      );
+      hashes.push(
+        Array.from(new Uint8Array(digest), (b) =>
+          b.toString(16).padStart(2, "0"),
+        ).join(""),
+      );
+    }
+    const known = new Set<string>();
+    // The server takes at most 1000 hashes per request.
+    for (let i = 0; i < hashes.length; i += 1000) {
+      const r = await api.knownHashes(tripId, hashes.slice(i, i + 1000));
+      r.known.forEach((h) => known.add(h));
+    }
+    return new Set(files.filter((_, i) => known.has(hashes[i])));
+  } catch {
+    return new Set();
+  }
+}
+
+/** Upload photos one request each; the server attaches each to a nearby
+ *  Place on the Trip or creates one. Sequential so photos of one batch
+ *  group with each other. `lang` names new Places. */
 export async function uploadTripPhotos(
   tripId: string,
   photos: GeoPhoto[],
-  placeName: (date: Date) => string,
-): Promise<TripPhotoResult> {
-  // Fresh from the server: the app's place list may not be loaded yet.
-  const tripPlaces = await api.tripPlaces(tripId);
-  const result: TripPhotoResult = { placed: 0, created: 0, rejected: [] };
-  for (const { file, geo } of photos) {
-    let place = nearestPlace(tripPlaces, geo);
-    const isNew = !place;
+  lang: string,
+  onProgress?: (n: number, m: number) => void,
+): Promise<TripPhotoSummary> {
+  const summary: TripPhotoSummary = {
+    attached: 0,
+    created: 0,
+    duplicate: 0,
+    failed: [],
+  };
+  for (const [i, { file }] of photos.entries()) {
+    onProgress?.(i + 1, photos.length);
     try {
-      if (!place) {
-        place = await api.createPlace({
-          name: placeName(geo.date),
-          notes: null,
-          place_category: "POI",
-          lat: geo.lat,
-          lon: geo.lon,
-          trip_ids: [tripId],
-        });
-      }
-      await api.uploadPlaceMedia(place.id, file);
+      summary[(await api.uploadTripPhoto(tripId, file, lang)).status]++;
     } catch (e: unknown) {
-      // Don't leave an empty place behind when its first upload fails.
-      if (isNew && place) await api.deletePlace(place.id).catch(() => {});
-      result.rejected.push({ file: file.name, reason: errorMessage(e) });
-      continue;
+      summary.failed.push({ file: file.name, reason: errorMessage(e) });
     }
-    if (isNew) {
-      tripPlaces.push(place);
-      result.created++;
-    }
-    result.placed++;
   }
-  return result;
+  return summary;
 }

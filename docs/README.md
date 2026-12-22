@@ -182,6 +182,7 @@ Run commands either:
 | Command | Purpose | Example |
 |---|---|---|
 | `init-db` | Run Alembic migrations to latest (identity + all tenants, or `--tenant-id`); run by the compose `migrate` service on every `up` | `python -m tracker_core.cli.manage init-db` |
+| `import-towns` | Build the offline Town database (`DATA_DIR/towns.db`) from GeoNames `cities500` (default) or `--source <path-or-url>`; run by `migrate` only when the file is missing | `python -m tracker_core.cli.manage import-towns` |
 | `create-user --email --password` | Create user (password min 12 chars) | `python -m tracker_core.cli.manage create-user --email you@example.com --password "your-secure-password"` |
 | `reset-password --email --password` | Reset password, invalidate sessions | `python -m tracker_core.cli.manage reset-password --email you@example.com --password "your-secure-password"` |
 | `create-device --email --imei --name` | Register tracker device for user | `python -m tracker_core.cli.manage create-device --email you@example.com --imei 123456789012345 --name "Camper"` |

@@ -39,6 +39,7 @@ from .routers import (
     positions,
     public_share,
     share_links,
+    trip_photos,
     trips,
 )
 
@@ -145,6 +146,7 @@ def create_app() -> FastAPI:
     app.include_router(places.router, tags=["places"])
     app.include_router(analytics.router, tags=["analytics"])
     app.include_router(trips.router, tags=["trips"])
+    app.include_router(trip_photos.router, tags=["trips"])
     app.include_router(overnight_spots.router, tags=["overnight-spots"])
     app.include_router(share_links.router, tags=["share-links"])
     app.include_router(public_share.router, tags=["public"])

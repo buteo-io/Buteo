@@ -1,11 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { Place } from "../api";
 
 const api = vi.hoisted(() => ({
-  tripPlaces: vi.fn(),
-  createPlace: vi.fn(),
-  uploadPlaceMedia: vi.fn(),
-  deletePlace: vi.fn(),
+  uploadTripPhoto: vi.fn(),
+  knownHashes: vi.fn(),
 }));
 vi.mock("../api", () => ({ api }));
 
@@ -15,58 +12,23 @@ vi.mock("exifr", () => ({
   default: { parse: async (f: File) => exif[f.name] },
 }));
 
-import { distanceM, readGeoTag, uploadTripPhotos } from "./tripPhotos";
+import { knownPhotos, readGeoTag, uploadTripPhotos } from "./tripPhotos";
 
 const TRIP = "trp_1";
-// ~111 m per 0.001° latitude.
-const at = (lat: number, lon = 10) => ({
-  latitude: lat,
-  longitude: lon,
-  DateTimeOriginal: new Date("2026-07-01T12:00:00Z"),
-});
+const at = (lat: number, lon = 10) => ({ latitude: lat, longitude: lon });
 const file = (name: string) => new File(["x"], name, { type: "image/jpeg" });
-const place = (id: string, lat: number): Place => ({
-  id,
-  name: id,
-  lat,
-  lon: 10,
-  notes: null,
-  place_category: "Camping",
-  trip_ids: [TRIP],
-});
-// Reads each file's GeoTag like the preview does, then uploads.
-const run = async (files: File[], places: Place[] = []) => {
-  api.tripPlaces.mockResolvedValue(places);
-  const photos = [];
-  for (const f of files) photos.push({ file: f, geo: (await readGeoTag(f))! });
-  return uploadTripPhotos(TRIP, photos, () => "Photo");
-};
+const photos = (...names: string[]) =>
+  names.map((n) => ({ file: file(n), geo: { lat: 50, lon: 10 } }));
 
 beforeEach(() => {
   vi.resetAllMocks();
   for (const k of Object.keys(exif)) delete exif[k];
-  let n = 0;
-  api.createPlace.mockImplementation(async (b) => ({ ...b, id: `new${++n}` }));
-  api.uploadPlaceMedia.mockResolvedValue({});
-  api.deletePlace.mockResolvedValue(undefined);
-});
-
-describe("distanceM", () => {
-  it("is ~111 m per 0.001° latitude", () => {
-    expect(
-      distanceM({ lat: 50, lon: 10 }, { lat: 50.001, lon: 10 }),
-    ).toBeCloseTo(111.2, 0);
-  });
 });
 
 describe("readGeoTag", () => {
-  it("returns position and date", async () => {
+  it("returns the position", async () => {
     exif["a.jpg"] = at(50);
-    expect(await readGeoTag(file("a.jpg"))).toEqual({
-      lat: 50,
-      lon: 10,
-      date: new Date("2026-07-01T12:00:00Z"),
-    });
+    expect(await readGeoTag(file("a.jpg"))).toEqual({ lat: 50, lon: 10 });
   });
 
   it("is null without GPS or with 0/0", async () => {
@@ -77,74 +39,104 @@ describe("readGeoTag", () => {
 });
 
 describe("uploadTripPhotos", () => {
-  it("attaches to the nearest trip place within 200 m, any category", async () => {
-    exif["a.jpg"] = at(50.0015);
-    const r = await run(
-      [file("a.jpg")],
-      [place("far", 50), place("near", 50.002)],
-    );
-    expect(api.tripPlaces).toHaveBeenCalledWith(TRIP);
-    expect(api.createPlace).not.toHaveBeenCalled();
-    expect(api.uploadPlaceMedia).toHaveBeenCalledWith("near", expect.any(File));
-    expect(r).toEqual({ placed: 1, created: 0, rejected: [] });
-  });
-
-  it("creates a POI linked to the trip when nothing is within 200 m", async () => {
-    exif["a.jpg"] = at(50.0025);
-    const r = await run([file("a.jpg")], [place("p", 50)]);
-    expect(api.createPlace).toHaveBeenCalledWith({
-      name: "Photo",
-      notes: null,
-      place_category: "POI",
-      lat: 50.0025,
-      lon: 10,
-      trip_ids: [TRIP],
-    });
-    expect(api.uploadPlaceMedia).toHaveBeenCalledWith("new1", expect.any(File));
-    expect(r.created).toBe(1);
-  });
-
-  it("groups photos of one batch around the first photo's point", async () => {
-    exif["a.jpg"] = at(50);
-    exif["b.jpg"] = at(50.0015); // 167 m from a -> joins
-    exif["c.jpg"] = at(50.003); // 333 m from a -> new place
-    const r = await run([file("a.jpg"), file("b.jpg"), file("c.jpg")]);
-    expect(api.uploadPlaceMedia.mock.calls.map((c) => c[0])).toEqual([
-      "new1",
-      "new1",
-      "new2",
+  it("sends one request per photo, in order, in the UI language", async () => {
+    api.uploadTripPhoto.mockResolvedValue({ status: "created" });
+    await uploadTripPhotos(TRIP, photos("a.jpg", "b.jpg", "c.jpg"), "de");
+    expect(
+      api.uploadTripPhoto.mock.calls.map(([trip, f, lang]) => [
+        trip,
+        f.name,
+        lang,
+      ]),
+    ).toEqual([
+      [TRIP, "a.jpg", "de"],
+      [TRIP, "b.jpg", "de"],
+      [TRIP, "c.jpg", "de"],
     ]);
-    expect(r).toEqual({ placed: 3, created: 2, rejected: [] });
   });
 
-  it("removes a just-created place when its upload fails", async () => {
-    exif["a.jpg"] = at(50);
-    api.uploadPlaceMedia.mockRejectedValue(new Error("too big"));
-    const r = await run([file("a.jpg")]);
-    expect(api.deletePlace).toHaveBeenCalledWith("new1");
-    expect(r).toEqual({
-      placed: 0,
-      created: 0,
-      rejected: [{ file: "a.jpg", reason: "too big" }],
-    });
+  it("waits for each upload before starting the next", async () => {
+    let release: () => void = () => {};
+    api.uploadTripPhoto.mockImplementationOnce(
+      () => new Promise((r) => (release = () => r({ status: "created" }))),
+    );
+    api.uploadTripPhoto.mockResolvedValue({ status: "attached" });
+    const done = uploadTripPhotos(TRIP, photos("a.jpg", "b.jpg"), "en");
+    await Promise.resolve();
+    expect(api.uploadTripPhoto).toHaveBeenCalledTimes(1);
+    release();
+    await done;
+    expect(api.uploadTripPhoto).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps going after a failed upload without reusing the deleted place", async () => {
-    exif["a.jpg"] = at(50);
-    exif["b.jpg"] = at(50);
-    api.uploadPlaceMedia
-      .mockRejectedValueOnce(new Error("429"))
-      .mockResolvedValue({});
-    const r = await run([file("a.jpg"), file("b.jpg")]);
-    expect(api.deletePlace).toHaveBeenCalledWith("new1");
-    expect(api.uploadPlaceMedia).toHaveBeenLastCalledWith(
-      "new2",
-      expect.any(File),
+  it("reports progress as n of m", async () => {
+    api.uploadTripPhoto.mockResolvedValue({ status: "created" });
+    const onProgress = vi.fn();
+    await uploadTripPhotos(TRIP, photos("a", "b", "c"), "en", onProgress);
+    expect(onProgress.mock.calls).toEqual([
+      [1, 3],
+      [2, 3],
+      [3, 3],
+    ]);
+  });
+
+  it("counts each status and keeps going after a failure", async () => {
+    api.uploadTripPhoto
+      .mockResolvedValueOnce({ status: "created" })
+      .mockResolvedValueOnce({ status: "attached" })
+      .mockRejectedValueOnce(new Error("photo has no GPS position"))
+      .mockResolvedValueOnce({ status: "attached" })
+      .mockResolvedValueOnce({ status: "duplicate" });
+    const r = await uploadTripPhotos(
+      TRIP,
+      photos("a", "b", "c", "d", "e"),
+      "en",
     );
     expect(r).toEqual({
-      placed: 1,
+      attached: 2,
       created: 1,
-      rejected: [{ file: "a.jpg", reason: "429" }],
+      duplicate: 1,
+      failed: [{ file: "c", reason: "photo has no GPS position" }],
     });
+  });
+});
+
+describe("knownPhotos", () => {
+  // jsdom's File lacks arrayBuffer(), which browsers have.
+  const withBytes = (text: string) =>
+    Object.assign(file(`${text}.jpg`), {
+      arrayBuffer: async () => new TextEncoder().encode(text).buffer,
+    });
+  // SHA-256 of "x" and "y".
+  const HX = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
+  const HY = "a1fce4363854ff888cff4b8e7875d600c2682390412a8cf79b37d0b11148b0fa";
+
+  it("asks the server by SHA-256 and returns the photos it already has", async () => {
+    api.knownHashes.mockResolvedValue({ known: [HX] });
+    const x = withBytes("x");
+    const y = withBytes("y");
+    expect(await knownPhotos(TRIP, [x, y])).toEqual(new Set([x]));
+    expect(api.knownHashes).toHaveBeenCalledWith(TRIP, [HX, HY]);
+  });
+
+  it("asks in requests of at most 1000 hashes", async () => {
+    api.knownHashes.mockResolvedValue({ known: [] });
+    await knownPhotos(
+      TRIP,
+      Array.from({ length: 1001 }, () => withBytes("x")),
+    );
+    expect(api.knownHashes.mock.calls.map(([, h]) => h.length)).toEqual([
+      1000, 1,
+    ]);
+  });
+
+  it("knows nothing when the check fails", async () => {
+    api.knownHashes.mockRejectedValue(new Error("offline"));
+    expect(await knownPhotos(TRIP, [file("a.jpg")])).toEqual(new Set());
+  });
+
+  it("skips the request without photos", async () => {
+    expect(await knownPhotos(TRIP, [])).toEqual(new Set());
+    expect(api.knownHashes).not.toHaveBeenCalled();
   });
 });

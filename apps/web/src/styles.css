@@ -1115,7 +1115,8 @@ select:focus {
   font-size: 11px;
   word-break: break-all;
 }
-.photo-grid li.no-geo img {
+.photo-grid li.no-geo img,
+.photo-grid li.known img {
   opacity: 0.4;
 }
 .photo-geo-badge {
@@ -1131,6 +1132,10 @@ select:focus {
   font-size: 13px;
   display: grid;
   place-items: center;
+}
+
+.photo-known-badge {
+  background: var(--good);
 }
 
 /* Camera badge on markers that have media attached. */

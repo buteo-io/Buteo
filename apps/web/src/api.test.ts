@@ -89,6 +89,15 @@ describe("request shape", () => {
     expect((init.body as FormData).get("file")).toBeInstanceOf(File);
   });
 
+  it("trip photo uploads send the UI language", async () => {
+    const f = stubFetch(() => Response.json({ status: "created" }));
+    await api.uploadTripPhoto("t1", new File(["x"], "a.jpg"), "de");
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/trips/t1/photos");
+    expect(init.headers).toEqual({ "Accept-Language": "de" });
+    expect((init.body as FormData).get("file")).toBeInstanceOf(File);
+  });
+
   it("GPX export returns a blob and surfaces API errors", async () => {
     const f = stubFetch(() => new Response("<gpx/>"));
     const blob = await api.exportTripGpx("t1", true);

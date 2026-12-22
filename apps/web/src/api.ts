@@ -22,10 +22,16 @@ async function http<T>(path: string, init?: RequestInit): Promise<T> {
   return (await r.json()) as T;
 }
 
-function upload<T>(path: string, file: File): Promise<T> {
+function upload<T>(
+  path: string,
+  file: File,
+  headers?: Record<string, string>,
+): Promise<T> {
   const body = new FormData();
   body.append("file", file);
-  return raw(path, { method: "POST", body }).then((r) => r.json());
+  return raw(path, { method: "POST", body, ...(headers && { headers }) }).then(
+    (r) => r.json(),
+  );
 }
 
 // Hard ceiling enforced by the backend on analytics + export endpoints
@@ -107,6 +113,12 @@ export type Place = {
   trip_ids: string[];
   // media attached to this place
   media?: Media[];
+};
+
+export type TripPhotoResult = {
+  status: "created" | "attached" | "duplicate";
+  place_id: string;
+  media_id: string;
 };
 
 export type Media = {
@@ -222,6 +234,16 @@ export const api = {
   tripStats: (id: string) => http<TripStats>(`/trips/${id}/stats`),
   tripPositions: (id: string) => http<Position[]>(`/trips/${id}/positions`),
   tripPlaces: (id: string) => http<Place[]>(`/trips/${id}/places`),
+  // `lang` picks the language of a new Place's Default name.
+  uploadTripPhoto: (tripId: string, file: File, lang: string) =>
+    upload<TripPhotoResult>(`/trips/${tripId}/photos`, file, {
+      "Accept-Language": lang,
+    }),
+  knownHashes: (tripId: string, hashes: string[]) =>
+    http<{ known: string[] }>(`/trips/${tripId}/media/known-hashes`, {
+      method: "POST",
+      body: JSON.stringify({ hashes }),
+    }),
   tripOvernightSpots: (id: string) =>
     http<OvernightSpot[]>(`/trips/${id}/overnight-spots`),
   detectTripOvernightSpots: (id: string) =>
