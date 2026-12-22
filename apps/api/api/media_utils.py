@@ -227,7 +227,7 @@ async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
     try:
         size_bytes = await save_upload_file(upload, dest, max_mb * 1024 * 1024, mime)
     except BaseException:
-        _remove_new(dest)  # 413 mid-stream would otherwise leave a partial file
+        remove_new(dest)  # 413 mid-stream would otherwise leave a partial file
         raise
     return {
         "filename_original": upload.filename or "unknown",
@@ -273,7 +273,7 @@ async def store_image(owner: MediaOwner, cleaned: media_clean.CleanedImage) -> d
     try:
         await anyio.to_thread.run_sync(dest.write_bytes, cleaned.data)
     except BaseException:
-        _remove_new(dest)
+        remove_new(dest)
         raise
     return {
         "filename_stored": stored,
@@ -325,7 +325,7 @@ async def store_video(owner: MediaOwner, src: Path, mime: str) -> dict[str, Any]
     try:
         taken_at, lat, lon = await media_clean.clean_video(src, dest)
     except BaseException:
-        _remove_new(dest)
+        remove_new(dest)
         raise
     return {
         "filename_stored": stored,
@@ -360,14 +360,14 @@ async def commit_new(db: AsyncSession, owner: MediaOwner, media: Media) -> None:
     try:
         await db.commit()
     except Exception as exc:  # not BaseException: cancelled after COMMIT, an orphan file beats a missing one
-        _remove_new(dest)
+        remove_new(dest)
         if isinstance(exc, IntegrityError) and "sha256" in str(exc.orig):  # SQLite names the column, Postgres the index
             await db.rollback()
             raise HTTPException(409, "duplicate: this file is already uploaded") from None
         raise
 
 
-def _remove_new(dest: Path) -> None:
+def remove_new(dest: Path) -> None:
     """Drop a just-written file, and its owner folder if that is now empty."""
     dest.unlink(missing_ok=True)
     with contextlib.suppress(OSError):

@@ -18,7 +18,7 @@ from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.analytics import haversine_km
 from tracker_core.features import Feature
-from tracker_core.store.ids import PrefixUUID
+from tracker_core.store.ids import PrefixUUID, gen_public_id
 from tracker_core.store.models import Place, PlaceMedia, Trip, User
 from tracker_core.store.models import place_trips as place_trips_t
 from tracker_core.towns import nearest_town
@@ -112,6 +112,7 @@ async def upload_trip_photo(
     """Place one photo or video on the Trip; one commit, so a failure leaves no Place, row or file."""
     trip, _device = await own_trip(db, user, trip_id)
     if file.content_type in media_utils.ALLOWED_VIDEO_MIMES:
+        # Inside the block so ffmpeg errors become 400/503; HTTPExceptions pass through.
         async with media_utils.spool_video(file, user.id) as (src, sha256):
             taken_at, lat, lon = await media_clean.probe_video(src)
 
@@ -150,7 +151,7 @@ async def _place_on_trip(
 ) -> TripPhotoOut:
     """Attach the medium to the nearest Place on the Trip or create one; ``store`` writes its file."""
     if lat is None or lon is None or (lat == 0 and lon == 0):  # phones write 0/0 without a fix
-        raise HTTPException(422, "photo has no GPS position")
+        raise HTTPException(422, "no GPS position in this photo or video")
 
     dup = (
         await db.execute(
@@ -182,6 +183,7 @@ async def _place_on_trip(
         day = taken_on or ((taken_at or datetime.now(UTC)) + timedelta(hours=lon / 15)).date()
         town = await anyio.to_thread.run_sync(nearest_town, lat, lon)
         place = Place(
+            public_id=gen_public_id(prefix="plc"),  # the folder name, before the INSERT
             user_id=user.id,
             name=default_name(day, request.headers.get("accept-language"), town and town.name),
             place_category="POI",
@@ -189,16 +191,18 @@ async def _place_on_trip(
             lon=lon,
             trips=[trip],
         )
-        db.add(place)
-        await db.flush()  # place.id for the media row; rolled back unless commit_new commits
         status = "created"
 
-    m = PlaceMedia(
-        place_id=place.id,
-        user_id=user.id,
-        filename_original=file.filename or "unknown",
-        **await store(place),
-    )
+    # File before the Place's INSERT: a video's ffmpeg run must not hold SQLite's write lock.
+    m = PlaceMedia(user_id=user.id, filename_original=file.filename or "unknown", **await store(place))
+    if status == "created":
+        db.add(place)
+        try:
+            await db.flush()  # place.id for the media row; rolled back unless commit_new commits
+        except Exception:
+            media_utils.remove_new(media_utils.path(place, m))
+            raise
+    m.place_id = place.id
     await media_utils.commit_new(db, place, m)
     logger.info(
         "trip_photo_upload",

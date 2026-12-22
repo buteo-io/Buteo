@@ -105,7 +105,9 @@ describe("uploadTripPhotos", () => {
     api.uploadTripPhoto
       .mockResolvedValueOnce({ status: "created" })
       .mockResolvedValueOnce({ status: "attached" })
-      .mockRejectedValueOnce(new Error("photo has no GPS position"))
+      .mockRejectedValueOnce(
+        new Error("no GPS position in this photo or video"),
+      )
       .mockResolvedValueOnce({ status: "attached" })
       .mockResolvedValueOnce({ status: "duplicate" });
     const r = await uploadTripPhotos(
@@ -117,7 +119,7 @@ describe("uploadTripPhotos", () => {
       attached: 2,
       created: 1,
       duplicate: 1,
-      failed: [{ file: "c", reason: "photo has no GPS position" }],
+      failed: [{ file: "c", reason: "no GPS position in this photo or video" }],
     });
   });
 });

@@ -17,6 +17,8 @@ type Props = {
 };
 
 const isVideo = (f: File) => f.type.startsWith("video/");
+// shortcut: videos get no "no location" / "already uploaded" badge before upload;
+// the server rejects or skips them. Upgrade if users upload many unlocated videos.
 
 /** Preview picked photos and videos, flag the photos without GPS and the ones
  *  already uploaded, let the user drop or enlarge single files, upload on confirm.

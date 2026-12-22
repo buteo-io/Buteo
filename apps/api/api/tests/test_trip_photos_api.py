@@ -15,6 +15,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from api import media_clean
 from click.testing import CliRunner
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -239,6 +240,20 @@ async def test_rejects_video_without_gps(authed, account, data_dir, tmp_path):
     assert r.status_code == 422
     assert await _counts(account) == (0, 0)
     assert _files(data_dir) == []
+
+
+@needs_ffmpeg
+async def test_failed_video_rewrap_leaves_nothing_behind(authed, account, data_dir, monkeypatch):
+    async def broken(src, dest):
+        dest.write_bytes(b"partial")
+        raise media_clean.UnreadableVideoError("boom")
+
+    monkeypatch.setattr(media_clean, "clean_video", broken)
+    trip = await _trip(authed, account)
+    r = await _post_video(authed, trip, MOV)
+    assert r.status_code == 400
+    assert await _counts(account) == (0, 0)
+    assert list(data_dir.glob("uploads/*/*")) == []
 
 
 async def test_failed_file_write_leaves_nothing_behind(authed, account, data_dir, monkeypatch):
