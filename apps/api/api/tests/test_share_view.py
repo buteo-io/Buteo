@@ -46,6 +46,7 @@ def _media(model, owner_field: str, owner_id: int, user_id: int):
         media_type="image",
         mime_type="image/png",
         size_bytes=1,
+        created_at=datetime.now(UTC) - timedelta(days=5),  # before the delay cutoff
     )
 
 

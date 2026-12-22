@@ -1,6 +1,6 @@
 """Media storage for place and overnight-spot attachments.
 
-Validation (MIME, magic bytes, size), on-disk layout
+Validation (MIME, magic bytes, size), image and video cleaning (``media_clean``), on-disk layout
 (``data_dir/uploads/{user_id}/{owner_public_id}/{filename_stored}``) and
 file removal live here. Routers only resolve ownership, call ``save`` /
 ``path`` / ``delete`` / ``purge`` and shape responses. Callers must invoke
@@ -11,14 +11,18 @@ row via ``commit_new`` so a failed commit removes the just-saved file.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import shutil
+import tempfile
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 import anyio
 from fastapi import HTTPException, UploadFile
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.models import (
@@ -27,6 +31,8 @@ from tracker_core.store.models import (
     Place,
     PlaceMedia,
 )
+
+from . import media_clean
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +72,7 @@ MAGIC_BYTES = {
     "image/heic": b"ftyp",
     "image/heif": b"ftyp",
     "video/mp4": b"ftyp",
-    "video/quicktime": b"moov",
+    "video/quicktime": b"ftyp",
     "video/x-msvideo": b"RIFF",
     "audio/mpeg": b"ID3",
     "audio/mp3": b"ID3",
@@ -94,6 +100,25 @@ def validate_magic_bytes(content: bytes, mime_type: str) -> bool:
     return content.startswith(magic)
 
 
+async def _read_chunks(file: UploadFile, max_size: int, mime_type: str) -> AsyncIterator[bytes]:
+    """Yield ``file`` in chunks; the first chunk is checked against ``mime_type`` magic bytes.
+
+    Raises HTTPException 400 for empty file or magic-byte mismatch, 413 for oversize.
+    """
+    chunk = await file.read(CHUNK_SIZE)
+    if not chunk:
+        raise HTTPException(400, "empty file")
+    if not validate_magic_bytes(chunk, mime_type):
+        raise HTTPException(400, "file content does not match declared type")
+    total = 0
+    while chunk:
+        total += len(chunk)
+        if total > max_size:
+            raise HTTPException(413, f"file too large (max {max_size // (1024 * 1024)}MB)")
+        yield chunk
+        chunk = await file.read(CHUNK_SIZE)
+
+
 async def save_upload_file(
     file: UploadFile,
     dest: Path,
@@ -118,35 +143,15 @@ async def save_upload_file(
     Raises:
         HTTPException: 400 for empty file or magic-byte mismatch, 413 for oversize.
     """
-    first_chunk = await file.read(CHUNK_SIZE)
-    if not first_chunk:
-        raise HTTPException(400, "empty file")
-    if not validate_magic_bytes(first_chunk, mime_type):
-        raise HTTPException(400, "file content does not match declared type")
-
-    bytes_written = len(first_chunk)
-    if bytes_written > max_size:
-        raise HTTPException(
-            413,
-            f"file too large (max {max_size // (1024 * 1024)}MB)",
-        )
-
+    chunks = _read_chunks(file, max_size, mime_type)
+    first = await anext(chunks)
     dest.parent.mkdir(parents=True, exist_ok=True)
+    bytes_written = len(first)
     with dest.open("wb") as f:
-        await anyio.to_thread.run_sync(f.write, first_chunk)
-
-        while True:
-            chunk = await file.read(CHUNK_SIZE)
-            if not chunk:
-                break
+        await anyio.to_thread.run_sync(f.write, first)
+        async for chunk in chunks:
             bytes_written += len(chunk)
-            if bytes_written > max_size:
-                raise HTTPException(
-                    413,
-                    f"file too large (max {max_size // (1024 * 1024)}MB)",
-                )
             await anyio.to_thread.run_sync(f.write, chunk)
-
     return bytes_written
 
 
@@ -201,7 +206,7 @@ async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
     """Validate and write ``upload`` into ``owner``'s folder.
 
     Returns the media row fields (everything except the owner FKs).
-    Raises HTTPException 400 (bad type / content, empty) or 413 (oversize).
+    Raises HTTPException 400 (bad type / content, empty), 413 (oversize) or 507 (disk low).
     """
     mime = upload.content_type
     if mime not in ALLOWED_MIMES:
@@ -212,6 +217,12 @@ async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
         media_type, max_mb = "video", AppConfig.max_video_size_mb
     else:
         media_type, max_mb = "audio", AppConfig.max_audio_size_mb
+    _check_free_disk(upload.size or 0)
+
+    if media_type == "image":
+        return await _save_cleaned_image(owner, upload, max_mb * 1024 * 1024, mime)
+    if media_type == "video":
+        return await _save_cleaned_video(owner, upload, max_mb * 1024 * 1024, mime)
 
     stored = f"{uuid.uuid4()}.{EXTENSIONS.get(mime, 'bin')}"
     dest = _file_path(owner, stored)
@@ -229,14 +240,116 @@ async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
     }
 
 
+def _check_free_disk(upload_size: int) -> None:
+    """Raise 507 if storing ``upload_size`` bytes would leave less than ``MIN_FREE_DISK_MB`` free."""
+    # shortcut: soft guard on the raw upload size; concurrent uploads can each pass, and Starlette's
+    # temp spool may already sit on this volume. Upgrade to reserved space if the margin proves too thin.
+    free = shutil.disk_usage(AppConfig.data_dir or "/data").free
+    if free - upload_size < AppConfig.min_free_disk_mb * 1024 * 1024:
+        raise HTTPException(507, "not enough free disk space on the server to store this upload")
+
+
+async def _save_cleaned_image(owner: MediaOwner, upload: UploadFile, max_size: int, mime: str) -> dict[str, Any]:
+    """Store only the cleaned JPEG (ADR 0001); the original never touches disk."""
+    original = b"".join([chunk async for chunk in _read_chunks(upload, max_size, mime)])
+    try:
+        fields = await _store_image(owner, original)
+    except media_clean.UnreadableImageError:
+        raise HTTPException(400, "could not read image") from None
+    return {"filename_original": upload.filename or "unknown", **fields}
+
+
+async def _store_image(owner: MediaOwner, original: bytes) -> dict[str, Any]:
+    """Write the cleaned JPEG of ``original`` under a new name. Raises ``UnreadableImageError``."""
+    cleaned = await anyio.to_thread.run_sync(media_clean.clean_image, original)
+    stored = f"{uuid.uuid4()}.jpg"
+    dest = _file_path(owner, stored)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        await anyio.to_thread.run_sync(dest.write_bytes, cleaned.data)
+    except BaseException:
+        _remove_new(dest)
+        raise
+    return {
+        "filename_stored": stored,
+        "media_type": "image",
+        "mime_type": "image/jpeg",
+        "size_bytes": len(cleaned.data),
+        "taken_at": cleaned.taken_at,
+        "lat": cleaned.lat,
+        "lon": cleaned.lon,
+        "sha256_original": cleaned.sha256_original,
+    }
+
+
+async def _save_cleaned_video(owner: MediaOwner, upload: UploadFile, max_size: int, mime: str) -> dict[str, Any]:
+    """Store only the re-wrapped video (ADR 0001); the original lives in a temp file until ffmpeg is done."""
+    sha = hashlib.sha256()
+    # Same temp dir Starlette already spools the upload to; deleted on exit, also on failure.
+    with tempfile.NamedTemporaryFile(suffix=f".{EXTENSIONS[mime]}") as original:
+        async for chunk in _read_chunks(upload, max_size, mime):
+            sha.update(chunk)
+            await anyio.to_thread.run_sync(original.write, chunk)
+        original.flush()
+        try:
+            fields = await _store_video(owner, Path(original.name), mime)
+        except media_clean.FfmpegMissingError:
+            raise HTTPException(503, "video uploads unavailable: ffmpeg is not installed on the server") from None
+        except media_clean.UnreadableVideoError as exc:
+            logger.warning("video_clean_failed", extra={"user_id": owner.user_id, "error": str(exc)[:500]})
+            raise HTTPException(400, "could not read video") from None
+    return {"filename_original": upload.filename or "unknown", **fields, "sha256_original": sha.hexdigest()}
+
+
+async def _store_video(owner: MediaOwner, src: Path, mime: str) -> dict[str, Any]:
+    """Write ``src`` re-wrapped without metadata under a new name (no hash).
+
+    Raises ``FfmpegMissingError`` / ``UnreadableVideoError``.
+    """
+    stored = f"{uuid.uuid4()}.{EXTENSIONS[mime]}"
+    dest = _file_path(owner, stored)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        taken_at, lat, lon = await media_clean.clean_video(src, dest)
+    except BaseException:
+        _remove_new(dest)
+        raise
+    return {
+        "filename_stored": stored,
+        "media_type": "video",
+        "mime_type": mime,
+        "size_bytes": dest.stat().st_size,
+        "taken_at": taken_at,
+        "lat": lat,
+        "lon": lon,
+    }
+
+
+async def clean_stored(owner: MediaOwner, media: Media) -> dict[str, Any]:
+    """Backfill: write a cleaned copy of a legacy (uncleaned) file next to it; return the new row fields.
+
+    The legacy file stays until the caller has committed the new fields, then ``delete``s it, so the
+    row always points at a complete file. Raises the ``media_clean`` errors and ``OSError``.
+    """
+    src = path(owner, media)
+    if media.media_type == "image":
+        return await _store_image(owner, await anyio.to_thread.run_sync(src.read_bytes))
+    with src.open("rb") as f:
+        sha = (await anyio.to_thread.run_sync(hashlib.file_digest, f, "sha256")).hexdigest()
+    return {**await _store_video(owner, src, media.mime_type), "sha256_original": sha}
+
+
 async def commit_new(db: AsyncSession, owner: MediaOwner, media: Media) -> None:
     """Add and commit a row whose file ``save`` just wrote; drop the file if the commit fails."""
     dest = path(owner, media)  # before commit: a failed commit expires ``owner``
     db.add(media)
     try:
         await db.commit()
-    except Exception:  # not BaseException: cancelled after COMMIT, an orphan file beats a missing one
+    except Exception as exc:  # not BaseException: cancelled after COMMIT, an orphan file beats a missing one
         _remove_new(dest)
+        if isinstance(exc, IntegrityError) and "sha256" in str(exc.orig):  # SQLite names the column, Postgres the index
+            await db.rollback()
+            raise HTTPException(409, "duplicate: this file is already uploaded") from None
         raise
 
 

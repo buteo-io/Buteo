@@ -3,8 +3,8 @@
 ``resolve`` turns a share token into a :class:`ShareView`: link lookup,
 active check and password gate. The view fixes the effective time window
 (trip bounds, share range, delay cutoff) once and exposes only data that is
-already selected, cut off and blurred. ``can_serve`` is the single rule for
-whether a place / spot (and so its media) may be shown.
+already selected, cut off and blurred. ``can_serve`` is the selection / spot
+rule for owners; ``media_visible`` is the time rule every medium must also pass.
 """
 
 from __future__ import annotations
@@ -219,17 +219,27 @@ class ShareView:
         return _degrade_coordinate(lon, meters, lat=lat), _degrade_coordinate(lat, meters)
 
     def can_serve(self, owner: MediaOwner) -> bool:
-        """Selected place, or selected spot whose last stay is not after the window end."""
+        """Selected place, or selected spot whose last stay is not after the window end.
+
+        Not the whole rule: media must also pass ``media_visible``, and ``places()`` hides Places without visible media.
+        """
         if isinstance(owner, Place):
             return any(p.id == owner.id for p in self.link.selected_places)
         if not any(s.id == owner.id for s in self.link.selected_overnight_spots):
             return False
-        return owner.last_stay_at is None or align_tz(owner.last_stay_at, self.end) <= self.end
+        return owner.last_stay_at is None or self._not_after_end(owner.last_stay_at)
+
+    def _not_after_end(self, at: datetime) -> bool:
+        return align_tz(at, self.end) <= self.end
+
+    def media_visible(self, media: Media) -> bool:
+        """Capture time (upload time if unknown) is not after the window end."""
+        return self._not_after_end(media.taken_at or media.created_at)
 
     async def media(self, media_id: PrefixUUID) -> tuple[Media, MediaOwner] | None:
         """Media row + owner if this link may serve it, else ``None``."""
         media, owner = await resolve_media_owner(self.db, media_id, share_link_id=self.link.id)
-        if media is None or owner is None or not self.can_serve(owner):
+        if media is None or owner is None or not self.can_serve(owner) or not self.media_visible(media):
             return None
         return media, owner
 
@@ -250,6 +260,11 @@ class ShareView:
         media = await self._media_by(PlaceMedia, PlaceMedia.place_id, [p.id for p in places])
         out = []
         for place in places:
+            all_media = media.get(place.id, [])
+            shown = [m for m in all_media if self.media_visible(m)]
+            # A Place appears with its first visible medium; one without media by its own age.
+            if not (shown if all_media else self._not_after_end(place.created_at)):
+                continue
             lon, lat = self._blur(place.lon, place.lat)
             out.append(
                 PublicPlaceOut(
@@ -260,8 +275,7 @@ class ShareView:
                     lat=lat,
                     place_category=place.place_category,
                     media=[
-                        PublicMediaOut(id=m.public_id, media_type=m.media_type, mime_type=m.mime_type)
-                        for m in media.get(place.id, [])
+                        PublicMediaOut(id=m.public_id, media_type=m.media_type, mime_type=m.mime_type) for m in shown
                     ],
                 ),
             )
@@ -284,6 +298,7 @@ class ShareView:
                     media=[
                         PublicMediaOut(id=m.public_id, media_type=m.media_type, mime_type=m.mime_type)
                         for m in media.get(spot.id, [])
+                        if self.media_visible(m)
                     ],
                 ),
             )

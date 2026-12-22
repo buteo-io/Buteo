@@ -16,6 +16,7 @@ Buteo uses a monorepo structure:
 
 - [Docker](https://www.docker.com/) and [Docker Compose](https://docs.docker.com/compose/)
 - Python 3.11+ (for local CLI / tests; CI uses 3.11, Docker images 3.12)
+- ffmpeg (video uploads and their tests; included in the API Docker image)
 - Node.js 22 & npm (for local frontend dev; matches CI)
 
 ### Docker Dev Workflow (Recommended)

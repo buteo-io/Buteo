@@ -11,19 +11,28 @@ import httpx
 import pytest
 from api import media_utils
 from fastapi import HTTPException, UploadFile
+from PIL import Image
 from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 from tracker_core.internal.appctx.config import AppConfig
-from tracker_core.store.models import OvernightSpot, Trip
+from tracker_core.store.models import (
+    OvernightSpot,
+    OvernightSpotMedia,
+    PlaceMedia,
+    Trip,
+)
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account
 
 pytestmark = pytest.mark.asyncio
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+_buf = io.BytesIO()
+Image.new("RGB", (1, 1)).save(_buf, format="PNG")
+PNG = _buf.getvalue()
+OGG = b"OggS" + b"\x00" * 32  # audio is stored as uploaded
 
 
 def _upload(content: bytes, mime: str, name: str = "x.png") -> UploadFile:
@@ -46,16 +55,16 @@ def data_dir(tmp_path, monkeypatch):
 
 async def test_save_writes_file_and_returns_row_fields(data_dir):
     owner = _owner()
-    fields = await media_utils.save(owner, _upload(PNG, "image/png"))
-    assert fields["media_type"] == "image"
-    assert fields["mime_type"] == "image/png"
-    assert fields["filename_original"] == "x.png"
-    assert fields["filename_stored"].endswith(".png")
-    assert fields["size_bytes"] == len(PNG)
+    fields = await media_utils.save(owner, _upload(OGG, "audio/ogg", "x.ogg"))
+    assert fields["media_type"] == "audio"
+    assert fields["mime_type"] == "audio/ogg"
+    assert fields["filename_original"] == "x.ogg"
+    assert fields["filename_stored"].endswith(".ogg")
+    assert fields["size_bytes"] == len(OGG)
     m = SimpleNamespace(**fields)
     path = media_utils.path(owner, m)
     assert path == data_dir.resolve() / "uploads" / "1" / owner.public_id / m.filename_stored
-    assert path.read_bytes() == PNG
+    assert path.read_bytes() == OGG
 
 
 async def test_save_rejects_bad_mime(data_dir):
@@ -205,6 +214,39 @@ async def test_spot_media_and_trip_delete_keep_files_when_commit_fails(
     with pytest.raises(RuntimeError):
         await authed.delete(f"/trips/{trip_id}")
     assert len(_files(data_dir)) == 1
+
+
+def _fake_free_mb(monkeypatch, free_mb: int) -> None:
+    usage = media_utils.shutil.disk_usage("/")
+    fake = usage._replace(free=free_mb * 1024 * 1024)
+    monkeypatch.setattr(media_utils.shutil, "disk_usage", lambda _p: fake)
+
+
+@pytest.mark.parametrize("kind", ["place", "spot"])
+async def test_media_upload_refused_when_disk_low(authed, account, data_dir, monkeypatch, kind):
+    if kind == "place":
+        r = await authed.post(
+            "/places",
+            json={"name": "Lake", "lon": 13.0, "lat": 52.0, "place_category": "POI"},
+        )
+        url = f"/places/{r.json()['id']}/media"
+    else:
+        url = f"/overnight-spots/{(await _spot(authed, account))[1]}/media"
+    _fake_free_mb(monkeypatch, 2048)  # default minimum; any upload would drop below it
+    r = await authed.post(url, files={"file": ("a.png", PNG, "image/png")})
+    assert r.status_code == 507
+    assert "disk" in r.json()["detail"]
+    assert not (data_dir / "uploads").exists()
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        for model in (PlaceMedia, OvernightSpotMedia):
+            assert (await s.execute(select(model))).first() is None
+
+
+async def test_media_upload_accepted_with_enough_disk(authed, data_dir, monkeypatch):
+    monkeypatch.setattr(AppConfig, "min_free_disk_mb", 10)
+    _fake_free_mb(monkeypatch, 11)
+    pid, mid = await _place_with_media(authed)
+    assert [m["id"] for m in (await authed.get(f"/places/{pid}/media")).json()] == [mid]
 
 
 async def _spot(authed: httpx.AsyncClient, account: Account) -> tuple[str, str]:

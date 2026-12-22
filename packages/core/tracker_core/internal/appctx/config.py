@@ -67,6 +67,7 @@ class Settings(BaseSettings):
     max_image_size_mb: int = 20
     max_video_size_mb: int = 500
     max_audio_size_mb: int = 50
+    min_free_disk_mb: int = 2048
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env", "../../.env"),
