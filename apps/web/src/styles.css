@@ -2266,7 +2266,9 @@ button.ghost:hover {
   display: grid;
   place-items: center;
   animation: fade 0.18s ease-out;
-  padding: 16px;
+  /* viewport-fit=cover: keep the modal clear of the notch, status bar and home indicator. */
+  padding: calc(16px + var(--safe-top)) calc(16px + var(--safe-right))
+    calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left));
 }
 .modal {
   background: linear-gradient(180deg, var(--bg-2), var(--bg-1));
@@ -2274,9 +2276,9 @@ button.ghost:hover {
   border-radius: 16px;
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
   width: 800px !important;
-  max-width: calc(100vw - 32px);
-  max-height: calc(100vh - 32px);
-  max-height: calc(100dvh - 32px);
+  max-width: calc(100vw - 32px - var(--safe-left) - var(--safe-right));
+  max-height: calc(100vh - 32px - var(--safe-top) - var(--safe-bottom));
+  max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom));
   display: flex;
   flex-direction: column;
   overflow: hidden;
