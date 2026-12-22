@@ -23,7 +23,11 @@ type Props = {
   onEnd: (t: Trip) => void;
   onShare: (t: Trip, shareLinkId?: string) => void;
   onCopyShare: (linkId: string) => void;
-  onAddPhotos: (t: Trip, photos: GeoPhoto[]) => Promise<void>;
+  onAddPhotos: (
+    t: Trip,
+    photos: GeoPhoto[],
+    onProgress: (n: number, m: number) => void,
+  ) => Promise<void>;
 };
 
 export function TripsPanel({
@@ -255,7 +259,11 @@ function AddPhotosButton({
   onUpload,
 }: {
   trip: Trip;
-  onUpload: (t: Trip, photos: GeoPhoto[]) => Promise<void>;
+  onUpload: (
+    t: Trip,
+    photos: GeoPhoto[],
+    onProgress: (n: number, m: number) => void,
+  ) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const [files, setFiles] = useState<File[] | null>(null);
@@ -283,11 +291,12 @@ function AddPhotosButton({
       />
       {files && (
         <TripPhotosModal
+          tripId={trip.id}
           tripName={trip.name}
           files={files}
           onClose={() => setFiles(null)}
-          onUpload={async (photos) => {
-            await onUpload(trip, photos);
+          onUpload={async (photos, onProgress) => {
+            await onUpload(trip, photos, onProgress);
             setFiles(null);
           }}
         />

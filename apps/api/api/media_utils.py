@@ -3,7 +3,8 @@
 Validation (MIME, magic bytes, size), image and video cleaning (``media_clean``), on-disk layout
 (``data_dir/uploads/{user_id}/{owner_public_id}/{filename_stored}``) and
 file removal live here. Routers only resolve ownership, call ``save`` /
-``path`` / ``delete`` / ``purge`` and shape responses. Callers must invoke
+``path`` / ``delete`` / ``purge`` and shape responses; a router that picks the
+owner from the photo's metadata calls ``clean`` then ``store_image`` instead of ``save``. Callers must invoke
 ``delete`` / ``purge`` only after the DB commit succeeded, and commit a new
 row via ``commit_new`` so a failed commit removes the just-saved file.
 """
@@ -209,18 +210,16 @@ async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
     Raises HTTPException 400 (bad type / content, empty), 413 (oversize) or 507 (disk low).
     """
     mime = upload.content_type
-    if mime not in ALLOWED_MIMES:
-        raise HTTPException(400, "file type not allowed")
     if mime in ALLOWED_IMAGE_MIMES:
-        media_type, max_mb = "image", AppConfig.max_image_size_mb
-    elif mime in ALLOWED_VIDEO_MIMES:
+        return {"filename_original": upload.filename or "unknown", **await store_image(owner, await clean(upload))}
+    if mime in ALLOWED_VIDEO_MIMES:
         media_type, max_mb = "video", AppConfig.max_video_size_mb
-    else:
+    elif mime in ALLOWED_AUDIO_MIMES:
         media_type, max_mb = "audio", AppConfig.max_audio_size_mb
+    else:
+        raise HTTPException(400, "file type not allowed")
     _check_free_disk(upload.size or 0)
 
-    if media_type == "image":
-        return await _save_cleaned_image(owner, upload, max_mb * 1024 * 1024, mime)
     if media_type == "video":
         return await _save_cleaned_video(owner, upload, max_mb * 1024 * 1024, mime)
 
@@ -249,19 +248,26 @@ def _check_free_disk(upload_size: int) -> None:
         raise HTTPException(507, "not enough free disk space on the server to store this upload")
 
 
-async def _save_cleaned_image(owner: MediaOwner, upload: UploadFile, max_size: int, mime: str) -> dict[str, Any]:
-    """Store only the cleaned JPEG (ADR 0001); the original never touches disk."""
-    original = b"".join([chunk async for chunk in _read_chunks(upload, max_size, mime)])
+async def clean(upload: UploadFile) -> media_clean.CleanedImage:
+    """Validate, disk-guard and clean an image upload in memory; ``store_image`` writes it.
+
+    Split from ``save`` so a caller can pick the owner from the photo's metadata.
+    The original never touches disk (ADR 0001). Raises HTTPException 400, 413 or 507.
+    """
+    mime = upload.content_type
+    if mime not in ALLOWED_IMAGE_MIMES:
+        raise HTTPException(400, "file type not allowed")
+    _check_free_disk(upload.size or 0)
+    chunks = _read_chunks(upload, AppConfig.max_image_size_mb * 1024 * 1024, mime)
+    original = b"".join([chunk async for chunk in chunks])
     try:
-        fields = await _store_image(owner, original)
+        return await anyio.to_thread.run_sync(media_clean.clean_image, original)
     except media_clean.UnreadableImageError:
         raise HTTPException(400, "could not read image") from None
-    return {"filename_original": upload.filename or "unknown", **fields}
 
 
-async def _store_image(owner: MediaOwner, original: bytes) -> dict[str, Any]:
-    """Write the cleaned JPEG of ``original`` under a new name. Raises ``UnreadableImageError``."""
-    cleaned = await anyio.to_thread.run_sync(media_clean.clean_image, original)
+async def store_image(owner: MediaOwner, cleaned: media_clean.CleanedImage) -> dict[str, Any]:
+    """Write ``cleaned`` under a new name; return the row fields except ``filename_original``."""
     stored = f"{uuid.uuid4()}.jpg"
     dest = _file_path(owner, stored)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -333,7 +339,8 @@ async def clean_stored(owner: MediaOwner, media: Media) -> dict[str, Any]:
     """
     src = path(owner, media)
     if media.media_type == "image":
-        return await _store_image(owner, await anyio.to_thread.run_sync(src.read_bytes))
+        original = await anyio.to_thread.run_sync(src.read_bytes)
+        return await store_image(owner, await anyio.to_thread.run_sync(media_clean.clean_image, original))
     with src.open("rb") as f:
         sha = (await anyio.to_thread.run_sync(hashlib.file_digest, f, "sha256")).hexdigest()
     return {**await _store_video(owner, src, media.mime_type), "sha256_original": sha}

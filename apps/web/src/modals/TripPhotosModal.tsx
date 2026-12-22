@@ -3,22 +3,36 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Modal } from "../components/Modal";
 import { GalleryModal } from "./GalleryModal";
-import { GeoPhoto, GeoTag, readGeoTag } from "../utils/tripPhotos";
+import { GeoPhoto, GeoTag, knownPhotos, readGeoTag } from "../utils/tripPhotos";
 
 type Props = {
+  tripId: string;
   tripName: string;
   files: File[];
   onClose: () => void;
-  onUpload: (photos: GeoPhoto[]) => Promise<void>;
+  onUpload: (
+    photos: GeoPhoto[],
+    onProgress: (n: number, m: number) => void,
+  ) => Promise<void>;
 };
 
-/** Preview picked photos, flag the ones without GPS, let the user drop or
- *  enlarge single photos, upload on confirm. */
-export function TripPhotosModal({ tripName, files, onClose, onUpload }: Props) {
+/** Preview picked photos, flag the ones without GPS and the ones already
+ *  uploaded, let the user drop or enlarge single photos, upload on confirm. */
+export function TripPhotosModal({
+  tripId,
+  tripName,
+  files,
+  onClose,
+  onUpload,
+}: Props) {
   const { t } = useTranslation();
   const [geos, setGeos] = useState<(GeoTag | null)[] | null>(null);
+  const [known, setKnown] = useState<Set<File>>(new Set());
   const [urls, setUrls] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ n: number; m: number } | null>(
+    null,
+  );
   const [removed, setRemoved] = useState<Set<number>>(new Set());
   // Position in `kept` of the photo shown large, or null.
   const [viewing, setViewing] = useState<number | null>(null);
@@ -31,18 +45,27 @@ export function TripPhotosModal({ tripName, files, onClose, onUpload }: Props) {
 
   useEffect(() => {
     let live = true;
-    void Promise.all(files.map(readGeoTag)).then((g) => live && setGeos(g));
+    void Promise.all(files.map(readGeoTag)).then(async (g) => {
+      if (!live) return;
+      setGeos(g);
+      // Upload may start before this answers: the server still skips duplicates.
+      const k = await knownPhotos(
+        tripId,
+        files.filter((_, i) => g[i]),
+      );
+      if (live) setKnown(k);
+    });
     return () => {
       live = false;
     };
-  }, [files]);
+  }, [tripId, files]);
 
   const kept = files.flatMap((_, i) => (removed.has(i) ? [] : [i]));
   const ready = kept.flatMap((i) => {
     const geo = geos?.[i];
-    return geo ? [{ file: files[i], geo }] : [];
+    return geo && !known.has(files[i]) ? [{ file: files[i], geo }] : [];
   });
-  const missing = geos ? kept.length - ready.length : 0;
+  const missing = geos ? kept.filter((i) => !geos[i]).length : 0;
 
   const remove = (i: number) => {
     if (kept.length === 1) return onClose();
@@ -73,14 +96,15 @@ export function TripPhotosModal({ tripName, files, onClose, onUpload }: Props) {
             onClick={async () => {
               setBusy(true);
               try {
-                await onUpload(ready);
+                await onUpload(ready, (n, m) => setProgress({ n, m }));
               } finally {
                 setBusy(false);
+                setProgress(null);
               }
             }}
           >
-            {busy
-              ? t("trips.uploadingPhotos")
+            {progress
+              ? t("trips.uploadingPhotos", progress)
               : t("trips.uploadPhotos", { count: ready.length })}
           </button>
         </>
@@ -97,8 +121,12 @@ export function TripPhotosModal({ tripName, files, onClose, onUpload }: Props) {
         {kept.map((i, pos) => {
           const f = files[i];
           const noGeo = geos !== null && !geos[i];
+          const uploaded = known.has(f);
           return (
-            <li key={i} className={noGeo ? "no-geo" : undefined}>
+            <li
+              key={i}
+              className={noGeo ? "no-geo" : uploaded ? "known" : undefined}
+            >
               <button
                 type="button"
                 className="photo-view"
@@ -116,6 +144,16 @@ export function TripPhotosModal({ tripName, files, onClose, onUpload }: Props) {
                   aria-label={t("trips.photoMissingLocation")}
                 >
                   !
+                </span>
+              )}
+              {uploaded && (
+                <span
+                  className="photo-geo-badge photo-known-badge"
+                  role="img"
+                  title={t("trips.photoAlreadyUploaded")}
+                  aria-label={t("trips.photoAlreadyUploaded")}
+                >
+                  ✓
                 </span>
               )}
               <button

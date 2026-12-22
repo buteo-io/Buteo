@@ -89,6 +89,8 @@ docker compose up -d --build
 
 The one-shot `migrate` service runs `init-db` (identity + all tenant databases) and exits; `api` and `ingest` start only after it succeeds. It reruns on every `up`, so upgrades migrate before the new code serves traffic. If `api` stays in `Created`, check `docker compose logs migrate`.
 
+Only if `DATA_DIR/towns.db` is missing, `migrate` then runs `import-towns`, which downloads the GeoNames `cities500` file (about 10 MB) and builds the offline Town database. Photos without a time-zone offset get their Capture time from the nearest Town's time zone. Lookups stay offline. If the download fails, `migrate` still succeeds: uploads work, and Capture times use a longitude estimate. Retry by hand (see [Updating Town Data](#updating-town-data)).
+
 **Upgrading:** stop the writers first so old containers don't write while migrations rebuild tables (e.g. 0003):
 ```bash
 docker compose stop api ingest
@@ -225,3 +227,10 @@ Photos and videos uploaded before upload cleaning still carry EXIF/GPS. Clean th
 docker compose run --rm api python -m tracker_core.cli.manage media-backfill [--tenant <tenant-id>]
 ```
 It prints a summary per tenant, is safe to re-run, and never deletes rows. A legacy file identical to an earlier upload is cleaned but keeps an empty hash and is listed as `duplicate`; delete it in the app if you don't need it.
+
+### Updating Town Data
+`migrate` imports Town data only once. To refresh it, or to retry a failed import:
+```bash
+docker compose run --rm api python -m tracker_core.cli.manage import-towns [--source <path-or-url>]
+```
+The default source is GeoNames `cities500.zip`. `--source` takes a local `.zip` or `.txt` in the same format, e.g. for a server without internet access. The new database is built next to the old one and swapped in, so a failed import keeps the old data. Town names © GeoNames, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The map credits them.

@@ -23,6 +23,7 @@ from tracker_core.store.identity_db import (
 from tracker_core.store.models import Device, Entity, User
 from tracker_core.store.security import hash_password
 from tracker_core.store.tenant_db_manager import tenant_db_manager
+from tracker_core.towns import TOWNS_URL, import_towns, towns_path
 
 logger = logging.getLogger(__name__)
 
@@ -384,6 +385,17 @@ def media_backfill(tenant_id: str | None) -> None:
             click.echo(f"tenant {tid}: {c['processed']} processed, {c['duplicate']} duplicate, {c['failed']} failed")
 
     _run(_())
+
+
+@cli.command("import-towns")
+@click.option("--source", default=TOWNS_URL, show_default=True, help="GeoNames dump (.zip or .txt): path or URL.")
+def import_towns_cmd(source: str) -> None:
+    """Build the offline Town database in the data directory. A failed import keeps the old one."""
+    try:
+        count = import_towns(source)
+    except Exception as e:
+        raise click.ClickException(f"import-towns failed: {e}") from e
+    click.echo(f"imported {count} towns into {towns_path()}")
 
 
 @cli.group("features")
