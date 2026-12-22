@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, Place, OvernightSpot, Media, Trip } from "../api";
 import { Modal, Field } from "../components/Modal";
@@ -32,19 +31,11 @@ export function EntityDetailsModal({
   getMediaUrl = (id) => api.serveMedia(id),
 }: Props) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
 
   if (!state) return null;
 
   const isPlace = state.type === "place";
   const entity = isPlace ? state.place : state.spot;
-
-  const handleCopyCoords = () => {
-    const text = `${entity.lat.toFixed(6)}, ${entity.lon.toFixed(6)}`;
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
 
   // Find linked trips for Places or Overnight Spots
   const linkedTrips = isPlace
@@ -181,119 +172,37 @@ export function EntityDetailsModal({
         </Field>
 
         {/* Position Details (Section 2) */}
-        <Field label={t("detailsModal.title")}>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "10px",
-              background: "var(--bg-card)",
-              padding: "12px",
-              borderRadius: "6px",
-              border: "1px solid var(--border)",
-            }}
-          >
-            {/* Created At (2a) */}
-            {!isPlace && (entity as OvernightSpot).created_at && (
-              <>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    fontSize: "13px",
-                  }}
-                >
-                  <span className="muted">{t("detailsModal.createdAt")}</span>
-                  <span className="mono" style={{ fontWeight: 500 }}>
-                    {new Date(
-                      (entity as OvernightSpot).created_at!,
-                    ).toLocaleString()}
-                  </span>
-                </div>
-
-                {/* Divider */}
-                <div style={{ height: "1px", background: "var(--line)" }} />
-              </>
-            )}
-
-            {/* Coordinates (2b) */}
+        {!isPlace && (entity as OvernightSpot).created_at && (
+          <Field label={t("detailsModal.title")}>
             <div
               style={{
                 display: "flex",
-                gap: "12px",
-                alignItems: "center",
-                justifyContent: "space-between",
+                flexDirection: "column",
+                gap: "10px",
+                background: "var(--bg-card)",
+                padding: "12px",
+                borderRadius: "6px",
+                border: "1px solid var(--border)",
               }}
             >
-              <span className="muted" style={{ fontSize: "13px" }}>
-                {t("detailsModal.coordinates")}
-              </span>
               <div
-                style={{ display: "flex", gap: "8px", alignItems: "center" }}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  fontSize: "13px",
+                }}
               >
-                <span
-                  className="mono"
-                  style={{ fontSize: "13px", fontWeight: 500 }}
-                >
-                  {entity.lat.toFixed(6)}, {entity.lon.toFixed(6)}
+                <span className="muted">{t("detailsModal.createdAt")}</span>
+                <span className="mono" style={{ fontWeight: 500 }}>
+                  {new Date(
+                    (entity as OvernightSpot).created_at!,
+                  ).toLocaleString()}
                 </span>
-                <button
-                  type="button"
-                  className="ghost small"
-                  onClick={handleCopyCoords}
-                  style={{
-                    padding: "4px 8px",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    minWidth: "auto",
-                  }}
-                  title={copied ? t("share.copied") : t("share.copy")}
-                >
-                  {copied ? (
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="var(--good)"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <polyline points="20 6 9 17 4 12"></polyline>
-                    </svg>
-                  ) : (
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <rect
-                        x="9"
-                        y="9"
-                        width="13"
-                        height="13"
-                        rx="2"
-                        ry="2"
-                      ></rect>
-                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                    </svg>
-                  )}
-                  <span style={{ fontSize: "12px" }}>
-                    {copied ? t("share.copied") : t("share.copy")}
-                  </span>
-                </button>
               </div>
             </div>
-          </div>
-        </Field>
+          </Field>
+        )}
 
         {/* Comments (Section 3) */}
         <Field label={t("entityModal.comments")}>
