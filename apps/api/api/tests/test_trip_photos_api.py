@@ -8,6 +8,8 @@ Each request is all-or-nothing: a failure leaves no Place, media row or file beh
 from __future__ import annotations
 
 import hashlib
+import shutil
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -190,6 +192,53 @@ async def test_rejects_photo_without_gps(authed, account, data_dir, lat, lon):
     assert r.status_code == 422
     assert await _counts(account) == (0, 0)
     assert list(data_dir.glob("uploads/*/*")) == []
+
+
+MOV = (Path(__file__).parent / "fixtures" / "iphone-location.mov").read_bytes()  # at LAT, LON
+needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+
+
+async def _post_video(authed: httpx.AsyncClient, trip_id: str, content: bytes) -> httpx.Response:
+    return await authed.post(
+        f"/trips/{trip_id}/photos",
+        files={"file": ("IMG_0001.MOV", content, "video/quicktime")},
+    )
+
+
+@needs_ffmpeg
+async def test_video_creates_attaches_and_skips_duplicates(authed, account, data_dir):
+    trip = await _trip(authed, account)
+
+    r = await _post_video(authed, trip, MOV)
+    assert r.status_code == 200, r.text
+    first = r.json()
+    assert first["status"] == "created"
+    places = (await authed.get(f"/trips/{trip}/places")).json()
+    assert [p["name"] for p in places] == ["Photo · Jan 14, 2026"]
+    media = (await authed.get(f"/places/{first['place_id']}/media")).json()
+    assert [(m["media_type"], m["filename_original"]) for m in media] == [("video", "IMG_0001.MOV")]
+
+    r = await _post(authed, trip, _photo(lat=LAT + 0.0015))  # a photo ~167 m away joins the video's Place
+    assert (r.json()["status"], r.json()["place_id"]) == ("attached", first["place_id"])
+
+    r = await _post_video(authed, trip, MOV)
+    assert r.json() == {**first, "status": "duplicate"}
+    assert await _counts(account) == (1, 2)
+    assert len(_files(data_dir)) == 2
+
+
+@needs_ffmpeg
+async def test_rejects_video_without_gps(authed, account, data_dir, tmp_path):
+    src, bare = tmp_path / "in.mov", tmp_path / "bare.mov"
+    src.write_bytes(MOV)
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(src), "-map_metadata", "-1", "-c", "copy", str(bare)], check=True
+    )
+    trip = await _trip(authed, account)
+    r = await _post_video(authed, trip, bare.read_bytes())
+    assert r.status_code == 422
+    assert await _counts(account) == (0, 0)
+    assert _files(data_dir) == []
 
 
 async def test_failed_file_write_leaves_nothing_behind(authed, account, data_dir, monkeypatch):

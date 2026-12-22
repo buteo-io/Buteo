@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import anyio
 import pillow_heif
 from PIL import ExifTags, Image, ImageOps
-from tracker_core.towns import Town, nearest_town
+from tracker_core.towns import nearest_town
 
 pillow_heif.register_heif_opener()
 
@@ -49,7 +49,6 @@ class CleanedImage:
     taken_on: date | None  # local calendar date of the EXIF wall-clock time, for the Default name
     lat: float | None
     lon: float | None
-    town: Town | None  # nearest Town to the EXIF position
 
 
 def _dms_to_decimal(dms, ref: str) -> float:
@@ -144,6 +143,30 @@ def _video_taken_at(tags: dict[str, str]) -> datetime | None:
     return None
 
 
+async def _run(cmd: list[str]) -> bytes:
+    """Run ffmpeg/ffprobe, return stdout. Raises ``FfmpegMissingError`` / ``UnreadableVideoError``."""
+    try:
+        with anyio.fail_after(FFMPEG_TIMEOUT_S):  # a crafted file must not hang a worker
+            return (await anyio.run_process(cmd)).stdout
+    except FileNotFoundError as exc:
+        raise FfmpegMissingError(str(exc)) from exc
+    except subprocess.CalledProcessError as exc:
+        raise UnreadableVideoError(exc.stderr.decode(errors="replace")) from exc
+    except TimeoutError as exc:
+        raise UnreadableVideoError(str(exc)) from exc
+
+
+async def probe_video(src: Path) -> tuple[datetime | None, float | None, float | None]:
+    """Read ``(taken_at, lat, lon)`` from ``src``. Raises ``FfmpegMissingError`` / ``UnreadableVideoError``."""
+    out = await _run(["ffprobe", "-v", "error", "-show_entries", "format_tags", "-of", "json", str(src)])
+    try:
+        tags = json.loads(out).get("format", {}).get("tags", {})
+    except ValueError as exc:
+        raise UnreadableVideoError(str(exc)) from exc
+    lat, lon = _video_position(tags)
+    return _video_taken_at(tags), lat, lon
+
+
 async def clean_video(src: Path, dest: Path) -> tuple[datetime | None, float | None, float | None]:
     """Read Capture time and position from ``src``, write it to ``dest`` without metadata.
 
@@ -151,24 +174,11 @@ async def clean_video(src: Path, dest: Path) -> tuple[datetime | None, float | N
     data streams (iPhone timed-metadata tracks) and chapters are dropped. Returns
     ``(taken_at, lat, lon)``. Raises ``FfmpegMissingError`` / ``UnreadableVideoError``.
     """
+    meta = await probe_video(src)
     # bitexact: no "encoder" tag; the output format follows dest's extension
     rewrap = ["-map", "0:v", "-map", "0:a?", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy"]
-    try:
-        with anyio.fail_after(FFMPEG_TIMEOUT_S):  # a crafted file must not hang a worker
-            probe = await anyio.run_process(
-                ["ffprobe", "-v", "error", "-show_entries", "format_tags", "-of", "json", str(src)]
-            )
-            tags = json.loads(probe.stdout).get("format", {}).get("tags", {})
-            cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(src), *rewrap, "-fflags", "+bitexact", str(dest)]
-            await anyio.run_process(cmd)
-    except FileNotFoundError as exc:
-        raise FfmpegMissingError(str(exc)) from exc
-    except subprocess.CalledProcessError as exc:
-        raise UnreadableVideoError(exc.stderr.decode(errors="replace")) from exc
-    except (TimeoutError, ValueError) as exc:
-        raise UnreadableVideoError(str(exc)) from exc
-    lat, lon = _video_position(tags)
-    return _video_taken_at(tags), lat, lon
+    await _run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(src), *rewrap, "-fflags", "+bitexact", str(dest)])
+    return meta
 
 
 def clean_image(original: bytes) -> CleanedImage:
@@ -182,7 +192,6 @@ def clean_image(original: bytes) -> CleanedImage:
         img.load()
         exif = img.getexif()
         lat, lon = _read_gps(exif)
-        town = nearest_town(lat, lon) if lat is not None and lon is not None else None
         taken_at = _read_taken_at(exif, lat, lon)
         taken_on = _read_taken_on(exif)
         img = ImageOps.exif_transpose(img).convert("RGB")
@@ -199,5 +208,4 @@ def clean_image(original: bytes) -> CleanedImage:
         taken_on=taken_on,
         lat=lat,
         lon=lon,
-        town=town,
     )

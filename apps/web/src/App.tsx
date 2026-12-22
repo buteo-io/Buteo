@@ -435,11 +435,11 @@ export default function App() {
               else setPrefilledTripId(trip.id);
               setTab("share");
             }}
-            onAddPhotos={async (trip, photos, onProgress) => {
+            onAddPhotos={async (trip, files, onProgress) => {
               try {
                 const r = await uploadTripPhotos(
                   trip.id,
-                  photos,
+                  files,
                   i18n.language,
                   onProgress,
                 );

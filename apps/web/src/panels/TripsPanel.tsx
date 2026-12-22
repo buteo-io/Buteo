@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Device, Place, ShareLink, Trip, TripStats } from "../api";
 import { TripPhotosModal } from "../modals/TripPhotosModal";
-import { GeoPhoto } from "../utils/tripPhotos";
 
 type Props = {
   trips: Trip[];
@@ -25,7 +24,7 @@ type Props = {
   onCopyShare: (linkId: string) => void;
   onAddPhotos: (
     t: Trip,
-    photos: GeoPhoto[],
+    files: File[],
     onProgress: (n: number, m: number) => void,
   ) => Promise<void>;
 };
@@ -261,7 +260,7 @@ function AddPhotosButton({
   trip: Trip;
   onUpload: (
     t: Trip,
-    photos: GeoPhoto[],
+    files: File[],
     onProgress: (n: number, m: number) => void,
   ) => Promise<void>;
 }) {
@@ -280,7 +279,7 @@ function AddPhotosButton({
       <input
         ref={input}
         type="file"
-        accept="image/*"
+        accept="image/*,video/*"
         multiple
         hidden
         onChange={(e) => {
@@ -295,8 +294,8 @@ function AddPhotosButton({
           tripName={trip.name}
           files={files}
           onClose={() => setFiles(null)}
-          onUpload={async (photos, onProgress) => {
-            await onUpload(trip, photos, onProgress);
+          onUpload={async (picked, onProgress) => {
+            await onUpload(trip, picked, onProgress);
             setFiles(null);
           }}
         />

@@ -17,8 +17,7 @@ import { knownPhotos, readGeoTag, uploadTripPhotos } from "./tripPhotos";
 const TRIP = "trp_1";
 const at = (lat: number, lon = 10) => ({ latitude: lat, longitude: lon });
 const file = (name: string) => new File(["x"], name, { type: "image/jpeg" });
-const photos = (...names: string[]) =>
-  names.map((n) => ({ file: file(n), geo: { lat: 50, lon: 10 } }));
+const photos = (...names: string[]) => names.map(file);
 
 beforeEach(() => {
   vi.resetAllMocks();
