@@ -39,6 +39,7 @@ import App from "./App";
 import { DateRangeProvider } from "./contexts/DateRangeContext";
 import { EntityProvider } from "./contexts/EntityContext";
 import { MapStateProvider } from "./contexts/MapStateContext";
+import { toLocalInput } from "./utils/time";
 
 const trip: Trip = {
   id: "t1",
@@ -461,6 +462,39 @@ describe("App trip flows on the open trip", () => {
     expect(apiMock.detectTripOvernightSpots).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(apiMock.trips).toHaveBeenCalledTimes(2);
+  });
+
+  it("a new trip does not inherit the open trip's window", async () => {
+    await openTrip();
+    fireEvent.click(screen.getByRole("button", { name: "+ Create" }));
+    const dialog = await screen.findByRole("dialog", { name: "New Trip" });
+    const [from] = within(dialog).getAllByDisplayValue(/T/);
+    expect((from as HTMLInputElement).value).not.toBe(
+      toLocalInput(new Date(trip.started_at)),
+    );
+  });
+
+  it("switching trips clears the old track and spots before detection", async () => {
+    const other: Trip = { ...trip, id: "t2", name: "Sweden" };
+    apiMock.trips.mockResolvedValue([trip, other]);
+    await openTrip();
+    let resolveDetect!: (v: unknown) => void;
+    apiMock.detectTripOvernightSpots.mockReturnValue(
+      new Promise((r) => (resolveDetect = r)),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Sweden/ }));
+    await waitFor(() =>
+      expect(apiMock.detectTripOvernightSpots).toHaveBeenCalledWith("t2"),
+    );
+    expect(mapFn("setOvernightSpots")).toHaveBeenLastCalledWith([]);
+    await waitFor(() =>
+      expect(mapFn("setHistory")).toHaveBeenLastCalledWith([]),
+    );
+    expect(apiMock.tripPositions).not.toHaveBeenCalledWith("t2");
+    resolveDetect({ status: "cooldown", created: 0, updated: 0 });
+    await waitFor(() =>
+      expect(apiMock.tripPositions).toHaveBeenCalledWith("t2"),
+    );
   });
 
   it("deleting it clears the selection and the map track", async () => {

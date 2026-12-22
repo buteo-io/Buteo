@@ -39,7 +39,7 @@ import { SettingsPanel } from "./panels/SettingsPanel";
 import { SharePanel } from "./panels/SharePanel";
 import { TripsPanel } from "./panels/TripsPanel";
 import { errorMessage } from "./utils/format";
-import { toLocalInput } from "./utils/time";
+import { defaultRange, toLocalInput } from "./utils/time";
 import { uploadTripPhotos } from "./utils/tripPhotos";
 
 const toCoords = (pts: { lon: number; lat: number }[]) =>
@@ -150,9 +150,14 @@ export default function App() {
     }
   }, [device, history, mode, map]);
 
-  // Re-runs overnight detection, then puts the trip's track and spots on the
-  // map. Throws on failure. `quiet` skips the cooldown/race toasts.
+  // Clears the map, re-runs overnight detection, then puts the trip's track
+  // and spots on the map. Throws on failure. `quiet` skips the cooldown/race
+  // toasts. A newer call supersedes this one (resolves undefined).
+  const tripLoad = useRef(0);
   const loadTripOntoMap = async (tripId: string, quiet = false) => {
+    const loadId = ++tripLoad.current;
+    history.clear();
+    map.current?.setOvernightSpots([]);
     const d = await overnightSpots.detect(tripId);
     // Stats count saved spots; best effort like the initial stats load.
     if (d.status === "updated") trips.refreshStats(tripId).catch(() => {});
@@ -166,6 +171,7 @@ export default function App() {
     const pts = await history.loadTrip(tripId);
     if (!pts) return pts; // a newer load replaced this trip
     const spots = await api.tripOvernightSpots(tripId);
+    if (loadId !== tripLoad.current) return undefined;
     map.current?.setOvernightSpots(spots);
     return pts;
   };
@@ -329,7 +335,12 @@ export default function App() {
               onClick={() =>
                 openModal({
                   kind: "trip",
-                  state: { mode: "create", from: range.from, to: range.to },
+                  // An open trip set `range` to its own window; don't
+                  // prefill the new trip with it.
+                  state: {
+                    mode: "create",
+                    ...(selectedTripId ? defaultRange() : range),
+                  },
                 })
               }
             >
@@ -415,8 +426,6 @@ export default function App() {
                 await trips.end(trip.id);
                 showToast(t("toasts.tripEnded", { name: trip.name }));
                 if (selectedTripId === trip.id && mode === "history") {
-                  history.clear();
-                  map.current?.setOvernightSpots([]);
                   await loadTripOntoMap(trip.id, true);
                   setRange({
                     from: toLocalInput(new Date(trip.started_at)),
@@ -683,8 +692,6 @@ export default function App() {
           // its time range (and therefore its positions) may have changed.
           if (selectedTripId === id && mode === "history") {
             try {
-              history.clear();
-              map.current?.setOvernightSpots([]);
               await loadTripOntoMap(id);
               setRange({
                 from: toLocalInput(new Date(body.started_at)),
