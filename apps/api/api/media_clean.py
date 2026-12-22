@@ -79,7 +79,7 @@ def capture_time(
     Sub-seconds keep burst photos taken in the same second apart for duplicate detection.
     """
     wall, offset, subsec = ((v or "").strip("\x00 ") for v in (wall, offset, subsec))
-    sub = timedelta(microseconds=int(subsec[:6].ljust(6, "0"))) if subsec.isdigit() else timedelta()
+    sub = timedelta(microseconds=int(subsec[:6].ljust(6, "0"))) if subsec.isdecimal() else timedelta()
     with contextlib.suppress(ValueError):
         return datetime.strptime(wall + offset, _EXIF_FORMAT).astimezone(UTC) + sub
     if lat is None or lon is None:
@@ -101,12 +101,16 @@ def _read_taken_at(exif: Image.Exif, lat: float | None, lon: float | None) -> da
     return capture_time(*(None if exif_ifd.get(t) is None else str(exif_ifd[t]) for t in tags), lat, lon)
 
 
-def _read_taken_on(exif: Image.Exif) -> date | None:
-    wall = str(exif.get_ifd(ExifTags.IFD.Exif).get(_DATETIME_ORIGINAL, "")).strip("\x00 ")
+def capture_date(wall: str | None) -> date | None:
+    """Local calendar date of the raw EXIF ``DateTimeOriginal``, for the Default name."""
     try:
-        return datetime.strptime(wall, "%Y:%m:%d %H:%M:%S").date()
+        return datetime.strptime((wall or "").strip("\x00 "), "%Y:%m:%d %H:%M:%S").date()
     except ValueError:
         return None
+
+
+def _read_taken_on(exif: Image.Exif) -> date | None:
+    return capture_date(str(exif.get_ifd(ExifTags.IFD.Exif).get(_DATETIME_ORIGINAL, "")))
 
 
 class UnreadableVideoError(ValueError):

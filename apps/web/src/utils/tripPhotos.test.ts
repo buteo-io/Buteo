@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const api = vi.hoisted(() => ({
   uploadTripPhoto: vi.fn(),
@@ -19,9 +19,23 @@ const at = (lat: number, lon = 10) => ({ latitude: lat, longitude: lon });
 const file = (name: string) => new File(["x"], name, { type: "image/jpeg" });
 const photos = (...names: string[]) => names.map(file);
 
+// jsdom's File lacks arrayBuffer(), which browsers have.
+const withBytes = (text: string) =>
+  Object.assign(file(`${text}.jpg`), {
+    arrayBuffer: async () => new TextEncoder().encode(text).buffer,
+  });
+// SHA-256 of "x" and "y".
+const HX = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
+const HY = "a1fce4363854ff888cff4b8e7875d600c2682390412a8cf79b37d0b11148b0fa";
+
 beforeEach(() => {
   vi.resetAllMocks();
   for (const k of Object.keys(exif)) delete exif[k];
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("readGeoTag", () => {
@@ -83,7 +97,7 @@ describe("uploadTripPhotos", () => {
     );
     api.uploadTripPhoto.mockResolvedValue({ status: "attached" });
     const done = uploadTripPhotos(TRIP, photos("a.jpg", "b.jpg"), "en");
-    await Promise.resolve();
+    await new Promise((r) => setTimeout(r)); // let the first file's EXIF read finish
     expect(api.uploadTripPhoto).toHaveBeenCalledTimes(1);
     release();
     await done;
@@ -124,16 +138,72 @@ describe("uploadTripPhotos", () => {
   });
 });
 
-describe("knownPhotos", () => {
-  // jsdom's File lacks arrayBuffer(), which browsers have.
-  const withBytes = (text: string) =>
-    Object.assign(file(`${text}.jpg`), {
-      arrayBuffer: async () => new TextEncoder().encode(text).buffer,
-    });
-  // SHA-256 of "x" and "y".
-  const HX = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
-  const HY = "a1fce4363854ff888cff4b8e7875d600c2682390412a8cf79b37d0b11148b0fa";
+describe("uploadTripPhotos resizing", () => {
+  const time = {
+    datetime_original: "2026:01:14 15:30:00",
+    offset_time_original: "+02:00",
+  };
+  const meta = { sha256: HX, lat: 50, lon: 10, ...time };
+  const drawn = vi.fn();
 
+  // A browser that decodes a 4:3 photo `width` wide and encodes `size` bytes.
+  const browser = (width: number, size = 0) => {
+    vi.stubGlobal("createImageBitmap", async () => ({
+      width,
+      height: (width * 3) / 4,
+      close: () => {},
+    }));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      drawImage: (_: unknown, ...box: number[]) => drawn(box),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
+      (cb, type) => cb(new Blob(["s".repeat(size)], { type })),
+    );
+  };
+  const sent = () => {
+    const [, f, , m] = api.uploadTripPhoto.mock.calls[0];
+    return { name: f.name, type: f.type, size: f.size, meta: m };
+  };
+
+  beforeEach(() => {
+    api.uploadTripPhoto.mockResolvedValue({ status: "created" });
+    exif["x.jpg"] = {
+      ...at(50),
+      DateTimeOriginal: time.datetime_original,
+      OffsetTimeOriginal: "+02:00",
+    };
+  });
+
+  it("sends a large photo at 2560 px with its original's hash and EXIF", async () => {
+    browser(4000);
+    await uploadTripPhotos(TRIP, [withBytes("x")], "en");
+    expect(drawn).toHaveBeenCalledWith([0, 0, 2560, 1920]);
+    expect(sent()).toEqual({
+      name: "x.jpg",
+      type: "image/jpeg",
+      size: 0,
+      meta,
+    });
+  });
+
+  it("sends the original when the browser cannot decode it", async () => {
+    // jsdom has no createImageBitmap, like HEIC outside Safari.
+    const x = withBytes("x");
+    await uploadTripPhotos(TRIP, [x], "en");
+    expect(api.uploadTripPhoto).toHaveBeenCalledWith(TRIP, x, "en", meta);
+  });
+
+  it("sends the original when resizing would not shrink it", async () => {
+    browser(2000); // within 2560 px
+    const x = withBytes("x");
+    await uploadTripPhotos(TRIP, [x], "en");
+    browser(4000, 1); // no smaller than the 1-byte original
+    await uploadTripPhotos(TRIP, [x], "en");
+    expect(api.uploadTripPhoto.mock.calls.map(([, f]) => f)).toEqual([x, x]);
+  });
+});
+
+describe("knownPhotos", () => {
   const geo = { lat: 50, lon: 10 };
   const geoPhoto = (text: string) => ({ file: withBytes(text), geo });
 

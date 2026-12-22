@@ -25,7 +25,7 @@ from tracker_core.store.models import Place, PlaceMedia
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account
-from .test_media_cleaning import _jpeg
+from .test_media_cleaning import _jpeg, _row
 
 pytestmark = pytest.mark.asyncio
 
@@ -56,10 +56,13 @@ def _photo(lat: float | None = LAT, lon: float | None = LON, **kw) -> bytes:
     return _jpeg(width=64, height=48, lat=lat, lon=lon, **kw)
 
 
-async def _post(authed: httpx.AsyncClient, trip_id: str, content: bytes, **headers) -> httpx.Response:
+async def _post(
+    authed: httpx.AsyncClient, trip_id: str, content: bytes, data: dict | None = None, **headers
+) -> httpx.Response:
     return await authed.post(
         f"/trips/{trip_id}/photos",
         files={"file": ("IMG_1.jpg", content, "image/jpeg")},
+        data=data,
         headers=headers,
     )
 
@@ -201,6 +204,69 @@ async def test_attaching_keeps_a_renamed_place_name(authed, account, data_dir):
     assert (r.json()["status"], r.json()["place_id"]) == ("attached", pid)
     places = (await authed.get(f"/trips/{trip}/places")).json()
     assert [p["name"] for p in places] == ["Lake"]
+
+
+def _sha(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+# What a browser canvas puts out: pixels, no EXIF.
+RESIZED = _jpeg(width=32, height=24, orientation=None, lat=None, lon=None, date_time_original=None)
+
+
+async def test_resized_photo_takes_its_metadata_from_the_form(authed, account, data_dir):
+    trip = await _trip(authed, account)
+    original = _photo()
+    # The original's hash and raw EXIF as exifr reads it; 23:30 at UTC-6 is the 15th in UTC.
+    meta = {
+        "sha256": _sha(original),
+        "lat": str(LAT),
+        "lon": str(LON),
+        "datetime_original": "2026:01:14 23:30:00",
+        "offset_time_original": "-06:00",
+        "subsec_time_original": "5",
+    }
+
+    r = await _post(authed, trip, RESIZED, data=meta)
+    assert r.status_code == 200, r.text
+    row = await _row(account, PlaceMedia, r.json()["media_id"])
+    assert row.sha256_original == _sha(original)
+    assert row.taken_at.replace(tzinfo=UTC) == datetime(2026, 1, 15, 5, 30, 0, 500000, tzinfo=UTC)
+    assert (row.lat, row.lon) == (LAT, LON)
+    places = (await authed.get(f"/trips/{trip}/places")).json()
+    assert [p["name"] for p in places] == ["Photo · Jan 14, 2026"]
+
+
+async def test_resized_photo_is_a_duplicate_of_its_uploaded_original(authed, account, data_dir):
+    trip = await _trip(authed, account)
+    original = _photo()
+    first = (await _post(authed, trip, original)).json()
+    # Elsewhere and without a Capture time: only the original's hash matches.
+    r = await _post(authed, trip, RESIZED, data={"sha256": _sha(original), "lat": str(LAT + 1), "lon": str(LON)})
+    assert r.json() == {**first, "status": "duplicate"}
+    assert await _counts(account) == (1, 1)
+
+
+async def test_ignores_non_ascii_digit_subsec(authed, account, data_dir):
+    trip = await _trip(authed, account)
+    meta = {"sha256": "a" * 64, "lat": str(LAT), "lon": str(LON), "datetime_original": "2026:01:14 15:30:00"}
+    r = await _post(authed, trip, RESIZED, data={**meta, "subsec_time_original": "²"})  # isdigit() but not int()
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize(
+    "meta",
+    [
+        {"sha256": "not-a-hash", "lat": str(LAT), "lon": str(LON)},
+        {"sha256": "a" * 64, "lat": "91", "lon": str(LON)},
+        {"sha256": "a" * 64, "lat": str(LAT), "lon": str(LON), "datetime_original": "x" * 33},
+    ],
+)
+async def test_rejects_malformed_form_metadata(authed, account, data_dir, meta):
+    trip = await _trip(authed, account)
+    r = await _post(authed, trip, RESIZED, data=meta)
+    assert r.status_code == 422
+    assert await _counts(account) == (0, 0)
 
 
 @pytest.mark.parametrize(("lat", "lon"), [(None, None), (0.0, 0.0)])

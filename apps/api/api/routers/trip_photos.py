@@ -6,13 +6,14 @@ within ``ATTACH_RADIUS_M`` or creates a Place (category POI) at its EXIF / Quick
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 import anyio
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -113,22 +114,45 @@ async def upload_trip_photo(
     request: Request,
     trip_id: PrefixUUID,
     file: UploadFile = File(...),
+    # A photo the browser resized: canvas drops the EXIF, so the form carries the original's.
+    sha256: Annotated[Sha256Hex | None, Form()] = None,
+    lat: Annotated[float | None, Form(ge=-90, le=90)] = None,
+    lon: Annotated[float | None, Form(ge=-180, le=180)] = None,
+    datetime_original: Annotated[ExifText | None, Form()] = None,
+    offset_time_original: Annotated[ExifText | None, Form()] = None,
+    subsec_time_original: Annotated[ExifText | None, Form()] = None,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(require_feature(Feature.CAN_WRITE)),
 ):
-    """Place one photo or video on the Trip; one commit, so a failure leaves no Place, row or file."""
+    """Place one photo or video on the Trip; one commit, so a failure leaves no Place, row or file.
+
+    With ``sha256`` a photo's hash, position and Capture time come from the form, not the file.
+    """
     trip, _device = await own_trip(db, user, trip_id)
     if file.content_type in media_utils.ALLOWED_VIDEO_MIMES:
         # Inside the block so ffmpeg errors become 400/503; HTTPExceptions pass through.
-        async with media_utils.spool_video(file, user.id) as (src, sha256):
+        async with media_utils.spool_video(file, user.id) as (src, video_sha):
             taken_at, lat, lon = await media_clean.probe_video(src)
 
             async def store_video(place: Place) -> dict[str, Any]:
-                return {**await media_utils.store_video(place, src, file.content_type), "sha256_original": sha256}
+                return {**await media_utils.store_video(place, src, file.content_type), "sha256_original": video_sha}
 
-            return await _place_on_trip(request, db, user, trip, file, sha256, taken_at, None, lat, lon, store_video)
+            return await _place_on_trip(request, db, user, trip, file, video_sha, taken_at, None, lat, lon, store_video)
     cleaned = await media_utils.clean(file)
+    if sha256:
+        # Without an EXIF offset the Capture time looks up the nearest Town: keep the event loop free.
+        taken_at = await anyio.to_thread.run_sync(
+            media_clean.capture_time, datetime_original, offset_time_original, subsec_time_original, lat, lon
+        )
+        cleaned = dataclasses.replace(
+            cleaned,
+            sha256_original=sha256,
+            taken_at=taken_at,
+            taken_on=media_clean.capture_date(datetime_original),
+            lat=lat,
+            lon=lon,
+        )
     return await _place_on_trip(
         request,
         db,
