@@ -128,3 +128,17 @@ async def test_thumb_of_missing_original_is_404(authed: httpx.AsyncClient, accou
     row = await _row(account, PlaceMedia, media["id"])
     next((data_dir / "uploads").rglob(row.filename_stored)).unlink()
     assert (await authed.get(f"/media/{media['id']}/thumb")).status_code == 404
+
+
+async def test_thumb_made_while_media_is_deleted_is_not_left_behind(authed: httpx.AsyncClient, data_dir, monkeypatch):
+    media = await _upload(authed, f"/places/{await _place(authed)}/media", _jpeg(64, 64), "image/jpeg")
+    make = media_clean.make_thumbnail
+
+    def make_then_delete(src):
+        data = make(src)
+        src.unlink()  # the delete request wins the race
+        return data
+
+    monkeypatch.setattr(media_clean, "make_thumbnail", make_then_delete)
+    assert (await authed.get(f"/media/{media['id']}/thumb")).status_code == 404
+    assert _thumbs(data_dir) == []

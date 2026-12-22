@@ -30,9 +30,11 @@ export function EntityDetailsModal({
   onEdit,
   onDelete,
   onMediaClick,
-  getMediaUrl = (id) => api.serveMedia(id),
-  getThumbUrl = (id) => api.serveMediaThumb(id),
+  getMediaUrl: customMediaUrl,
+  // A caller with its own media URLs but no thumbs gets its full-size URLs.
+  getThumbUrl = customMediaUrl ?? api.serveMediaThumb,
 }: Props) {
+  const getMediaUrl = customMediaUrl ?? api.serveMedia;
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
 

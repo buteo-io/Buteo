@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from api import media_utils
 from click.testing import CliRunner
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -231,3 +232,11 @@ def test_unreadable_legacy_file_is_reported_and_left_alone(account: Account):
     (row, stored) = _rows(account)[media_id]
     assert row.sha256_original is None
     assert stored.read_bytes() == broken
+
+
+def test_backfill_removes_the_legacy_thumbnail(account: Account):
+    (media_id,) = asyncio.run(_seed(account, [("place", _jpeg(64, 64), "image/jpeg")]))
+    stale = media_utils.thumb_path(_rows(account)[media_id][1])
+    stale.write_bytes(b"thumb made before backfill")
+    _backfill(account)
+    assert not stale.exists()

@@ -205,9 +205,9 @@ def path(owner: MediaOwner, media: Media) -> Path:
     return _file_path(owner, media.filename_stored)
 
 
-def _thumb_path(owner: MediaOwner, media: Media) -> Path:
-    p = path(owner, media)
-    return p.with_name(f"{p.stem}.thumb.jpg")
+def thumb_path(original: Path) -> Path:
+    """Where the thumbnail of the stored file ``original`` lives."""
+    return original.with_name(f"{original.stem}.thumb.jpg")
 
 
 async def thumb(owner: MediaOwner, media: Media) -> Path:
@@ -218,9 +218,10 @@ async def thumb(owner: MediaOwner, media: Media) -> Path:
     if media.media_type != "image":
         raise HTTPException(404, "no thumbnail for this media type")
     try:
-        dest = _thumb_path(owner, media)
+        src = path(owner, media)
+        dest = thumb_path(src)
         if not dest.exists():
-            data = await anyio.to_thread.run_sync(media_clean.make_thumbnail, path(owner, media))
+            data = await anyio.to_thread.run_sync(media_clean.make_thumbnail, src)
             # Temp file + atomic rename: concurrent first requests never serve a half-written thumb.
             tmp = dest.with_name(f"{dest.name}.{uuid.uuid4()}.tmp")
             try:
@@ -229,6 +230,9 @@ async def thumb(owner: MediaOwner, media: Media) -> Path:
             except BaseException:
                 tmp.unlink(missing_ok=True)
                 raise
+            if not src.exists():  # deleted while we made it: don't leave an orphan thumb
+                dest.unlink(missing_ok=True)
+                raise media_clean.UnreadableImageError("original deleted")
     except (MediaPathError, media_clean.UnreadableImageError):
         raise HTTPException(404, "file not found") from None
     return dest
@@ -407,8 +411,9 @@ def remove_new(dest: Path) -> None:
 def delete(owner: MediaOwner, media: Media) -> None:
     """Remove one media file and its thumbnail. Call after commit; never raises."""
     try:
-        path(owner, media).unlink(missing_ok=True)
-        _thumb_path(owner, media).unlink(missing_ok=True)
+        p = path(owner, media)
+        p.unlink(missing_ok=True)
+        thumb_path(p).unlink(missing_ok=True)
     except (MediaPathError, OSError) as e:
         logger.error(
             "media_delete_failed",

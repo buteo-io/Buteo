@@ -52,6 +52,20 @@ describe("EntityDetailsModal", () => {
       container.querySelector(".media-item img")?.getAttribute("src"),
     ).toBe("/api/media/med_1/thumb");
   });
+
+  it("falls back to a given media URL when no thumb URL is given", () => {
+    const { container } = render(
+      <EntityDetailsModal
+        state={{ type: "place", place }}
+        trips={[]}
+        onClose={() => {}}
+        getMediaUrl={(id) => `blob:${id}`}
+      />,
+    );
+    expect(
+      container.querySelector(".media-item img")?.getAttribute("src"),
+    ).toBe("blob:med_1");
+  });
 });
 
 describe("GalleryModal", () => {
