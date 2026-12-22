@@ -10,6 +10,7 @@ import logging
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
+import anyio
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import ColumnElement, and_, or_, select
@@ -190,19 +191,24 @@ async def known_hashes(
             ),
         )
     )
-    times = {
-        c.sha256: media_clean.capture_time(
-            c.datetime_original, c.offset_time_original, c.subsec_time_original, c.lat, c.lon
-        )
-        for c in body.captures
-    }
+
+    def capture_times() -> dict[str, datetime | None]:
+        # Without an EXIF offset each capture looks up its Town: keep the event loop free.
+        return {
+            c.sha256: media_clean.capture_time(
+                c.datetime_original, c.offset_time_original, c.subsec_time_original, c.lat, c.lon
+            )
+            for c in body.captures
+        }
+
+    times = await anyio.to_thread.run_sync(capture_times)
     rows = await db.execute(
         select(PlaceMedia.taken_at, PlaceMedia.lat, PlaceMedia.lon).where(
             PlaceMedia.user_id == user.id,
             PlaceMedia.taken_at.in_({t for t in times.values() if t}),
         ),
     )
-    # SQLite returns naive UTC datetimes
+    # Same rule as _same_photo, matched in Python: one query for all captures. SQLite returns naive UTC datetimes.
     stored = {(t if t.tzinfo else t.replace(tzinfo=UTC), lat, lon) for t, lat, lon in rows}
     known |= {c.sha256 for c in body.captures if (times[c.sha256], c.lat, c.lon) in stored}
     inputs = dict.fromkeys([*body.hashes, *times])
