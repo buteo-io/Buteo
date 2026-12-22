@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { render } from "@testing-library/react";
 import { EntityDetailsModal } from "./EntityDetailsModal";
+import { GalleryModal } from "./GalleryModal";
 import type { Place } from "../api";
 
 const place: Place = {
@@ -24,17 +25,47 @@ const place: Place = {
 };
 
 describe("EntityDetailsModal", () => {
-  it("renders thumbnails from the given media URL (public share)", () => {
+  it("renders lazy grid thumbnails from the given thumb URL (public share)", () => {
     const { container } = render(
       <EntityDetailsModal
         state={{ type: "place", place }}
         trips={[]}
         onClose={() => {}}
         getMediaUrl={(id) => `/api/share/tok/media/${id}`}
+        getThumbUrl={(id) => `/api/share/tok/media/${id}/thumb`}
+      />,
+    );
+    const img = container.querySelector(".media-item img");
+    expect(img?.getAttribute("src")).toBe("/api/share/tok/media/med_1/thumb");
+    expect(img?.getAttribute("loading")).toBe("lazy");
+  });
+
+  it("defaults to the owner thumb URL", () => {
+    const { container } = render(
+      <EntityDetailsModal
+        state={{ type: "place", place }}
+        trips={[]}
+        onClose={() => {}}
       />,
     );
     expect(
       container.querySelector(".media-item img")?.getAttribute("src"),
-    ).toBe("/api/share/tok/media/med_1");
+    ).toBe("/api/media/med_1/thumb");
+  });
+});
+
+describe("GalleryModal", () => {
+  it("shows the full-size media URL", () => {
+    const { container } = render(
+      <GalleryModal
+        media={place.media!}
+        initialIdx={0}
+        getMediaUrl={(id) => `/api/share/tok/media/${id}`}
+        onClose={() => {}}
+      />,
+    );
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      "/api/share/tok/media/med_1",
+    );
   });
 });

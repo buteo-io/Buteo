@@ -127,7 +127,11 @@ export function EntityModal<T extends Place | OvernightSpot, M extends Media>({
                 onClick={() => onMediaClick?.(media, i)}
               >
                 {m.media_type === "image" ? (
-                  <img src={api.serveMedia(m.id)} alt={m.filename_original} />
+                  <img
+                    src={api.serveMediaThumb(m.id)}
+                    alt={m.filename_original}
+                    loading="lazy"
+                  />
                 ) : (
                   <video src={api.serveMedia(m.id)} />
                 )}

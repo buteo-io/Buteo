@@ -613,6 +613,7 @@ export default function PublicShare({ token }: Props) {
           }
           onClose={() => setDetailsModal(null)}
           getMediaUrl={getMediaUrl}
+          getThumbUrl={(id) => `${getMediaUrl(id)}/thumb`}
           onMediaClick={(media, idx) => {
             setGalleryMedia({ media, idx });
           }}

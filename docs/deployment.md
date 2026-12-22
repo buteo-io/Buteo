@@ -36,7 +36,7 @@ A typical production directory layout on the server filesystem:
     ├── identity.db       # Central identity registry SQLite database
     ├── tnt<tenant_id>.db # One isolated database per tenant
     ├── backups/          # Database backup target directory
-    └── uploads/          # Uploaded trip and place images/attachments
+    └── uploads/          # Uploaded trip and place images/attachments (+ 256 px `*.thumb.jpg` image thumbnails, made on first view)
 ```
 
 ---

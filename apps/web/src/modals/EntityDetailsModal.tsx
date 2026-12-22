@@ -20,6 +20,7 @@ type Props = {
   onDelete?: (id: string) => Promise<void> | void;
   onMediaClick?: (media: Media[], initialIdx: number) => void;
   getMediaUrl?: (id: string) => string;
+  getThumbUrl?: (id: string) => string;
 };
 
 export function EntityDetailsModal({
@@ -30,6 +31,7 @@ export function EntityDetailsModal({
   onDelete,
   onMediaClick,
   getMediaUrl = (id) => api.serveMedia(id),
+  getThumbUrl = (id) => api.serveMediaThumb(id),
 }: Props) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
@@ -341,7 +343,11 @@ export function EntityDetailsModal({
                   onClick={() => onMediaClick?.(entity.media!, i)}
                 >
                   {m.media_type === "image" ? (
-                    <img src={getMediaUrl(m.id)} alt={m.filename_original} />
+                    <img
+                      src={getThumbUrl(m.id)}
+                      alt={m.filename_original}
+                      loading="lazy"
+                    />
                   ) : (
                     <video src={getMediaUrl(m.id)} />
                   )}
