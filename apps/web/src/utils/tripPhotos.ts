@@ -36,6 +36,58 @@ export async function readGeoTag(file: File): Promise<GeoTag | null> {
   return { lat, lon, ...(time && { time }) };
 }
 
+async function sha256Hex(file: File): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    await file.arrayBuffer(),
+  );
+  return Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+// The server's MAX_LONG_EDGE: it re-encodes every photo, but need not resize.
+const MAX_LONG_EDGE = 2560;
+// Above the server's JPEG quality 85, so its re-encode loses little more.
+const JPEG_QUALITY = 0.9;
+
+/** `file` as a JPEG of at most MAX_LONG_EDGE without metadata, or null when that
+ *  is no smaller or the browser cannot decode it (HEIC outside Safari). */
+async function shrink(file: File): Promise<File | null> {
+  let bmp: ImageBitmap | undefined;
+  try {
+    // from-image: the pixels come upright, as the EXIF orientation is lost.
+    bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = MAX_LONG_EDGE / Math.max(bmp.width, bmp.height);
+    if (scale >= 1) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((r) =>
+      canvas.toBlob(r, "image/jpeg", JPEG_QUALITY),
+    );
+    return blob && blob.size < file.size
+      ? new File([blob], file.name, { type: "image/jpeg" })
+      : null;
+  } catch {
+    return null;
+  } finally {
+    bmp?.close();
+  }
+}
+
+/** A geotagged photo goes up resized when that makes it smaller, with its
+ *  original's hash and EXIF, so duplicate checks and naming work as before.
+ *  Videos and photos without GPS go up as they are. */
+async function uploadOne(tripId: string, file: File, lang: string) {
+  const geo = file.type.startsWith("video/") ? null : await readGeoTag(file);
+  if (!geo) return api.uploadTripPhoto(tripId, file, lang);
+  const { lat, lon, time } = geo;
+  const meta = { sha256: await sha256Hex(file), lat, lon, ...time };
+  return api.uploadTripPhoto(tripId, (await shrink(file)) ?? file, lang, meta);
+}
+
 /** The photos already stored on the server: by SHA-256, or by Capture time and
  *  exact position, which survive iPhone Safari re-encoding HEIC on every pick.
  *  A failed check knows nothing; the server still skips duplicates. */
@@ -48,17 +100,7 @@ export async function knownPhotos(
   try {
     const hashes: string[] = [];
     // One file at a time: a batch of full-size photos won't fit in memory at once.
-    for (const f of files) {
-      const digest = await crypto.subtle.digest(
-        "SHA-256",
-        await f.arrayBuffer(),
-      );
-      hashes.push(
-        Array.from(new Uint8Array(digest), (b) =>
-          b.toString(16).padStart(2, "0"),
-        ).join(""),
-      );
-    }
+    for (const f of files) hashes.push(await sha256Hex(f));
     const known = new Set<string>();
     // The server takes at most 1000 hashes and 1000 captures per request.
     for (let i = 0; i < hashes.length; i += 1000) {
@@ -98,7 +140,7 @@ export async function uploadTripPhotos(
   for (const [i, file] of files.entries()) {
     onProgress?.(i + 1, files.length);
     try {
-      summary[(await api.uploadTripPhoto(tripId, file, lang)).status]++;
+      summary[(await uploadOne(tripId, file, lang)).status]++;
     } catch (e: unknown) {
       summary.failed.push({ file: file.name, reason: errorMessage(e) });
     }

@@ -26,9 +26,12 @@ function upload<T>(
   path: string,
   file: File,
   headers?: Record<string, string>,
+  fields?: Record<string, string | number | undefined>,
 ): Promise<T> {
   const body = new FormData();
   body.append("file", file);
+  for (const [k, v] of Object.entries(fields ?? {}))
+    if (v !== undefined) body.append(k, String(v));
   return raw(path, { method: "POST", body, ...(headers && { headers }) }).then(
     (r) => r.json(),
   );
@@ -120,6 +123,13 @@ export type ExifTime = {
   datetime_original: string;
   offset_time_original?: string;
   subsec_time_original?: string;
+};
+
+/** A resized photo's original: its SHA-256, position and raw EXIF Capture time. */
+export type PhotoMeta = Partial<ExifTime> & {
+  sha256: string;
+  lat: number;
+  lon: number;
 };
 
 export type TripPhotoResult = {
@@ -242,10 +252,18 @@ export const api = {
   tripPositions: (id: string) => http<Position[]>(`/trips/${id}/positions`),
   tripPlaces: (id: string) => http<Place[]>(`/trips/${id}/places`),
   // `lang` picks the language of a new Place's Default name.
-  uploadTripPhoto: (tripId: string, file: File, lang: string) =>
-    upload<TripPhotoResult>(`/trips/${tripId}/photos`, file, {
-      "Accept-Language": lang,
-    }),
+  uploadTripPhoto: (
+    tripId: string,
+    file: File,
+    lang: string,
+    meta?: PhotoMeta,
+  ) =>
+    upload<TripPhotoResult>(
+      `/trips/${tripId}/photos`,
+      file,
+      { "Accept-Language": lang },
+      meta,
+    ),
   knownHashes: (
     tripId: string,
     hashes: string[],
