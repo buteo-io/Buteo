@@ -39,6 +39,7 @@ import App from "./App";
 import { DateRangeProvider } from "./contexts/DateRangeContext";
 import { EntityProvider } from "./contexts/EntityContext";
 import { MapStateProvider } from "./contexts/MapStateContext";
+import { toLocalInput } from "./utils/time";
 
 const trip: Trip = {
   id: "t1",
@@ -404,6 +405,13 @@ describe("App", () => {
 });
 
 describe("App trip flows on the open trip", () => {
+  const cooldown = {
+    status: "cooldown",
+    created: 0,
+    updated: 0,
+    last_checked_position_time: null,
+  };
+
   async function openTrip() {
     await renderApp();
     openTab("Trips");
@@ -411,12 +419,7 @@ describe("App trip flows on the open trip", () => {
     await waitFor(() =>
       expect(mapFn("setOvernightSpots")).toHaveBeenLastCalledWith([spot]),
     );
-    apiMock.detectTripOvernightSpots.mockResolvedValue({
-      status: "cooldown",
-      created: 0,
-      updated: 0,
-      last_checked_position_time: null,
-    });
+    apiMock.detectTripOvernightSpots.mockResolvedValue(cooldown);
   }
 
   it("ending it reloads the track without the cooldown toast", async () => {
@@ -461,6 +464,85 @@ describe("App trip flows on the open trip", () => {
     expect(apiMock.detectTripOvernightSpots).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(apiMock.trips).toHaveBeenCalledTimes(2);
+  });
+
+  async function newTripFrom() {
+    fireEvent.click(screen.getByRole("button", { name: "+ Create" }));
+    const dialog = await screen.findByRole("dialog", { name: "New Trip" });
+    const [from] = within(dialog).getAllByDisplayValue(/T/);
+    return (from as HTMLInputElement).value;
+  }
+
+  it("a new trip does not inherit the open trip's window", async () => {
+    await openTrip();
+    expect(await newTripFrom()).not.toBe(
+      toLocalInput(new Date(trip.started_at)),
+    );
+  });
+
+  it("a new trip does not inherit the window after leaving the trip for live", async () => {
+    await openTrip();
+    fireEvent.click(screen.getByRole("button", { name: /Live/ }));
+    await waitFor(() =>
+      expect(
+        document.querySelector(".map-active-trip-name"),
+      ).not.toBeInTheDocument(),
+    );
+    openTab("Trips");
+    expect(await newTripFrom()).not.toBe(
+      toLocalInput(new Date(trip.started_at)),
+    );
+  });
+
+  it("a slow earlier trip load does not overwrite the newer trip", async () => {
+    const other: Trip = { ...trip, id: "t2", name: "Sweden" };
+    const otherPos = { ...pos, lon: 7 };
+    const otherSpot = { ...spot, id: "o2", trip_id: "t2" };
+    apiMock.trips.mockResolvedValue([trip, other]);
+    await openTrip();
+    let resolveDetect!: (v: unknown) => void;
+    apiMock.detectTripOvernightSpots.mockReturnValueOnce(
+      new Promise((r) => (resolveDetect = r)),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Norway/ }));
+    await waitFor(() =>
+      expect(apiMock.detectTripOvernightSpots).toHaveBeenCalledTimes(2),
+    );
+    apiMock.tripPositions.mockResolvedValue([otherPos]);
+    apiMock.tripOvernightSpots.mockResolvedValue([otherSpot]);
+    fireEvent.click(screen.getByRole("button", { name: /Sweden/ }));
+    await waitFor(() =>
+      expect(mapFn("setOvernightSpots")).toHaveBeenLastCalledWith([otherSpot]),
+    );
+    // Norway's detection finishes last; its load must stop there.
+    resolveDetect(cooldown);
+    await act(async () => {});
+    expect(apiMock.tripPositions).toHaveBeenCalledTimes(2);
+    expect(mapFn("setHistory")).toHaveBeenLastCalledWith([otherPos]);
+    expect(mapFn("setOvernightSpots")).toHaveBeenLastCalledWith([otherSpot]);
+  });
+
+  it("switching trips clears the old track and spots before detection", async () => {
+    const other: Trip = { ...trip, id: "t2", name: "Sweden" };
+    apiMock.trips.mockResolvedValue([trip, other]);
+    await openTrip();
+    let resolveDetect!: (v: unknown) => void;
+    apiMock.detectTripOvernightSpots.mockReturnValue(
+      new Promise((r) => (resolveDetect = r)),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Sweden/ }));
+    await waitFor(() =>
+      expect(apiMock.detectTripOvernightSpots).toHaveBeenCalledWith("t2"),
+    );
+    expect(mapFn("setOvernightSpots")).toHaveBeenLastCalledWith([]);
+    await waitFor(() =>
+      expect(mapFn("setHistory")).toHaveBeenLastCalledWith([]),
+    );
+    expect(apiMock.tripPositions).not.toHaveBeenCalledWith("t2");
+    resolveDetect(cooldown);
+    await waitFor(() =>
+      expect(apiMock.tripPositions).toHaveBeenCalledWith("t2"),
+    );
   });
 
   it("deleting it clears the selection and the map track", async () => {
