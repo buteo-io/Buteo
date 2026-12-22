@@ -247,6 +247,13 @@ async def test_resized_photo_is_a_duplicate_of_its_uploaded_original(authed, acc
     assert await _counts(account) == (1, 1)
 
 
+async def test_ignores_non_ascii_digit_subsec(authed, account, data_dir):
+    trip = await _trip(authed, account)
+    meta = {"sha256": "a" * 64, "lat": str(LAT), "lon": str(LON), "datetime_original": "2026:01:14 15:30:00"}
+    r = await _post(authed, trip, RESIZED, data={**meta, "subsec_time_original": "²"})  # isdigit() but not int()
+    assert r.status_code == 200, r.text
+
+
 @pytest.mark.parametrize(
     "meta",
     [

@@ -55,12 +55,12 @@ const JPEG_QUALITY = 0.9;
  *  is no smaller or the browser cannot decode it (HEIC outside Safari). */
 async function shrink(file: File): Promise<File | null> {
   let bmp: ImageBitmap | undefined;
+  const canvas = document.createElement("canvas");
   try {
     // from-image: the pixels come upright, as the EXIF orientation is lost.
     bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
     const scale = MAX_LONG_EDGE / Math.max(bmp.width, bmp.height);
     if (scale >= 1) return null;
-    const canvas = document.createElement("canvas");
     canvas.width = Math.round(bmp.width * scale);
     canvas.height = Math.round(bmp.height * scale);
     canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
@@ -74,6 +74,8 @@ async function shrink(file: File): Promise<File | null> {
     return null;
   } finally {
     bmp?.close();
+    // iOS Safari caps total canvas memory and frees it late: release it now.
+    canvas.width = canvas.height = 0;
   }
 }
 

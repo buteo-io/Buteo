@@ -141,14 +141,15 @@ async def upload_trip_photo(
             return await _place_on_trip(request, db, user, trip, file, video_sha, taken_at, None, lat, lon, store_video)
     cleaned = await media_utils.clean(file)
     if sha256:
-        wall, offset, subsec = datetime_original, offset_time_original, subsec_time_original
         # Without an EXIF offset the Capture time looks up the nearest Town: keep the event loop free.
-        taken_at = await anyio.to_thread.run_sync(media_clean.capture_time, wall, offset, subsec, lat, lon)
+        taken_at = await anyio.to_thread.run_sync(
+            media_clean.capture_time, datetime_original, offset_time_original, subsec_time_original, lat, lon
+        )
         cleaned = dataclasses.replace(
             cleaned,
             sha256_original=sha256,
             taken_at=taken_at,
-            taken_on=media_clean.capture_date(wall),
+            taken_on=media_clean.capture_date(datetime_original),
             lat=lat,
             lon=lon,
         )

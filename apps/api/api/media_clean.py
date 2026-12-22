@@ -79,7 +79,7 @@ def capture_time(
     Sub-seconds keep burst photos taken in the same second apart for duplicate detection.
     """
     wall, offset, subsec = ((v or "").strip("\x00 ") for v in (wall, offset, subsec))
-    sub = timedelta(microseconds=int(subsec[:6].ljust(6, "0"))) if subsec.isdigit() else timedelta()
+    sub = timedelta(microseconds=int(subsec[:6].ljust(6, "0"))) if subsec.isdecimal() else timedelta()
     with contextlib.suppress(ValueError):
         return datetime.strptime(wall + offset, _EXIF_FORMAT).astimezone(UTC) + sub
     if lat is None or lon is None:

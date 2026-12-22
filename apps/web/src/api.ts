@@ -267,7 +267,7 @@ export const api = {
   knownHashes: (
     tripId: string,
     hashes: string[],
-    captures: (ExifTime & { sha256: string; lat: number; lon: number })[],
+    captures: (PhotoMeta & ExifTime)[],
   ) =>
     http<{ known: string[] }>(`/trips/${tripId}/media/known-hashes`, {
       method: "POST",
