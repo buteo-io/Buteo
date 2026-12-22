@@ -271,8 +271,7 @@
     "altitude": "Höhe",
     "satellites": "Satelliten",
     "createdAt": "Erstellt am",
-    "confirmDelete": "Diese Position endgültig löschen?",
-    "coordinates": "Koordinaten"
+    "confirmDelete": "Diese Position endgültig löschen?"
   },
   "popup": {
     "time": "Zeit",

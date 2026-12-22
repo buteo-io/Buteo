@@ -273,8 +273,7 @@
     "altitude": "Altitude",
     "satellites": "Satellites",
     "createdAt": "Created at",
-    "confirmDelete": "Delete this position permanently?",
-    "coordinates": "Coordinates"
+    "confirmDelete": "Delete this position permanently?"
   },
   "popup": {
     "time": "Time",
