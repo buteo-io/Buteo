@@ -2805,6 +2805,8 @@ button.ghost:hover {
 
 /* Many photos must not push the rest of the marker details off screen. */
 .entity-details .media-grid {
+  /* WebKit shrinks auto rows to fit max-height, so the square thumbnails overlap. */
+  grid-auto-rows: max-content;
   max-height: min(40dvh, 280px);
   overflow-y: auto;
   overscroll-behavior: contain;
