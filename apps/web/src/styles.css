@@ -2276,6 +2276,7 @@ button.ghost:hover {
   width: 800px !important;
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2800,6 +2801,13 @@ button.ghost:hover {
   grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
   gap: 8px;
   margin-bottom: 8px;
+}
+
+/* Many photos must not push the rest of the marker details off screen. */
+.entity-details .media-grid {
+  max-height: min(40dvh, 280px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .media-item {
