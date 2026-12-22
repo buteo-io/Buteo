@@ -218,3 +218,10 @@ docker compose run --rm api python -m tracker_core.cli.manage reset-password \
   --email you@example.com --password "your-secure-password"
 ```
 This action automatically invalidates all active sessions by rotating the user's secret token version.
+
+### Cleaning Media Uploaded Before Cleaning Existed
+Photos and videos uploaded before upload cleaning still carry EXIF/GPS. Clean them once (images and videos; audio is left as is):
+```bash
+docker compose run --rm api python -m tracker_core.cli.manage media-backfill [--tenant <tenant-id>]
+```
+It prints a summary per tenant, is safe to re-run, and never deletes rows. A legacy file identical to an earlier upload is cleaned but keeps an empty hash and is listed as `duplicate`; delete it in the app if you don't need it.

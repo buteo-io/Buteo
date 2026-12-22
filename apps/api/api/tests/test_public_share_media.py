@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -10,6 +11,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from PIL import Image
 from sqlalchemy import delete, select
 from tracker_core.store.identity_db import (
     GPSDevice,
@@ -17,7 +19,7 @@ from tracker_core.store.identity_db import (
     Tenant,
     init_identity_db,
 )
-from tracker_core.store.models import Device, Entity, OvernightSpot, User
+from tracker_core.store.models import Device, Entity, OvernightSpot, OvernightSpotMedia, User
 from tracker_core.store.security import hash_password
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
@@ -227,13 +229,23 @@ async def test_public_share_media_privacy_bypass_fixed(
         spot_old_public_id = spot_old.public_id
 
     # 8. Upload media for old spot
-    files_old = {"file": ("old.png", png_content, "image/png")}
+    # A different image: the same image twice in one media table is a duplicate.
+    buf = io.BytesIO()
+    Image.new("RGB", (1, 1), (10, 20, 30)).save(buf, format="PNG")
+    files_old = {"file": ("old.png", buf.getvalue(), "image/png")}
     r_upload_old = await authed.post(
         f"/overnight-spots/{spot_old_public_id}/media",
         files=files_old,
     )
     assert r_upload_old.status_code == 200, r_upload_old.text
     old_media_id = r_upload_old.json()["id"]
+    # Media must also predate the cutoff (taken_at null -> upload time).
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        old_media = (
+            await s.execute(select(OvernightSpotMedia).where(OvernightSpotMedia.public_id == old_media_id))
+        ).scalar_one()
+        old_media.created_at = old_stay
+        await s.commit()
 
     # 9. Create a ShareLink with 72-hour delay that shares this old spot
     share_res_old = await authed.post(
@@ -260,7 +272,8 @@ async def test_public_share_media_privacy_bypass_fixed(
     # MUST succeed (200) because last_stay_at is outside the privacy delay window
     media_res_old = await client.get(f"/share/{share_token_old}/media/{old_media_id}")
     assert media_res_old.status_code == 200, media_res_old.text
-    assert media_res_old.content == png_content
+    # Images are stored cleaned (ADR 0001), so compare with the owner's copy.
+    assert media_res_old.content == (await authed.get(f"/media/{old_media_id}/serve")).content
 
 
 @pytest.mark.asyncio
@@ -450,7 +463,7 @@ async def test_public_share_password_protection(
         spot_public_id = spot.public_id
 
     # 3. Upload media for this spot
-    png_content = b"\x89PNG\r\n\x1a\n"
+    png_content = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
     files = {"file": ("spot.png", png_content, "image/png")}
     r_upload = await authed.post(
         f"/overnight-spots/{spot_public_id}/media",
@@ -516,7 +529,7 @@ async def test_public_share_password_protection(
     # 10. Access media again with the cookie -> expect 200
     media_res = await client.get(f"/share/{share_token}/media/{media_id}")
     assert media_res.status_code == 200
-    assert media_res.content == png_content
+    assert media_res.content == (await authed.get(f"/media/{media_id}/serve")).content
 
 
 @pytest.mark.asyncio

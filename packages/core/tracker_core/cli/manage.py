@@ -364,6 +364,28 @@ def delete_tenant(tenant_id: str) -> None:
     _run(_())
 
 
+@cli.command("media-backfill")
+@click.option("--tenant", "tenant_id", help="Only this tenant. If omitted, all tenants.")
+def media_backfill(tenant_id: str | None) -> None:
+    """Clean media uploaded before cleaning existed (ADR 0001). Safe to re-run; never deletes rows."""
+    # Cleaning (Pillow, ffmpeg) lives in the API package, so this runs in the api image.
+    from api.media_backfill import backfill
+
+    async def _():
+        q = select(Tenant.tenant_id).order_by(Tenant.id)
+        if tenant_id:
+            q = q.where(Tenant.tenant_id == tenant_id)
+        async with IdentitySessionLocal() as id_s:
+            tenant_ids = (await id_s.scalars(q)).all()
+        if tenant_id and not tenant_ids:
+            raise click.ClickException(f"tenant not found: {tenant_id}")
+        for tid in tenant_ids:
+            c = await backfill(tid, click.echo)
+            click.echo(f"tenant {tid}: {c['processed']} processed, {c['duplicate']} duplicate, {c['failed']} failed")
+
+    _run(_())
+
+
 @cli.group("features")
 def features_group() -> None:
     """Manage tenant feature flags."""

@@ -72,3 +72,4 @@ Buteo utilizes a highly secure multi-tenant database configuration with one data
 | `MAX_IMAGE_SIZE_MB` | `int` | `20` | Maximum allowed size in Megabytes for place/overnight spot picture uploads. |
 | `MAX_VIDEO_SIZE_MB` | `int` | `500` | Maximum allowed size in Megabytes for video attachments. |
 | `MAX_AUDIO_SIZE_MB` | `int` | `50` | Maximum allowed size in Megabytes for voice clips/audio notes. |
+| `MIN_FREE_DISK_MB` | `int` | `2048` | Media uploads are refused with `507 Insufficient Storage` if storing them would leave less than this many Megabytes free on the data volume. Track ingest is not affected. |

@@ -6,13 +6,15 @@ Pins current behaviour of /share/{token}, /share/{token}/verify and
 
 from __future__ import annotations
 
+import io
 import math
 from datetime import UTC, datetime, timedelta, timezone
 
 import httpx
 import pytest
+from PIL import Image
 from sqlalchemy import select
-from tracker_core.store.models import OvernightSpot, Position, Trip
+from tracker_core.store.models import OvernightSpot, OvernightSpotMedia, Place, PlaceMedia, Position, Trip
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from . import test_public_share_media as _share_media
@@ -20,10 +22,14 @@ from .conftest import Account
 
 account = _share_media.account  # tenant id without underscores
 
-PNG = (
-    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4"
-    b"\x89\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
-)
+
+def _png(n: int) -> bytes:
+    """A distinct valid image per upload: the same image twice in one media table is a duplicate."""
+    buf = io.BytesIO()
+    Image.new("RGB", (1, 1), (n, 0, 0)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
 NOT_FOUND = {"detail": "Share link not found or inactive"}
 
 
@@ -75,9 +81,16 @@ async def _setup(authed: httpx.AsyncClient, account: Account) -> dict:
     media = {}
     for kind, pids in (("places", place_pids), ("overnight-spots", spot_pids)):
         for name, pid in pids.items():
-            r = await authed.post(f"/{kind}/{pid}/media", files={"file": ("x.png", PNG, "image/png")})
+            r = await authed.post(f"/{kind}/{pid}/media", files={"file": ("x.png", _png(len(media)), "image/png")})
             assert r.status_code == 200, r.text
             media[f"{kind}:{name}"] = r.json()["id"]
+
+    # Places and media predate any delay cutoff, so only selection / spot rules decide.
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        for model in (Place, PlaceMedia, OvernightSpotMedia):
+            for row in (await s.scalars(select(model).where(model.user_id == account.user_id))).all():
+                row.created_at = start + timedelta(days=1)
+        await s.commit()
 
     return {"trip": trip_pid, "spots": spot_pids, "places": place_pids, "media": media, "start": start}
 
@@ -139,7 +152,7 @@ async def test_selection_delay_and_blur(authed: httpx.AsyncClient, account: Acco
         if code == 404:
             assert mr.json() == {"detail": "Media not found"}
         else:
-            assert mr.content == PNG
+            assert mr.headers["content-type"] == "image/jpeg"  # stored cleaned (ADR 0001)
 
 
 @pytest.mark.asyncio
@@ -235,3 +248,85 @@ async def test_malformed_token_404_logged_in_or_not(authed: httpx.AsyncClient):
             assert res.status_code == 404, res.text
             assert res.json() == NOT_FOUND
         authed.cookies.clear()
+
+
+async def _set(account: Account, model, public_id: str, **cols) -> None:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        row = (await s.execute(select(model).where(model.public_id == public_id))).scalar_one()
+        for k, v in cols.items():
+            setattr(row, k, v)
+        await s.commit()
+
+
+async def _media_ids(authed: httpx.AsyncClient, token: str) -> tuple[dict, dict]:
+    data = (await authed.get(f"/share/{token}")).json()
+    return (
+        {p["id"]: [m["id"] for m in p["media"]] for p in data["places"]},
+        {s["id"]: [m["id"] for m in s["media"]] for s in data["overnight_spots"]},
+    )
+
+
+@pytest.mark.asyncio
+async def test_media_hidden_until_capture_time_inside_window(authed: httpx.AsyncClient, account: Account):
+    ctx = await _setup(authed, account)
+    place = ctx["places"]["selected"]
+    now = datetime.now(UTC)
+    old = ctx["media"]["places:selected"]  # taken_at null, created_at backdated -> visible
+    ids = {}
+    for name in ("recent_capture", "null_capture_recent_upload", "old_capture_recent_upload"):
+        r = await authed.post(f"/places/{place}/media", files={"file": ("x.png", _png(100 + len(ids)), "image/png")})
+        assert r.status_code == 200, r.text
+        ids[name] = r.json()["id"]
+    long_ago = now - timedelta(days=9)
+    await _set(account, PlaceMedia, ids["recent_capture"], taken_at=now - timedelta(hours=1), created_at=long_ago)
+    await _set(account, PlaceMedia, ids["old_capture_recent_upload"], taken_at=now - timedelta(hours=96))
+    link = await _link(authed, ctx, delay_hours=72)
+
+    places, _ = await _media_ids(authed, link["token"])
+    assert sorted(places[place]) == sorted([old, ids["old_capture_recent_upload"]])
+    for key in ("recent_capture", "null_capture_recent_upload"):
+        mr = await authed.get(f"/share/{link['token']}/media/{ids[key]}")
+        assert mr.status_code == 404, key
+        assert mr.json() == {"detail": "Media not found"}
+
+    # window end passes the capture time -> visible
+    r = await authed.patch(f"/share-links/{link['id']}", json={"delay_hours": 0})
+    assert r.status_code == 200, r.text
+    places, _ = await _media_ids(authed, link["token"])
+    assert set(places[place]) == {old, *ids.values()}
+    assert (await authed.get(f"/share/{link['token']}/media/{ids['recent_capture']}")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_place_listed_only_with_visible_media_or_by_created_at(authed: httpx.AsyncClient, account: Account):
+    ctx = await _setup(authed, account)
+    now = datetime.now(UTC)
+    pids = {}
+    for name in ("hidden_media", "empty_new", "empty_old"):
+        r = await authed.post(
+            "/places",
+            json={"name": name, "lon": 10.0, "lat": 47.0, "place_category": "POI", "trip_ids": [ctx["trip"]]},
+        )
+        assert r.status_code == 200, r.text
+        pids[name] = r.json()["id"]
+    r = await authed.post(f"/places/{pids['hidden_media']}/media", files={"file": ("x.png", _png(200), "image/png")})
+    assert r.status_code == 200, r.text
+    await _set(account, PlaceMedia, r.json()["id"], taken_at=now - timedelta(hours=1))
+    await _set(account, Place, pids["hidden_media"], created_at=now - timedelta(days=9))  # Place age is irrelevant
+    await _set(account, Place, pids["empty_old"], created_at=now - timedelta(hours=96))
+    link = await _link(authed, ctx, delay_hours=72, place_ids=[ctx["places"]["selected"], *pids.values()])
+
+    places, _ = await _media_ids(authed, link["token"])
+    assert set(places) == {ctx["places"]["selected"], pids["empty_old"]}
+
+
+@pytest.mark.asyncio
+async def test_overnight_spot_media_follow_media_rule(authed: httpx.AsyncClient, account: Account):
+    ctx = await _setup(authed, account)
+    hidden = ctx["media"]["overnight-spots:old"]
+    await _set(account, OvernightSpotMedia, hidden, taken_at=datetime.now(UTC) - timedelta(hours=1))
+    link = await _link(authed, ctx, delay_hours=72)
+
+    _, spots = await _media_ids(authed, link["token"])
+    assert spots == {ctx["spots"]["old"]: []}  # spot rule still lists the spot
+    assert (await authed.get(f"/share/{link['token']}/media/{hidden}")).status_code == 404

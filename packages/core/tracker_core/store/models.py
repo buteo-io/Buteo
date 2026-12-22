@@ -284,9 +284,25 @@ class PlaceMedia(Base):
     media_type: Mapped[str] = mapped_column(String(20), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(50), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Capture time (UTC), precise EXIF position and hash of the uploaded original.
+    # Owner-only: never exposed through a Share link.
+    taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lat: Mapped[float | None] = mapped_column(Float)
+    lon: Mapped[float | None] = mapped_column(Float)
+    sha256_original: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
-    __table_args__ = (CheckConstraint("media_type IN ('image', 'video', 'audio')", name="place_media_type_check"),)
+    __table_args__ = (
+        CheckConstraint("media_type IN ('image', 'video', 'audio')", name="place_media_type_check"),
+        Index(
+            "ux_place_media_user_sha256",
+            "user_id",
+            "sha256_original",
+            unique=True,
+            postgresql_where=text("sha256_original IS NOT NULL"),
+            sqlite_where=text("sha256_original IS NOT NULL"),
+        ),
+    )
 
 
 # Junction: many-to-many between share links and overnight spots. A share link can
@@ -325,10 +341,23 @@ class OvernightSpotMedia(Base):
     media_type: Mapped[str] = mapped_column(String(20), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(50), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Same private metadata as PlaceMedia.
+    taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lat: Mapped[float | None] = mapped_column(Float)
+    lon: Mapped[float | None] = mapped_column(Float)
+    sha256_original: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
     __table_args__ = (
         CheckConstraint("media_type IN ('image', 'video', 'audio')", name="overnight_spot_media_type_check"),
+        Index(
+            "ux_overnight_spot_media_user_sha256",
+            "user_id",
+            "sha256_original",
+            unique=True,
+            postgresql_where=text("sha256_original IS NOT NULL"),
+            sqlite_where=text("sha256_original IS NOT NULL"),
+        ),
     )
 
     overnight_spot: Mapped[OvernightSpot] = relationship(back_populates="media")

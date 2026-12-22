@@ -83,9 +83,9 @@ async def serve_share_media(
     if not file_path.exists():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
 
+    # No filename=: the original filename is private and must not reach Content-Disposition.
     return FileResponse(
         file_path,
         media_type=media.mime_type,
-        filename=media.filename_original,
         headers={"Cache-Control": "private, max-age=86400"},
     )
