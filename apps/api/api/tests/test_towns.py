@@ -1,7 +1,8 @@
 """Offline Town data: ``manage import-towns``, ``manage import-pois`` and the Town time zone for Capture time.
 
 The fixture is a four-line excerpt in GeoNames ``cities500`` format: Cancún and
-Mérida (kept), a ``PPLX`` district and a lake (both dropped).
+Mérida (kept), a ``PPLX`` district and a lake (both dropped). The ``allCountries`` excerpt
+has a beach (kept), a lake and a populated place (both dropped).
 """
 
 from __future__ import annotations

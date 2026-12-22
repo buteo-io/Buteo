@@ -33,7 +33,7 @@ POI_CODES = frozenset(
     {
         "BCH", "BCHS",  # beach(es)
         "HSTS", "ANS", "RUIN", "CSTL", "PAL", "MNMT", "AMTH", "PYR", "PYRS",  # historic sites
-        "MUS", "SQR", "GDN", "ZOO",  # town sights
+        "MUS", "SQR", "PRK", "GDN", "ZOO",  # town sights
         "OBPT", "WTRF", "WTRFS", "PK", "VLC", "CAVE", "CAPE",  # nature
     }
 )  # fmt: skip
@@ -57,16 +57,17 @@ def pois_path() -> Path:
 
 
 @contextmanager
-def _open_lines(source: str) -> Iterator[IO[str]]:
+def _open_lines(source: str, tmp_dir: Path) -> Iterator[IO[str]]:
     """Text lines of a GeoNames dump: a local path or URL, ``.zip`` or plain ``.txt``.
 
-    A download lives in a temporary directory and is deleted afterwards; a local file is kept.
+    A download goes to a temporary directory in ``tmp_dir`` and is deleted afterwards; a local file is kept.
     """
-    with tempfile.TemporaryDirectory() as tmp:
+    # In the data directory: allCountries.zip (~400 MB) may not fit a small /tmp.
+    with tempfile.TemporaryDirectory(dir=tmp_dir) as tmp:
         path = Path(source)
         if source.startswith(("https://", "http://")):
             path = Path(tmp) / "download"
-            # timeout: a stalled download must not hang the deploy's migrate step
+            # timeout: a stalled download must not hang the import (and the deploy's migrate step)
             with urllib.request.urlopen(source, timeout=60) as r, open(path, "wb") as f:
                 shutil.copyfileobj(r, f)
         if zipfile.is_zipfile(path):
@@ -116,14 +117,14 @@ def _build(dest: Path, table: str, columns: str, rows: Iterable[tuple]) -> int:
 
 def import_towns(source: str = TOWNS_URL) -> int:
     """Build the Town database from ``source``; a failed import keeps the old one. Returns the count."""
-    with _open_lines(source) as lines:
+    with _open_lines(source, towns_path().parent) as lines:
         cols = "name TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, tz TEXT NOT NULL"
         return _build(towns_path(), "towns", cols, _town_rows(lines))
 
 
 def import_pois(source: str = POIS_URL) -> int:
     """Build the POI database from ``source`` (only ``POI_CODES``); a failed import keeps the old one."""
-    with _open_lines(source) as lines:
+    with _open_lines(source, pois_path().parent) as lines:
         return _build(pois_path(), "pois", "name TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL", _poi_rows(lines))
 
 
@@ -133,15 +134,15 @@ def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * _EARTH_RADIUS_KM * math.asin(math.sqrt(a))
 
 
-def _nearest(path: Path, table: str, lat: float, lon: float, radius_km: float) -> tuple | None:
-    """The nearest row's columns after ``lat, lon`` within ``radius_km``, or None (also when ``path`` is unusable)."""
+def _nearest(path: Path, table: str, cols: str, lat: float, lon: float, radius_km: float) -> tuple | None:
+    """``cols`` of the nearest row within ``radius_km``, or None (also when ``path`` is unusable)."""
     dlat = radius_km / _KM_PER_DEG_LAT
     dlon = dlat / max(math.cos(math.radians(lat)), 0.01)
     # shortcut: the box does not wrap at ±180° longitude, fine unless a trip crosses the antimeridian
     try:
         with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
             rows = conn.execute(
-                f"SELECT * FROM {table} WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
+                f"SELECT lat, lon, {cols} FROM {table} WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
                 (lat - dlat, lat + dlat, lon - dlon, lon + dlon),
             ).fetchall()
     except sqlite3.Error as exc:
@@ -149,17 +150,19 @@ def _nearest(path: Path, table: str, lat: float, lon: float, radius_km: float) -
             _warned.add(table)
             logger.warning(f"{table}_unavailable", extra={"path": str(path), "error": str(exc)})
         return None
-    best = min(rows, key=lambda r: _distance_km(lat, lon, r[1], r[2]), default=None)
-    return best if best and _distance_km(lat, lon, best[1], best[2]) <= radius_km else None
+    best = min(rows, key=lambda r: _distance_km(lat, lon, r[0], r[1]), default=None)
+    return best[2:] if best and _distance_km(lat, lon, best[0], best[1]) <= radius_km else None
 
 
 def nearest_town(lat: float, lon: float) -> Town | None:
     """Nearest Town within 15 km, or None (also when the Town database is missing or unreadable)."""
-    row = _nearest(towns_path(), "towns", lat, lon, RADIUS_KM)
-    return Town(row[0], row[3]) if row else None
+    row = _nearest(towns_path(), "towns", "name, tz", lat, lon, RADIUS_KM)
+    return Town(*row) if row else None
 
 
 def nearest_poi(lat: float, lon: float) -> str | None:
     """Name of the nearest POI within 1 km, or None (also when the POI database is missing or unreadable)."""
-    row = _nearest(pois_path(), "pois", lat, lon, POI_RADIUS_KM)
+    if not pois_path().exists():  # optional data: no warning when it was never imported
+        return None
+    row = _nearest(pois_path(), "pois", "name", lat, lon, POI_RADIUS_KM)
     return row[0] if row else None

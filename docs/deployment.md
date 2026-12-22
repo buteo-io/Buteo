@@ -239,6 +239,6 @@ POI data is optional and never imported by `migrate`. Import or refresh it by ha
 ```bash
 docker compose run --rm api python -m tracker_core.cli.manage import-pois [--source <path-or-url>]
 ```
-The default source is GeoNames `allCountries.zip` (about 400 MB). The import keeps only the POI feature codes listed in `POI_CODES` (`packages/core/tracker_core/towns.py`: beaches, historic sites, castles, museums, viewpoints, waterfalls, peaks…) and deletes the downloaded file afterwards. A Place created from photos is named after the nearest POI within 1 km, else the nearest Town within 15 km, else "Photo". Without `pois.db` the POI step is skipped.
+The default source is GeoNames `allCountries.zip` (about 400 MB). The import keeps only the POI feature codes listed in `POI_CODES` (`packages/core/tracker_core/towns.py`: beaches, historic sites, castles, museums, parks, viewpoints, waterfalls, peaks…) and deletes the downloaded file afterwards. A Place created from photos is named after the nearest POI within 1 km, else the nearest Town within 15 km, else "Photo". Without `pois.db` the POI step is skipped.
 
 For both commands, `--source` takes a local `.zip` or `.txt` in the same format, e.g. for a server without internet access; a local file is not deleted. The new database is built next to the old one and swapped in, so a failed import keeps the old data. Town and POI names © GeoNames, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The map credits them.
