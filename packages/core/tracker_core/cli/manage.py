@@ -23,7 +23,7 @@ from tracker_core.store.identity_db import (
 from tracker_core.store.models import Device, Entity, User
 from tracker_core.store.security import hash_password
 from tracker_core.store.tenant_db_manager import tenant_db_manager
-from tracker_core.towns import TOWNS_URL, import_towns, towns_path
+from tracker_core.towns import POIS_URL, TOWNS_URL, import_pois, import_towns, pois_path, towns_path
 
 logger = logging.getLogger(__name__)
 
@@ -396,6 +396,20 @@ def import_towns_cmd(source: str) -> None:
     except Exception as e:
         raise click.ClickException(f"import-towns failed: {e}") from e
     click.echo(f"imported {count} towns into {towns_path()}")
+
+
+@cli.command("import-pois")
+@click.option("--source", default=POIS_URL, show_default=True, help="GeoNames dump (.zip or .txt): path or URL.")
+def import_pois_cmd(source: str) -> None:
+    """Build the offline POI database (beaches, historic sites, ...) in the data directory.
+
+    Keeps only the POIs; a downloaded dump is deleted afterwards. A failed import keeps the old database.
+    """
+    try:
+        count = import_pois(source)
+    except Exception as e:
+        raise click.ClickException(f"import-pois failed: {e}") from e
+    click.echo(f"imported {count} POIs into {pois_path()}")
 
 
 @cli.group("features")

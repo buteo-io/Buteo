@@ -21,7 +21,7 @@ from tracker_core.features import Feature
 from tracker_core.store.ids import PrefixUUID, gen_public_id
 from tracker_core.store.models import Place, PlaceMedia, Trip, User
 from tracker_core.store.models import place_trips as place_trips_t
-from tracker_core.towns import nearest_town
+from tracker_core.towns import nearest_poi, nearest_town
 
 from .. import media_clean, media_utils
 from ..deps import current_user, get_db, own_trip, require_feature
@@ -33,7 +33,7 @@ router = APIRouter()
 
 ATTACH_RADIUS_M = 200
 
-# Default name per supported UI language: the Town (or the word for photo) and the date as
+# Default name per supported UI language: the POI or Town (or the word for photo) and the date as
 # the web app's former ``trips.photoPlaceName`` with ``toLocaleDateString(lang, {day, month: "short", year})``.
 _NAME_FORMATS = {
     "en": (
@@ -81,11 +81,19 @@ class KnownHashesOut(BaseModel):
     known: list[str]
 
 
-def default_name(day: date, accept_language: str | None, town: str | None) -> str:
-    """Default name "<Town or Photo> · <date>" in the request language (first ``Accept-Language`` tag), else English."""
+def nearest_label(lat: float, lon: float) -> str | None:
+    """The nearest POI's name, else the nearest Town's, else None."""
+    if poi := nearest_poi(lat, lon):
+        return poi
+    town = nearest_town(lat, lon)
+    return town.name if town else None
+
+
+def default_name(day: date, accept_language: str | None, label: str | None) -> str:
+    """Default name "<POI, Town or Photo> · <date>" in the request language (first ``Accept-Language`` tag), else English."""
     lang = (accept_language or "").split(",")[0].split(";")[0].split("-")[0].strip().lower()
     photo, fmt, months = _NAME_FORMATS.get(lang, _NAME_FORMATS["en"])
-    return f"{town or photo} · " + fmt.format(day=day.day, month=months[day.month - 1], year=day.year)
+    return f"{label or photo} · " + fmt.format(day=day.day, month=months[day.month - 1], year=day.year)
 
 
 def _same_photo(sha256: str, taken_at: datetime | None, lat: float, lon: float) -> ColumnElement[bool]:
@@ -181,11 +189,11 @@ async def _place_on_trip(
         # Without an EXIF wall-clock date (videos, photos without EXIF time): the Capture time or
         # the upload time, local by the lon/15 estimate.
         day = taken_on or ((taken_at or datetime.now(UTC)) + timedelta(hours=lon / 15)).date()
-        town = await anyio.to_thread.run_sync(nearest_town, lat, lon)
+        label = await anyio.to_thread.run_sync(nearest_label, lat, lon)
         place = Place(
             public_id=gen_public_id(prefix="plc"),  # the folder name, before the INSERT
             user_id=user.id,
-            name=default_name(day, request.headers.get("accept-language"), town and town.name),
+            name=default_name(day, request.headers.get("accept-language"), label),
             place_category="POI",
             lat=lat,
             lon=lon,

@@ -1,4 +1,4 @@
-"""Offline Town data: ``manage import-towns`` and the Town time zone for Capture time.
+"""Offline Town data: ``manage import-towns``, ``manage import-pois`` and the Town time zone for Capture time.
 
 The fixture is a four-line excerpt in GeoNames ``cities500`` format: Cancún and
 Mérida (kept), a ``PPLX`` district and a lake (both dropped).
@@ -24,6 +24,7 @@ from .test_media_cleaning import _jpeg, _place, _row, _upload
 from .test_public_share_media import _provision_no_underscores, _purge_custom
 
 FIXTURE = Path(__file__).parent / "fixtures" / "cities500-sample.txt"
+POIS_FIXTURE = Path(__file__).parent / "fixtures" / "allCountries-sample.txt"
 
 
 @pytest.fixture
@@ -68,6 +69,19 @@ def test_failed_import_keeps_the_old_town_database(data_dir, tmp_path):
     assert result.exit_code != 0
     assert len(_towns(sqlite3.connect(data_dir / "towns.db"))) == 2
     assert [p.name for p in data_dir.iterdir()] == ["towns.db"]
+
+
+def test_import_pois_keeps_only_poi_feature_codes(data_dir, tmp_path):
+    archive = tmp_path / "allCountries.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.write(POIS_FIXTURE, "allCountries.txt")
+    result = CliRunner().invoke(cli, ["import-pois", "--source", str(archive)])
+    assert result.exit_code == 0, result.output
+
+    # The beach stays; the lake and the populated place are dropped.
+    assert list(sqlite3.connect(data_dir / "pois.db").execute("SELECT name FROM pois")) == [("Playa Gaviota Azul",)]
+    assert archive.exists()  # a local source is the user's file, only downloads are deleted
+    assert [p.name for p in data_dir.iterdir()] == ["pois.db"]
 
 
 @pytest.fixture

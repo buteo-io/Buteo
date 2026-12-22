@@ -32,6 +32,7 @@ pytestmark = pytest.mark.asyncio
 # ~111 m per 0.001° latitude.
 LAT, LON = 52.5, 13.4
 TOWNS_FIXTURE = Path(__file__).parent / "fixtures" / "cities500-sample.txt"
+POIS_FIXTURE = Path(__file__).parent / "fixtures" / "allCountries-sample.txt"
 
 
 @pytest.fixture
@@ -171,6 +172,22 @@ async def test_created_place_is_named_after_nearest_town(authed, account, data_d
         pid_de: "Cancún · 14. Jan. 2026",
         pid_far: "Photo · Jan 14, 2026",
     }
+
+
+async def test_created_place_is_named_after_nearest_poi_else_town(authed, account, data_dir):
+    for cmd, source in (("import-towns", TOWNS_FIXTURE), ("import-pois", POIS_FIXTURE)):
+        result = CliRunner().invoke(cli, [cmd, "--source", str(source)])
+        assert result.exit_code == 0, result.output
+    trip = await _trip(authed, account)
+    day = {"date_time_original": "2026:01:14 12:00:00", "offset_time_original": "-05:00"}
+
+    # ~100 m from the beach; the lake on the exact spot is not a POI.
+    pid_poi = (await _post(authed, trip, _photo(lat=21.161, lon=-86.8, **day))).json()["place_id"]
+    # ~5 km from the beach, no POI within 1 km: next Town.
+    pid_town = (await _post(authed, trip, _photo(lat=21.16, lon=-86.85, **day))).json()["place_id"]
+
+    places = {p["id"]: p["name"] for p in (await authed.get(f"/trips/{trip}/places")).json()}
+    assert places == {pid_poi: "Playa Gaviota Azul · Jan 14, 2026", pid_town: "Cancún · Jan 14, 2026"}
 
 
 async def test_attaching_keeps_a_renamed_place_name(authed, account, data_dir):

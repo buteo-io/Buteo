@@ -1,7 +1,7 @@
-"""Offline Town data from GeoNames (CC BY 4.0): build the database, find the nearest Town.
+"""Offline Town and POI data from GeoNames (CC BY 4.0): build the databases, find the nearest Town or POI.
 
-The Town database is a small SQLite file in the data directory, built by
-``manage import-towns``. Lookups never fail: a missing or unreadable file means "no Town".
+Each database is a small SQLite file in the data directory, built by ``manage import-towns``
+or ``manage import-pois``. Lookups never fail: a missing or unreadable file means "none".
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import sqlite3
 import tempfile
 import urllib.request
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import IO, NamedTuple
@@ -25,11 +25,22 @@ from tracker_core.internal.appctx.config import AppConfig
 logger = logging.getLogger(__name__)
 
 TOWNS_URL = "https://download.geonames.org/export/dump/cities500.zip"
+POIS_URL = "https://download.geonames.org/export/dump/allCountries.zip"
 RADIUS_KM = 15.0
+POI_RADIUS_KM = 1.0
+# GeoNames feature codes kept as POIs: https://www.geonames.org/export/codes.html
+POI_CODES = frozenset(
+    {
+        "BCH", "BCHS",  # beach(es)
+        "HSTS", "ANS", "RUIN", "CSTL", "PAL", "MNMT", "AMTH", "PYR", "PYRS",  # historic sites
+        "MUS", "SQR", "GDN", "ZOO",  # town sights
+        "OBPT", "WTRF", "WTRFS", "PK", "VLC", "CAVE", "CAPE",  # nature
+    }
+)  # fmt: skip
 _KM_PER_DEG_LAT = 111.32
 _EARTH_RADIUS_KM = 6371.0
 
-_warned = False
+_warned: set[str] = set()
 
 
 class Town(NamedTuple):
@@ -41,9 +52,16 @@ def towns_path() -> Path:
     return Path(AppConfig.data_dir or "/data") / "towns.db"
 
 
+def pois_path() -> Path:
+    return Path(AppConfig.data_dir or "/data") / "pois.db"
+
+
 @contextmanager
 def _open_lines(source: str) -> Iterator[IO[str]]:
-    """Text lines of a GeoNames dump: a local path or URL, ``.zip`` or plain ``.txt``."""
+    """Text lines of a GeoNames dump: a local path or URL, ``.zip`` or plain ``.txt``.
+
+    A download lives in a temporary directory and is deleted afterwards; a local file is kept.
+    """
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(source)
         if source.startswith(("https://", "http://")):
@@ -61,7 +79,7 @@ def _open_lines(source: str) -> Iterator[IO[str]]:
                 yield f
 
 
-def _rows(lines: IO[str]) -> Iterator[tuple[str, float, float, str]]:
+def _town_rows(lines: IO[str]) -> Iterator[tuple[str, float, float, str]]:
     for line in lines:
         cols = line.rstrip("\n").split("\t")
         # Feature class P = populated places; PPLX = city districts ("Centro", not "Mérida").
@@ -69,26 +87,44 @@ def _rows(lines: IO[str]) -> Iterator[tuple[str, float, float, str]]:
             yield cols[1], float(cols[4]), float(cols[5]), cols[17]
 
 
-def import_towns(source: str = TOWNS_URL) -> int:
-    """Build the Town database from ``source`` next to the old one, then swap it in. Returns the count."""
-    dest = towns_path()
+def _poi_rows(lines: IO[str]) -> Iterator[tuple[str, float, float]]:
+    for line in lines:
+        cols = line.rstrip("\n").split("\t")
+        if cols[7] in POI_CODES and cols[1]:
+            yield cols[1], float(cols[4]), float(cols[5])
+
+
+def _build(dest: Path, table: str, columns: str, rows: Iterable[tuple]) -> int:
+    """Build ``table (columns)`` next to ``dest``, then swap it in. Returns the row count."""
     tmp = dest.with_name(dest.name + ".tmp")
     tmp.unlink(missing_ok=True)
     try:
-        with _open_lines(source) as lines, closing(sqlite3.connect(tmp)) as conn:
+        with closing(sqlite3.connect(tmp)) as conn:
             with conn:
-                conn.execute(
-                    "CREATE TABLE towns (name TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, tz TEXT NOT NULL)"
-                )
-                conn.executemany("INSERT INTO towns VALUES (?, ?, ?, ?)", _rows(lines))
-                conn.execute("CREATE INDEX towns_lat_lon ON towns (lat, lon)")
-            count = conn.execute("SELECT count(*) FROM towns").fetchone()[0]
+                conn.execute(f"CREATE TABLE {table} ({columns})")
+                marks = ", ".join("?" * len(columns.split(",")))
+                conn.executemany(f"INSERT INTO {table} VALUES ({marks})", rows)
+                conn.execute(f"CREATE INDEX {table}_lat_lon ON {table} (lat, lon)")
+            count = conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
         if not count:
-            raise ValueError(f"no towns found in {source}")
+            raise ValueError(f"no {table} found")
         os.replace(tmp, dest)
     finally:
         tmp.unlink(missing_ok=True)
     return count
+
+
+def import_towns(source: str = TOWNS_URL) -> int:
+    """Build the Town database from ``source``; a failed import keeps the old one. Returns the count."""
+    with _open_lines(source) as lines:
+        cols = "name TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, tz TEXT NOT NULL"
+        return _build(towns_path(), "towns", cols, _town_rows(lines))
+
+
+def import_pois(source: str = POIS_URL) -> int:
+    """Build the POI database from ``source`` (only ``POI_CODES``); a failed import keeps the old one."""
+    with _open_lines(source) as lines:
+        return _build(pois_path(), "pois", "name TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL", _poi_rows(lines))
 
 
 def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -97,24 +133,33 @@ def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * _EARTH_RADIUS_KM * math.asin(math.sqrt(a))
 
 
-def nearest_town(lat: float, lon: float) -> Town | None:
-    """Nearest Town within 15 km, or None (also when the Town database is missing or unreadable)."""
-    global _warned
-    dlat = RADIUS_KM / _KM_PER_DEG_LAT
+def _nearest(path: Path, table: str, lat: float, lon: float, radius_km: float) -> tuple | None:
+    """The nearest row's columns after ``lat, lon`` within ``radius_km``, or None (also when ``path`` is unusable)."""
+    dlat = radius_km / _KM_PER_DEG_LAT
     dlon = dlat / max(math.cos(math.radians(lat)), 0.01)
     # shortcut: the box does not wrap at ±180° longitude, fine unless a trip crosses the antimeridian
     try:
-        with closing(sqlite3.connect(f"{towns_path().resolve().as_uri()}?mode=ro", uri=True)) as conn:
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
             rows = conn.execute(
-                "SELECT name, lat, lon, tz FROM towns WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
+                f"SELECT * FROM {table} WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
                 (lat - dlat, lat + dlat, lon - dlon, lon + dlon),
             ).fetchall()
     except sqlite3.Error as exc:
-        if not _warned:
-            _warned = True
-            logger.warning("towns_unavailable", extra={"path": str(towns_path()), "error": str(exc)})
+        if table not in _warned:
+            _warned.add(table)
+            logger.warning(f"{table}_unavailable", extra={"path": str(path), "error": str(exc)})
         return None
-    dist, name, tz = min(
-        ((_distance_km(lat, lon, tlat, tlon), name, tz) for name, tlat, tlon, tz in rows), default=(math.inf, "", "")
-    )
-    return Town(name, tz) if dist <= RADIUS_KM else None
+    best = min(rows, key=lambda r: _distance_km(lat, lon, r[1], r[2]), default=None)
+    return best if best and _distance_km(lat, lon, best[1], best[2]) <= radius_km else None
+
+
+def nearest_town(lat: float, lon: float) -> Town | None:
+    """Nearest Town within 15 km, or None (also when the Town database is missing or unreadable)."""
+    row = _nearest(towns_path(), "towns", lat, lon, RADIUS_KM)
+    return Town(row[0], row[3]) if row else None
+
+
+def nearest_poi(lat: float, lon: float) -> str | None:
+    """Name of the nearest POI within 1 km, or None (also when the POI database is missing or unreadable)."""
+    row = _nearest(pois_path(), "pois", lat, lon, POI_RADIUS_KM)
+    return row[0] if row else None

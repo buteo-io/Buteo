@@ -89,7 +89,7 @@ docker compose up -d --build
 
 The one-shot `migrate` service runs `init-db` (identity + all tenant databases) and exits; `api` and `ingest` start only after it succeeds. It reruns on every `up`, so upgrades migrate before the new code serves traffic. If `api` stays in `Created`, check `docker compose logs migrate`.
 
-Only if `DATA_DIR/towns.db` is missing, `migrate` then runs `import-towns`, which downloads the GeoNames `cities500` file (about 10 MB) and builds the offline Town database. Photos without a time-zone offset get their Capture time from the nearest Town's time zone. Lookups stay offline. If the download fails, `migrate` still succeeds: uploads work, and Capture times use a longitude estimate. Retry by hand (see [Updating Town Data](#updating-town-data)).
+Only if `DATA_DIR/towns.db` is missing, `migrate` then runs `import-towns`, which downloads the GeoNames `cities500` file (about 10 MB) and builds the offline Town database. Photos without a time-zone offset get their Capture time from the nearest Town's time zone. Lookups stay offline. If the download fails, `migrate` still succeeds: uploads work, and Capture times use a longitude estimate. Retry by hand (see [Updating Town and POI Data](#updating-town-and-poi-data)).
 
 **Upgrading:** stop the writers first so old containers don't write while migrations rebuild tables (e.g. 0003):
 ```bash
@@ -228,9 +228,17 @@ docker compose run --rm api python -m tracker_core.cli.manage media-backfill [--
 ```
 It prints a summary per tenant, is safe to re-run, and never deletes rows. A legacy file identical to an earlier upload is cleaned but keeps an empty hash and is listed as `duplicate`; delete it in the app if you don't need it.
 
-### Updating Town Data
+### Updating Town and POI Data
 `migrate` imports Town data only once. To refresh it, or to retry a failed import:
 ```bash
 docker compose run --rm api python -m tracker_core.cli.manage import-towns [--source <path-or-url>]
 ```
-The default source is GeoNames `cities500.zip`. `--source` takes a local `.zip` or `.txt` in the same format, e.g. for a server without internet access. The new database is built next to the old one and swapped in, so a failed import keeps the old data. Town names © GeoNames, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The map credits them.
+The default source is GeoNames `cities500.zip`.
+
+POI data is optional and never imported by `migrate`. Import or refresh it by hand:
+```bash
+docker compose run --rm api python -m tracker_core.cli.manage import-pois [--source <path-or-url>]
+```
+The default source is GeoNames `allCountries.zip` (about 400 MB). The import keeps only the POI feature codes listed in `POI_CODES` (`packages/core/tracker_core/towns.py`: beaches, historic sites, castles, museums, viewpoints, waterfalls, peaks…) and deletes the downloaded file afterwards. A Place created from photos is named after the nearest POI within 1 km, else the nearest Town within 15 km, else "Photo". Without `pois.db` the POI step is skipped.
+
+For both commands, `--source` takes a local `.zip` or `.txt` in the same format, e.g. for a server without internet access; a local file is not deleted. The new database is built next to the old one and swapped in, so a failed import keeps the old data. Town and POI names © GeoNames, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The map credits them.
