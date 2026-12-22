@@ -72,6 +72,7 @@ export default function PublicShare({ token }: Props) {
 
   const getMediaUrl = (mediaId: string) =>
     `/api/share/${token}/media/${mediaId}`;
+  const getThumbUrl = (mediaId: string) => `${getMediaUrl(mediaId)}/thumb`;
 
   const loadShareData = useCallback(() => {
     fetch(`/api/share/${token}`, { credentials: "include" })
@@ -613,6 +614,7 @@ export default function PublicShare({ token }: Props) {
           }
           onClose={() => setDetailsModal(null)}
           getMediaUrl={getMediaUrl}
+          getThumbUrl={getThumbUrl}
           onMediaClick={(media, idx) => {
             setGalleryMedia({ media, idx });
           }}

@@ -28,6 +28,7 @@ from tracker_core.towns import nearest_town
 pillow_heif.register_heif_opener()
 
 MAX_LONG_EDGE = 2560
+THUMB_LONG_EDGE = 256
 JPEG_QUALITY = 85
 FFMPEG_TIMEOUT_S = 300  # stream copy of a max-size video takes seconds
 
@@ -181,6 +182,29 @@ async def clean_video(src: Path, dest: Path) -> tuple[datetime | None, float | N
     return meta
 
 
+def _to_jpeg(img: Image.Image, long_edge: int) -> bytes:
+    """Upright, metadata-free JPEG of ``img``, downscaled to ``long_edge`` (never upscaled)."""
+    img = ImageOps.exif_transpose(img).convert("RGB")
+    img.thumbnail((long_edge, long_edge), Image.Resampling.LANCZOS)  # never upscales
+    img.info.clear()  # Pillow carries XMP/ICC from info into the JPEG otherwise
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=JPEG_QUALITY)
+    return buf.getvalue()
+
+
+def make_thumbnail(src: Path) -> bytes:
+    """Small metadata-free JPEG of the stored image at ``src``.
+
+    CPU-bound: run it on a worker thread. Raises ``UnreadableImageError``, also when ``src`` is missing.
+    """
+    try:
+        with Image.open(src) as img:
+            img.draft("RGB", (THUMB_LONG_EDGE, THUMB_LONG_EDGE))  # JPEG only: decode at reduced scale
+            return _to_jpeg(img, THUMB_LONG_EDGE)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise UnreadableImageError(str(exc)) from exc
+
+
 def clean_image(original: bytes) -> CleanedImage:
     """Read metadata and hash ``original``, return it as a cleaned JPEG.
 
@@ -194,15 +218,11 @@ def clean_image(original: bytes) -> CleanedImage:
         lat, lon = _read_gps(exif)
         taken_at = _read_taken_at(exif, lat, lon)
         taken_on = _read_taken_on(exif)
-        img = ImageOps.exif_transpose(img).convert("RGB")
-        img.thumbnail((MAX_LONG_EDGE, MAX_LONG_EDGE), Image.Resampling.LANCZOS)  # never upscales
-        img.info.clear()  # Pillow carries XMP/ICC from info into the JPEG otherwise
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=JPEG_QUALITY)
+        data = _to_jpeg(img, MAX_LONG_EDGE)
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
         raise UnreadableImageError(str(exc)) from exc
     return CleanedImage(
-        data=buf.getvalue(),
+        data=data,
         sha256_original=hashlib.sha256(original).hexdigest(),
         taken_at=taken_at,
         taken_on=taken_on,

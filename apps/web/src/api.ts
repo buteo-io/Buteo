@@ -285,6 +285,7 @@ export const api = {
   deletePlaceMedia: (placeId: string, mediaId: string) =>
     http<void>(`/places/${placeId}/media/${mediaId}`, { method: "DELETE" }),
   serveMedia: (mediaId: string) => `/api/media/${mediaId}/serve`,
+  serveMediaThumb: (mediaId: string) => `/api/media/${mediaId}/thumb`,
 
   updateOvernightSpot: (
     id: string,

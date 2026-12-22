@@ -103,6 +103,7 @@ async def _backfill_one(db: AsyncSession, model, owner, media) -> str:
         raise
     try:
         legacy.unlink(missing_ok=True)
+        media_utils.thumb_path(legacy).unlink(missing_ok=True)  # made before backfill; the row moved on
     except OSError:
         # shortcut: the row is already switched, so later runs won't retry; remove the file by hand.
         logger.exception("media_backfill_legacy_unlink_failed", extra={"path": str(legacy)})

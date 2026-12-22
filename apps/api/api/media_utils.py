@@ -1,9 +1,9 @@
 """Media storage for place and overnight-spot attachments.
 
 Validation (MIME, magic bytes, size), image and video cleaning (``media_clean``), on-disk layout
-(``data_dir/uploads/{user_id}/{owner_public_id}/{filename_stored}``) and
-file removal live here. Routers only resolve ownership, call ``save`` /
-``path`` / ``delete`` / ``purge`` and shape responses; a router that picks the
+(``data_dir/uploads/{user_id}/{owner_public_id}/{filename_stored}``, image thumbnails next to it as
+``{stem}.thumb.jpg``) and file removal live here. Routers only resolve ownership, call ``save`` /
+``path`` / ``thumb`` / ``delete`` / ``purge`` and shape responses; a router that picks the
 owner from the medium's metadata calls ``clean`` then ``store_image`` (photos) or
 ``spool_video``, ``media_clean.probe_video`` then ``store_video`` (videos) instead of ``save``. Callers must invoke
 ``delete`` / ``purge`` only after the DB commit succeeded, and commit a new
@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import logging
+import os
 import shutil
 import tempfile
 import uuid
@@ -204,6 +205,39 @@ def path(owner: MediaOwner, media: Media) -> Path:
     return _file_path(owner, media.filename_stored)
 
 
+def thumb_path(original: Path) -> Path:
+    """Where the thumbnail of the stored file ``original`` lives."""
+    return original.with_name(f"{original.stem}.thumb.jpg")
+
+
+async def thumb(owner: MediaOwner, media: Media) -> Path:
+    """Return the path of ``media``'s thumbnail, made on first call and reused after.
+
+    Raises HTTPException 404 for non-images and for a missing or unreadable original.
+    """
+    if media.media_type != "image":
+        raise HTTPException(404, "no thumbnail for this media type")
+    try:
+        src = path(owner, media)
+        dest = thumb_path(src)
+        if not dest.exists():
+            data = await anyio.to_thread.run_sync(media_clean.make_thumbnail, src)
+            # Temp file + atomic rename: concurrent first requests never serve a half-written thumb.
+            tmp = dest.with_name(f"{dest.name}.{uuid.uuid4()}.tmp")
+            try:
+                await anyio.to_thread.run_sync(tmp.write_bytes, data)
+                os.replace(tmp, dest)
+            except BaseException:
+                tmp.unlink(missing_ok=True)
+                raise
+            if not src.exists():  # deleted while we made it: don't leave an orphan thumb
+                dest.unlink(missing_ok=True)
+                raise media_clean.UnreadableImageError("original deleted")
+    except (MediaPathError, media_clean.UnreadableImageError):
+        raise HTTPException(404, "file not found") from None
+    return dest
+
+
 async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
     """Validate and write ``upload`` into ``owner``'s folder.
 
@@ -375,9 +409,11 @@ def remove_new(dest: Path) -> None:
 
 
 def delete(owner: MediaOwner, media: Media) -> None:
-    """Remove one media file. Call after commit; never raises."""
+    """Remove one media file and its thumbnail. Call after commit; never raises."""
     try:
-        path(owner, media).unlink(missing_ok=True)
+        p = path(owner, media)
+        p.unlink(missing_ok=True)
+        thumb_path(p).unlink(missing_ok=True)
     except (MediaPathError, OSError) as e:
         logger.error(
             "media_delete_failed",
