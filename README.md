@@ -94,6 +94,13 @@ docker compose run --rm api python -m tracker_core.cli.manage create-device \
   --email you@example.com --imei 123456789012345 --name "Our Camper"
 ```
 
+### 6. Optional: Name Photo Places After Sights
+Places created from uploaded trip photos are named after the nearest Town. To name them after a nearby sight instead (beach, historic site, castle, museum, park, viewpoint, waterfall, peak…), import the POI data once:
+```bash
+docker compose run --rm api python -m tracker_core.cli.manage import-pois
+```
+It downloads the GeoNames world dump (about 400 MB, takes about a minute), keeps only the POIs (about 260,000, 17 MB) in `DATA_DIR/pois.db` and deletes the download. A new Place gets the name of the nearest POI within 1 km, else the nearest Town within 15 km, else "Photo". Re-run the command to refresh the data. Details: [Updating Town and POI Data](docs/deployment.md#updating-town-and-poi-data).
+
 ---
 
 ## 📸 App Walkthrough
