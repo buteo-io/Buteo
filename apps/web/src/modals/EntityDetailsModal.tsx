@@ -19,6 +19,7 @@ type Props = {
   ) => void;
   onDelete?: (id: string) => Promise<void> | void;
   onMediaClick?: (media: Media[], initialIdx: number) => void;
+  getMediaUrl?: (id: string) => string;
 };
 
 export function EntityDetailsModal({
@@ -28,6 +29,7 @@ export function EntityDetailsModal({
   onEdit,
   onDelete,
   onMediaClick,
+  getMediaUrl = (id) => api.serveMedia(id),
 }: Props) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
@@ -43,8 +45,6 @@ export function EntityDetailsModal({
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
-
-  const getMediaUrl = (id: string) => api.serveMedia(id);
 
   // Find linked trips for Places or Overnight Spots
   const linkedTrips = isPlace

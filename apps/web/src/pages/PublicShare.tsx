@@ -612,6 +612,7 @@ export default function PublicShare({ token }: Props) {
               : []
           }
           onClose={() => setDetailsModal(null)}
+          getMediaUrl={getMediaUrl}
           onMediaClick={(media, idx) => {
             setGalleryMedia({ media, idx });
           }}
