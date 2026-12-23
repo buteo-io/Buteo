@@ -27,6 +27,17 @@ server {
         proxy_set_header X-Forwarded-Host $host;
     }
 
+    # New UI (apps/web-v2): its client-side routes get its own shell.
+    location = /v2 {
+        # Relative, so the redirect keeps the client's scheme and port.
+        absolute_redirect off;
+        return 301 /v2/;
+    }
+
+    location /v2/ {
+        try_files $uri $uri/ /v2/index.html;
+    }
+
     location / {
         try_files $uri $uri/ /index.html;
     }

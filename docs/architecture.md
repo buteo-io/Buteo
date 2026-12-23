@@ -8,6 +8,8 @@ This document details the system design, component boundaries, data flow pipelin
 
 Buteo is a modular open-core platform separated into three principal services (`apps/api`, `apps/ingest`, `apps/web`) and a shared domain package (`packages/core/tracker_core`).
 
+A second web UI (`apps/web-v2`, the "Calm" design) is built into the same web image and served under `/v2/` next to `apps/web`, so both share the login cookie and the same API.
+
 ```mermaid
 graph TD
     %% Clients

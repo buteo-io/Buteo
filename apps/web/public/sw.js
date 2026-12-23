@@ -1,7 +1,7 @@
 // Minimal service worker: app-shell cache + network-first for navigations.
 // Bumping CACHE name on each deploy invalidates the old shell.
 
-const CACHE = "tmv-shell-v2";
+const CACHE = "tmv-shell-v3";
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -33,6 +33,8 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   // Never cache API or auth: must hit the network.
   if (url.pathname.startsWith("/api/")) return;
+  // The new UI under /v2/ has its own shell: never cache it as this app's.
+  if (url.pathname === "/v2" || url.pathname.startsWith("/v2/")) return;
 
   // Navigation: network-first, fall back to cached shell when offline.
   if (req.mode === "navigate") {

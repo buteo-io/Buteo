@@ -103,3 +103,16 @@ The web app lives inside `apps/web`.
    npm test              # vitest
    ```
 
+
+### New UI (`apps/web-v2`, served at `/v2/`)
+A separate Vite app with its own `package.json`; it uses the same API and the same login cookie as the old UI and registers no service worker.
+
+```bash
+cd apps/web-v2
+npm ci
+VITE_API_TARGET=http://localhost:8765 npm run dev   # http://localhost:5174/v2/
+```
+
+Checks are the same as for `apps/web` (`npx tsc -b`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build`); the tests stub `fetch` and the map, so no API is needed. Styles live in `apps/web-v2/src/styles.css`, texts in `src/locales/{en,de}.json` (a test keeps both in sync).
+
+The web image (`deployments/docker/Dockerfile.web`) builds both UIs: the old one at `/`, the new one at `/v2/`. `docker compose up -d --build` serves both on the `frontend` port (http://localhost:5124/v2/).
