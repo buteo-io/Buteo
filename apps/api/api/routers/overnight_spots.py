@@ -89,11 +89,13 @@ async def detect_overnight_spots(
 ):
     """Run overnight spot detection for this trip if new data exists."""
     trip, _ = await own_trip(db, user, trip_id)
+    # Read before detecting: a lost race rolls back and expires `user`.
+    user_id = user.id
     result = await detect_and_persist_overnights(db, trip, user)
     logger.info(
         "overnight_detect",
         extra={
-            "user_id": user.id,
+            "user_id": user_id,
             "trip_id": str(trip_id),
             "status": result.status,
             "created_count": result.created,
