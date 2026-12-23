@@ -95,7 +95,7 @@ docker compose run --rm api python -m tracker_core.cli.manage create-device \
 ```
 
 ### 6. Optional: Name Photo Places After Sights
-Places created from uploaded trip photos are named after the nearest Town. To name them after a nearby sight instead (beach, historic site, castle, museum, park, viewpoint, waterfall, peak…), import the POI data once:
+Places created from uploaded trip photos are named after the nearest Town. To name them after a nearby sight instead (beach, historic site, castle, bridge, fort, church, monastery, museum, park, viewpoint, waterfall, peak…), import the POI data once:
 ```bash
 docker compose run --rm api python -m tracker_core.cli.manage import-pois
 ```

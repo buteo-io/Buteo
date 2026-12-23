@@ -33,8 +33,10 @@ POI_CODES = frozenset(
     {
         "BCH", "BCHS",  # beach(es)
         "HSTS", "ANS", "RUIN", "CSTL", "PAL", "MNMT", "AMTH", "PYR", "PYRS",  # historic sites
+        "FT", "BTL", "BDG", "BDGQ", "TOWR", "ARCH", "TMB", "BUR",  # bridges, forts, towers, tombs
+        "CH", "MSTY", "CVNT", "MSQE", "SYG", "TMPL", "SHRN", "RLG",  # religious sites
         "MUS", "SQR", "PRK", "GDN", "ZOO",  # town sights
-        "OBPT", "WTRF", "WTRFS", "PK", "VLC", "CAVE", "CAPE",  # nature
+        "OBPT", "WTRF", "WTRFS", "PK", "VLC", "CAVE", "CAPE", "LTHSE",  # nature
     }
 )  # fmt: skip
 _KM_PER_DEG_LAT = 111.32
