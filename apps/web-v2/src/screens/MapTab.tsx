@@ -47,6 +47,7 @@ export function MapTab() {
   const [insets, setInsets] = useState(() => snapHeights(700));
   const [latest, setLatest] = useState<Position | null>(null);
   const [dayFocus, setDayFocus] = useState<Day | null>(null);
+  // Bumped by every tap that should move the map, even onto the same target.
   const [follow, setFollow] = useState(0);
   const current = useCurrentTrip();
 
@@ -106,14 +107,14 @@ export function MapTab() {
     { lon: number; lat: number }[],
     string,
   ] => {
-    if (sel) return [[sel], `sel:${sel.id}`];
+    if (sel) return [[sel], `sel:${sel.id}:${follow}`];
     if (dayFocus && detail.positions) {
       const pts = detail.positions.filter(
         (p) => dayOf(p.time_id).getTime() === dayFocus.date.getTime(),
       );
       return [
         pts.length ? pts : [...dayFocus.spots, ...dayFocus.places],
-        `day:${tripId}:${dayFocus.n}`,
+        `day:${tripId}:${dayFocus.n}:${follow}`,
       ];
     }
     if (map.mode === "live")
@@ -152,6 +153,7 @@ export function MapTab() {
   };
   const select = (kind: "place" | "spot", id: string) => {
     setMap({ sel: { kind, id } });
+    setFollow((n) => n + 1);
     if (snap === "peek" || snap === "closed") setSnap("half");
   };
   const trackDeviceId =
@@ -262,7 +264,7 @@ export function MapTab() {
             tripId={tripId}
             days={detail.days}
             loading={detail.positions === null}
-            onDay={setDayFocus}
+            onDay={(d) => (setDayFocus(d), setFollow((n) => n + 1))}
           />
         )}
       </BottomSheet>

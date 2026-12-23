@@ -133,7 +133,8 @@ export function PhotoStrip({
   );
 }
 
-/** A trip's cover: its chosen photo, else the first one, else the ridge. */
+/** A trip's cover: its chosen photo, else the first of `media` (its Places'
+ *  photos, the ones every screen has), else the ridge. */
 export function CoverPhoto({
   trip,
   media,

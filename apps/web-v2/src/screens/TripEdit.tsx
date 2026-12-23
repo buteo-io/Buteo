@@ -21,10 +21,13 @@ export function TripEdit({ id }: { id: string }) {
   const deleteTrip = useDeleteTrip();
   const trip = trips.data.find((x) => x.id === id);
   const spots = useOvernightSpots(trip ? id : null);
+  const placeMedia = useTripMedia(id);
   const photos = [
-    ...useTripMedia(id),
+    ...placeMedia,
     ...spots.data.flatMap((s) => s.media ?? []),
   ].filter((m) => m.media_type === "image");
+  // What CoverPhoto shows while no cover is chosen.
+  const fallback = placeMedia.find((m) => m.media_type === "image")?.id;
   const [f, setF] = useState<{
     name: string;
     description: string;
@@ -138,10 +141,8 @@ export function TripEdit({ id }: { id: string }) {
             {photos.map((m) => (
               <button
                 key={m.id}
-                className={
-                  (f.cover ?? photos[0].id) === m.id ? "on" : undefined
-                }
-                aria-pressed={(f.cover ?? photos[0].id) === m.id}
+                className={(f.cover ?? fallback) === m.id ? "on" : undefined}
+                aria-pressed={(f.cover ?? fallback) === m.id}
                 aria-label={m.filename_original}
                 onClick={() => set({ cover: m.id })}
               >

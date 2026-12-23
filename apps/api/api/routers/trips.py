@@ -68,7 +68,7 @@ class TripOut(UTCModel):
     description: str | None
     started_at: datetime
     ended_at: datetime | None
-    cover_media_id: str | None = None
+    cover_media_id: PrefixUUID | None = None
 
 
 class TripStats(BaseModel):

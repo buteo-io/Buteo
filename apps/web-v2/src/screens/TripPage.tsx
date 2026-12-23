@@ -25,7 +25,7 @@ import { buildDays, Day } from "../lib/days";
 import { catLook, cover } from "../lib/look";
 import { navigate, useScrollMemory } from "../lib/router";
 import { ago, fmtDay, tripRange } from "../lib/time";
-import { useTripMedia } from "./TripsHome";
+import { tripDays, useTripMedia } from "./TripsHome";
 
 export function useEndTrip() {
   const { t } = useTranslation();
@@ -156,14 +156,15 @@ export function TripPage({ id }: { id: string }) {
     );
   }
   const s = trips.stats[trip.id];
-  const lastDay = days[days.length - 1]?.n ?? 1;
+  // Same count as the trip card: up to ended_at, not the last fix.
+  const lastDay = tripDays(trip);
   const moreSheet = () =>
     open((close) => <TripMore trip={trip} close={close} />);
 
   return (
     <section className="screen flush" ref={screen}>
       <div className="cover hero" style={{ background: cover(trip.id) }}>
-        <CoverPhoto trip={trip} media={[...media, ...spotMedia]} />
+        <CoverPhoto trip={trip} media={media} />
         <div className="bar">
           <BackButton glass />
           <button

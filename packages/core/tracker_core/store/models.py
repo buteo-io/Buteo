@@ -523,7 +523,7 @@ class OvernightSpot(Base):
     """Auto-detected overnight stay. Separate from user-created Places.
 
     Each spot belongs to a single trip and tracks the number of consecutive
-    nights stayed at that location (within 80m radius).
+    nights stayed at that location (within ``analytics.OVERNIGHT_RADIUS_M``).
     """
 
     __tablename__ = "overnight_spots"
