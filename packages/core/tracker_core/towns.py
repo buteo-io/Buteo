@@ -32,7 +32,7 @@ POI_RADIUS_KM = 1.0
 POI_CODES = frozenset(
     {
         "BCH", "BCHS",  # beach(es)
-        "HSTS", "ANS", "RUIN", "CSTL", "PAL", "MNMT", "AMTH", "PYR", "PYRS",  # historic sites
+        "ANS", "RUIN", "CSTL", "PAL", "MNMT", "AMTH", "PYR", "PYRS",  # historic sites
         "FT", "BTL", "BDG", "BDGQ", "TOWR", "ARCH", "TMB", "BUR",  # bridges, forts, towers, tombs
         "CH", "MSTY", "CVNT", "MSQE", "SYG", "TMPL", "SHRN", "RLG",  # religious sites
         "MUS", "SQR", "PRK", "GDN", "ZOO",  # town sights
