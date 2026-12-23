@@ -115,3 +115,67 @@ jobs:
       - name: Run tests
         run: npm test
         working-directory: apps/web
+
+  web-v2-typecheck:
+    name: web-v2 typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/web-v2/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: apps/web-v2
+
+      - name: Type-check
+        run: npx tsc -b
+        working-directory: apps/web-v2
+
+  web-v2-lint:
+    name: web-v2 lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/web-v2/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: apps/web-v2
+
+      - name: Lint
+        run: npm run lint
+        working-directory: apps/web-v2
+
+      - name: Check formatting
+        run: npm run format:check
+        working-directory: apps/web-v2
+
+  web-v2-test:
+    name: web-v2 test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/web-v2/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: apps/web-v2
+
+      - name: Run tests
+        run: npm test
+        working-directory: apps/web-v2

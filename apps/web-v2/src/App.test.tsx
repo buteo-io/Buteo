@@ -1,0 +1,353 @@
+// Smoke tests: every main screen, the Login screen and the wizards render
+// against a fake API (fetch stub, real api.ts) and the main buttons work.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type {
+  Media,
+  OvernightSpot,
+  Place,
+  Position,
+  ShareLink,
+  Trip,
+} from "./api";
+
+vi.mock("./components/MapView", () => ({
+  MapView: () => <div data-testid="map" />,
+}));
+
+import i18n from "./i18n";
+import { AuthProvider } from "./auth";
+import { Root } from "./App";
+import { navigate } from "./lib/router";
+
+const hoursAgo = (h: number) =>
+  new Date(Date.now() - h * 3600_000).toISOString();
+const media: Media = {
+  id: "m1",
+  filename_original: "lake.jpg",
+  media_type: "image",
+  mime_type: "image/jpeg",
+  size_bytes: 1,
+  created_at: hoursAgo(5),
+};
+const trips: Trip[] = [
+  {
+    id: "t1",
+    device_id: "d1",
+    name: "Norway",
+    description: "Fjords",
+    started_at: hoursAgo(50),
+    ended_at: null,
+  },
+  {
+    id: "t2",
+    device_id: "d1",
+    name: "Alps",
+    description: null,
+    started_at: "2025-06-01T08:00:00Z",
+    ended_at: "2025-06-05T18:00:00Z",
+  },
+];
+const place: Place = {
+  id: "p1",
+  name: "Lake",
+  lon: 10,
+  lat: 60,
+  notes: "Nice",
+  place_category: "Drinking Water",
+  trip_ids: ["t1"],
+  media: [media],
+};
+const spot: OvernightSpot = {
+  id: "s1",
+  trip_id: "t1",
+  name: "Quiet bay",
+  notes: null,
+  lon: 10.1,
+  lat: 60.1,
+  nights_count: 2,
+  last_stay_at: hoursAgo(30),
+  media: [],
+};
+const link: ShareLink = {
+  id: "l1",
+  trip_id: "t1",
+  name: "Family",
+  description: null,
+  share_started_at: null,
+  share_ended_at: null,
+  delay_hours: 24,
+  blur_meters: 2000,
+  is_active: true,
+  has_password: false,
+  place_ids: ["p1"],
+  overnight_spot_ids: ["s1"],
+  created_at: hoursAgo(10),
+  updated_at: hoursAgo(10),
+};
+const positions: Position[] = [0, 1, 2, 3].map((i) => ({
+  id: i + 1,
+  time_id: hoursAgo(40 - i),
+  lon: 10 + i * 0.01,
+  lat: 60,
+  altitude: 100,
+  speed: 50,
+  satellites: 9,
+}));
+
+let loggedIn = true;
+const calls: string[] = [];
+const unknown: string[] = [];
+
+function reply(method: string, path: string): [number, unknown] {
+  const p = path.split("?")[0];
+  if (p === "/me")
+    return loggedIn
+      ? [200, { id: "u1", email: "ana@example.com", features: [] }]
+      : [401, { detail: "Not authenticated" }];
+  if (p === "/auth/login")
+    return ((loggedIn = true), [200, { access_token: "x" }]);
+  if (p === "/auth/logout") return ((loggedIn = false), [204, null]);
+  if (p === "/entities")
+    return [
+      200,
+      [
+        {
+          id: "e1",
+          type: "van",
+          name: "Van",
+          devices: [
+            {
+              id: "d1",
+              imei: "123",
+              name: "Camper",
+              last_seen_at: hoursAgo(0.01),
+            },
+          ],
+        },
+      ],
+    ];
+  if (p === "/devices/d1/positions/latest") return [200, positions[3]];
+  if (p === "/devices/d1/positions") return [200, positions];
+  if (p === "/trips" && method === "GET") return [200, trips];
+  if (p === "/trips" && method === "POST")
+    return [201, { ...trips[1], id: "t3", name: "New" }];
+  if (/^\/trips\/t\d\/stats$/.test(p))
+    return [
+      200,
+      {
+        distance_km: 120,
+        duration_s: 1,
+        moving_s: 7200,
+        max_speed_kmh: 90,
+        avg_speed_kmh: 50,
+        moving_avg_speed_kmh: 60,
+        overnights: 2,
+        points: 4,
+      },
+    ];
+  if (/^\/trips\/t\d\/positions$/.test(p)) return [200, positions];
+  if (/^\/trips\/t\d\/places$/.test(p)) return [200, [place]];
+  if (/^\/trips\/t\d\/overnight-spots\/detect$/.test(p))
+    return [
+      200,
+      {
+        status: "ok",
+        created: 0,
+        updated: 0,
+        last_checked_position_time: null,
+      },
+    ];
+  if (/^\/trips\/t\d\/overnight-spots$/.test(p)) return [200, [spot]];
+  if (p === "/places") return [200, [place]];
+  if (p === "/places/p1/media" || p === "/overnight-spots/s1/media")
+    return [200, p.startsWith("/places") ? [media] : []];
+  if (p === "/share-links" && method === "GET") return [200, [link]];
+  if (p === "/share-links" && method === "POST")
+    return [201, { ...link, id: "l2", token: "tok" }];
+  unknown.push(`${method} ${path}`);
+  return [404, { detail: "not in the fake API" }];
+}
+
+beforeEach(async () => {
+  loggedIn = true;
+  calls.length = 0;
+  unknown.length = 0;
+  await i18n.changeLanguage("en");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const path = url.replace(/^\/api/, "");
+      calls.push(`${method} ${path}`);
+      const [status, body] = reply(method, path);
+      return new Response(body === null ? null : JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    }),
+  );
+});
+
+async function show(path: string) {
+  navigate(path, true);
+  render(
+    <AuthProvider>
+      <Root />
+    </AuthProvider>,
+  );
+  // Let the API promises and their re-renders settle.
+  for (let k = 0; k < 5; k++)
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+}
+
+const click = (el: Element) => act(() => void fireEvent.click(el));
+const dialog = () => within(screen.getByRole("dialog"));
+
+describe("Login", () => {
+  it("signs in and shows the trips", async () => {
+    loggedIn = false;
+    await show("/");
+    fireEvent.change(screen.getByPlaceholderText("Email"), {
+      target: { value: "ana@example.com" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Password"), {
+      target: { value: "pw" },
+    });
+    await act(
+      async () =>
+        void fireEvent.submit(screen.getByRole("button", { name: "Sign in" })),
+    );
+    expect(await screen.findAllByText("Norway")).not.toHaveLength(0);
+    expect(calls).toContain("POST /auth/login");
+  });
+});
+
+describe("screens", () => {
+  const cases: [string, string | RegExp][] = [
+    ["/", "Past trips"],
+    ["/trips/t1", "Fjords"],
+    ["/trips/t1/edit", "Edit trip"],
+    ["/trips/t1/share", "Family"],
+    ["/trips/t1/share/new", "New share link"],
+    ["/share-links/l1/edit", "Edit share link"],
+    ["/trips/t1/story", "API not ready yet."],
+    ["/trips/t1/spots/s1", "Quiet bay"],
+    ["/trips/t1/spots/s1/edit", "Notes"],
+    ["/places", "Lake"],
+    ["/places/p1", "Nice"],
+    ["/places/p1/edit", "Edit Place"],
+    ["/map", "Camper"],
+    ["/me", "ana@example.com"],
+    ["/devices/d1", "Show on map"],
+    ["/plugins/none", "Plugins"],
+    ["/settings", "Appearance"],
+    ["/alarms", "Coming soon"],
+    ["/nowhere", "This page doesn't exist."],
+  ];
+  it.each(cases)("%s renders", async (path, text) => {
+    await show(path);
+    expect(screen.getAllByText(text).length).toBeGreaterThan(0);
+    expect(unknown).toEqual([]);
+  });
+
+  it("trip page lists the days", async () => {
+    await show("/trips/t1");
+    expect(screen.getAllByText(/Day 1/).length).toBeGreaterThan(0);
+    expect(calls).toContain("POST /trips/t1/overnight-spots/detect");
+  });
+
+  it("map switches to History and Trip", async () => {
+    await show("/map");
+    await click(screen.getByRole("button", { name: "History" }));
+    expect(screen.getByText("Where was the van?")).toBeInTheDocument();
+    await click(screen.getByRole("button", { name: "Trip" }));
+    for (let k = 0; k < 3; k++)
+      await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(screen.getByText("Open trip page")).toBeInTheDocument();
+  });
+
+  it("settings switch the language", async () => {
+    await show("/settings");
+    await click(screen.getByRole("button", { name: "Deutsch" }));
+    expect(screen.getByText("Darstellung")).toBeInTheDocument();
+  });
+});
+
+describe("wizards", () => {
+  const plus = () => click(screen.getByRole("button", { name: "Add" }));
+
+  it("start trip asks for a name, then confirms", async () => {
+    await show("/");
+    await plus();
+    await click(dialog().getByText("Start a new trip"));
+    fireEvent.change(dialog().getByPlaceholderText("Weekend away"), {
+      target: { value: "Coast" },
+    });
+    await click(dialog().getByRole("button", { name: "Continue" }));
+    expect(dialog().getByText("Ready when you are")).toBeInTheDocument();
+  });
+
+  it("add a past trip goes to the dates", async () => {
+    await show("/");
+    await plus();
+    await click(dialog().getByText("Add a past trip"));
+    await click(dialog().getByRole("button", { name: "Summer trip" }));
+    await click(dialog().getByRole("button", { name: "Continue" }));
+    expect(dialog().getByText("When was it?")).toBeInTheDocument();
+  });
+
+  it("add photos starts at the picker", async () => {
+    await show("/");
+    await plus();
+    await click(dialog().getByText("Add photos"));
+    expect(dialog().getByText("Pick photos and videos")).toBeInTheDocument();
+  });
+
+  it("new Place walks name → kind → trips → where", async () => {
+    await show("/");
+    await plus();
+    await click(dialog().getByText("New Place"));
+    fireEvent.change(dialog().getByPlaceholderText("Lake view"), {
+      target: { value: "View" },
+    });
+    await click(dialog().getByRole("button", { name: "Continue" }));
+    await click(dialog().getByRole("button", { name: /Camping/ }));
+    await click(dialog().getByRole("button", { name: "Continue" }));
+    expect(dialog().getByText("Where is it?")).toBeInTheDocument();
+  });
+
+  it("share link wizard creates a link", async () => {
+    await show("/trips/t1/share");
+    await click(screen.getByRole("button", { name: /New share link/ }));
+    await click(dialog().getByRole("button", { name: "Continue" }));
+    await click(dialog().getByRole("button", { name: /One day later/ }));
+    await click(dialog().getByRole("button", { name: /Rough area/ }));
+    await act(
+      async () =>
+        void fireEvent.click(
+          dialog().getByRole("button", { name: "Create link" }),
+        ),
+    );
+    for (let k = 0; k < 3; k++)
+      await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(dialog().getByText("Done – your link is ready")).toBeInTheDocument();
+    expect(calls).toContain("POST /share-links");
+  });
+
+  it("export offers trips and a date range", async () => {
+    await show("/me");
+    await click(screen.getByText("Export GPX"));
+    expect(dialog().getByText("A date range")).toBeInTheDocument();
+    await click(dialog().getByRole("button", { name: /Alps/ }));
+    expect(dialog().getByText("Include details?")).toBeInTheDocument();
+  });
+
+  it("add a device ends at ApiNotReady", async () => {
+    await show("/me");
+    await click(screen.getByText("Show welcome again"));
+    await click(dialog().getByRole("button", { name: "Get started" }));
+    await click(dialog().getByRole("button", { name: /A phone/ }));
+    expect(dialog().getByText("API not ready yet.")).toBeInTheDocument();
+  });
+});

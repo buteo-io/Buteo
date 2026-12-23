@@ -6,10 +6,19 @@ RUN npm install --no-audit --no-fund
 COPY apps/web ./
 RUN npm run build
 
+# New UI, served from the same image under /v2/.
+FROM node:24.22.1-alpine AS build-v2
+WORKDIR /app/apps/web-v2
+COPY apps/web-v2/package.json apps/web-v2/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY apps/web-v2 ./
+RUN npm run build
+
 FROM nginx:1.30.6-alpine
 # Base image ships brotli-libs 1.2.0 (CVE-2026-111497); 1.2.1 contains the fix.
 RUN apk upgrade --no-cache brotli-libs
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+COPY --from=build-v2 /app/apps/web-v2/dist /usr/share/nginx/html/v2
 # Nginx alpine entrypoint auto-runs envsubst on *.template files in
 # /etc/nginx/templates/, writing the rendered file to /etc/nginx/conf.d/.
 # Variables expanded: ${API_UPSTREAM} (default `api:8765`, override in compose/env).
