@@ -133,6 +133,28 @@ export function PhotoStrip({
   );
 }
 
+/** A trip's cover: its chosen photo, else the first one, else the ridge. */
+export function CoverPhoto({
+  trip,
+  media,
+}: {
+  trip: { cover_media_id?: string | null };
+  media: Pick<Media, "id" | "media_type">[];
+}) {
+  const id =
+    trip.cover_media_id ?? media.find((m) => m.media_type === "image")?.id;
+  if (!id) return <Ridge />;
+  return (
+    <img
+      className="hero-img"
+      src={api.serveMedia(id)}
+      alt=""
+      // A deleted cover photo: show the plain gradient.
+      onError={(e) => (e.currentTarget.hidden = true)}
+    />
+  );
+}
+
 /** "Mountains behind" decoration on covers. */
 export function Ridge() {
   return (

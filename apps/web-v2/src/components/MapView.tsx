@@ -147,11 +147,12 @@ export function MapView(props: Props) {
           id: "dots",
           type: "circle",
           source: "dots",
+          // As in the old UI: a white rim turns a zoomed-out track white.
           paint: {
-            "circle-radius": 3,
+            "circle-radius": 2,
             "circle-color": ["get", "color"],
             "circle-stroke-width": 1,
-            "circle-stroke-color": "#fff",
+            "circle-stroke-color": ["get", "color"],
           },
         });
         pluginRegistry.triggerMapLoad(map);
@@ -277,7 +278,14 @@ export function MapView(props: Props) {
         top: 140,
         left: 40,
         right: 40,
-        bottom: (live.current.bottomInset ?? 0) + 40,
+        // A full sheet leaves no room: keep at least 160 px of map to fit into.
+        bottom: Math.max(
+          40,
+          Math.min(
+            (live.current.bottomInset ?? 0) + 40,
+            map.getContainer().clientHeight - 140 - 160,
+          ),
+        ),
       });
       if (pts.length === 1)
         return map.flyTo({

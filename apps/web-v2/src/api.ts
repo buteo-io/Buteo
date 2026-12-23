@@ -171,6 +171,8 @@ export type Trip = {
   started_at: string;
   // null = ongoing trip (effective end is "now" until closed via /end)
   ended_at: string | null;
+  /** A photo of the trip's Places or Overnight spots; may point at a deleted one. */
+  cover_media_id?: string | null;
 };
 
 export type TripStats = {

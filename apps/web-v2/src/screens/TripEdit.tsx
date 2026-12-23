@@ -1,6 +1,7 @@
 import { errorMessage } from "../lib/format";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { api } from "../api";
 import { useData } from "../data";
 import { useUi } from "../ui";
 import { useOvernightSpots } from "../hooks/useOvernightSpots";
@@ -9,6 +10,7 @@ import { Icon } from "../components/Icon";
 import { back } from "../lib/router";
 import { presets, Range, toLocalInput } from "../lib/time";
 import { useDeleteTrip } from "./TripPage";
+import { useTripMedia } from "./TripsHome";
 
 const PRESETS = ["today", "yesterday", "lastWeekend", "last7"] as const;
 
@@ -19,6 +21,10 @@ export function TripEdit({ id }: { id: string }) {
   const deleteTrip = useDeleteTrip();
   const trip = trips.data.find((x) => x.id === id);
   const spots = useOvernightSpots(trip ? id : null);
+  const photos = [
+    ...useTripMedia(id),
+    ...spots.data.flatMap((s) => s.media ?? []),
+  ].filter((m) => m.media_type === "image");
   const [f, setF] = useState<{
     name: string;
     description: string;
@@ -26,6 +32,7 @@ export function TripEdit({ id }: { id: string }) {
     from: string;
     to: string;
     ongoing: boolean;
+    cover: string | null;
   } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -39,6 +46,7 @@ export function TripEdit({ id }: { id: string }) {
         from: toLocalInput(new Date(trip.started_at)),
         to: toLocalInput(trip.ended_at ? new Date(trip.ended_at) : new Date()),
         ongoing: !trip.ended_at,
+        cover: trip.cover_media_id ?? null,
       });
   }, [trip, f]);
 
@@ -79,6 +87,10 @@ export function TripEdit({ id }: { id: string }) {
         description: f.description.trim() || null,
         started_at: from.toISOString(),
         ended_at: end ? end.toISOString() : null,
+        // Only when changed: an unchanged cover may point at a deleted photo.
+        ...(f.cover !== (trip.cover_media_id ?? null) && {
+          cover_media_id: f.cover,
+        }),
       });
       toast(t("tripEdit.saved"));
       back(`/trips/${id}`);
@@ -119,6 +131,26 @@ export function TripEdit({ id }: { id: string }) {
           onChange={(e) => set({ description: e.target.value })}
         />
       </label>
+      {photos.length > 0 && (
+        <div className="field">
+          <span>{t("tripEdit.cover")}</span>
+          <div className="cover-pick">
+            {photos.map((m) => (
+              <button
+                key={m.id}
+                className={
+                  (f.cover ?? photos[0].id) === m.id ? "on" : undefined
+                }
+                aria-pressed={(f.cover ?? photos[0].id) === m.id}
+                aria-label={m.filename_original}
+                onClick={() => set({ cover: m.id })}
+              >
+                <img src={api.serveMediaThumb(m.id)} alt="" loading="lazy" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {devices.length > 1 && (
         <div className="field">
           <span>{t("tripEdit.device")}</span>

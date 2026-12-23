@@ -151,6 +151,22 @@ describe("buildDays", () => {
     ]);
   });
 
+  it("orders a day's Places by when the track passed them", () => {
+    const days = buildDays({
+      positions: [
+        pos(at(20, 9), 47.0),
+        pos(at(20, 11), 47.2),
+        pos(at(20, 13), 47.4),
+      ],
+      spots: [],
+      places: [place("late", 47.4), place("early", 47.0), place("mid", 47.2)],
+      startedAt: at(20, 8),
+      endedAt: at(20, 18),
+      now: at(23, 12),
+    });
+    expect(days[0].places.map((p) => p.id)).toEqual(["early", "mid", "late"]);
+  });
+
   it("puts Places on day 1 when there is no track", () => {
     const days = buildDays({
       positions: [],
