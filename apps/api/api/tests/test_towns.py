@@ -1,7 +1,7 @@
 """Offline Town data: ``manage import-towns``, ``manage import-pois`` and the Town time zone for Capture time.
 
-The fixture is a four-line excerpt in GeoNames ``cities500`` format: Cancún and
-Mérida (kept), a ``PPLX`` district and a lake (both dropped). The ``allCountries`` excerpt
+The fixture is a four-line excerpt in GeoNames ``cities500`` format: Cancún, Centro (a
+``PPLX`` district) and Mérida are kept; a lake is dropped. The ``allCountries`` excerpt
 has a beach (kept), a lake and a populated place (both dropped).
 """
 
@@ -53,14 +53,14 @@ def test_import_keeps_populated_places_with_time_zone_and_replaces_atomically(da
 
     db = data_dir / "towns.db"
     old = sqlite3.connect(db)
-    assert _towns(old) == {("Cancún", "America/Cancun"), ("Mérida", "America/Merida")}
+    assert _towns(old) == {("Cancún", "America/Cancun"), ("Centro", "America/Merida"), ("Mérida", "America/Merida")}
 
     only_merida = tmp_path / "merida.txt"
     only_merida.write_text(FIXTURE.read_text().splitlines(keepends=True)[3])
     _import(only_merida)
 
     assert _towns(sqlite3.connect(db)) == {("Mérida", "America/Merida")}
-    assert len(_towns(old)) == 2  # swapped in as a new file, not rewritten under a reader
+    assert len(_towns(old)) == 3  # swapped in as a new file, not rewritten under a reader
     assert [p.name for p in data_dir.iterdir()] == ["towns.db"]
 
 
@@ -68,7 +68,7 @@ def test_failed_import_keeps_the_old_town_database(data_dir, tmp_path):
     _import(FIXTURE)
     result = CliRunner().invoke(cli, ["import-towns", "--source", str(tmp_path / "missing.zip")])
     assert result.exit_code != 0
-    assert len(_towns(sqlite3.connect(data_dir / "towns.db"))) == 2
+    assert len(_towns(sqlite3.connect(data_dir / "towns.db"))) == 3
     assert [p.name for p in data_dir.iterdir()] == ["towns.db"]
 
 
@@ -103,8 +103,8 @@ async def _taken_at(authed: httpx.AsyncClient, account: Account, lat: float, lon
 @pytest.mark.asyncio
 async def test_photo_without_offset_uses_nearest_town_time_zone(authed: httpx.AsyncClient, account: Account, data_dir):
     _import(FIXTURE)
-    # Next to Cancún (UTC-5); the PPLX district on the exact spot would say Mérida (UTC-6).
-    assert await _taken_at(authed, account, 21.16, -86.85) == datetime(2026, 1, 14, 17, 0, tzinfo=UTC)
+    # Exact spot of the Centro district (UTC-6, same zone as Mérida).
+    assert await _taken_at(authed, account, 21.16, -86.85) == datetime(2026, 1, 14, 18, 0, tzinfo=UTC)
     # No Town within 15 km: lon -86 -> UTC-5:44.
     assert await _taken_at(authed, account, 21.16, -86.0) == datetime(2026, 1, 14, 17, 44, tzinfo=UTC)
 

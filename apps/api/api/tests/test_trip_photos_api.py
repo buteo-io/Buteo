@@ -161,7 +161,7 @@ async def test_created_place_is_named_after_nearest_town(authed, account, data_d
     trip = await _trip(authed, account)
     late = {"date_time_original": "2026:01:14 23:30:00", "offset_time_original": "-06:00"}
 
-    # Next to Cancún; the PPLX district "Centro" on the exact spot is ignored.
+    # Exact spot of the PPLX district "Centro"; a bit north of it, Cancún is nearer instead.
     r = await _post(authed, trip, _photo(lat=21.16, lon=-86.85, **late))
     pid = r.json()["place_id"]
     r = await _post(authed, trip, _photo(lat=21.17, lon=-86.85, **late), **{"Accept-Language": "de"})
@@ -171,7 +171,7 @@ async def test_created_place_is_named_after_nearest_town(authed, account, data_d
 
     places = {p["id"]: p["name"] for p in (await authed.get(f"/trips/{trip}/places")).json()}
     assert places == {
-        pid: "Cancún · Jan 14, 2026",
+        pid: "Centro · Jan 14, 2026",
         pid_de: "Cancún · 14. Jan. 2026",
         pid_far: "Photo · Jan 14, 2026",
     }
@@ -186,11 +186,11 @@ async def test_created_place_is_named_after_nearest_poi_else_town(authed, accoun
 
     # ~100 m from the beach; the lake on the exact spot is not a POI.
     pid_poi = (await _post(authed, trip, _photo(lat=21.161, lon=-86.8, **day))).json()["place_id"]
-    # ~5 km from the beach, no POI within 1 km: next Town.
+    # ~5 km from the beach, no POI within 1 km: next Town (exact spot of the district "Centro").
     pid_town = (await _post(authed, trip, _photo(lat=21.16, lon=-86.85, **day))).json()["place_id"]
 
     places = {p["id"]: p["name"] for p in (await authed.get(f"/trips/{trip}/places")).json()}
-    assert places == {pid_poi: "Playa Gaviota Azul · Jan 14, 2026", pid_town: "Cancún · Jan 14, 2026"}
+    assert places == {pid_poi: "Playa Gaviota Azul · Jan 14, 2026", pid_town: "Centro · Jan 14, 2026"}
 
 
 async def test_attaching_keeps_a_renamed_place_name(authed, account, data_dir):

@@ -85,8 +85,7 @@ def _open_lines(source: str, tmp_dir: Path) -> Iterator[IO[str]]:
 def _town_rows(lines: IO[str]) -> Iterator[tuple[str, float, float, str]]:
     for line in lines:
         cols = line.rstrip("\n").split("\t")
-        # Feature class P = populated places; PPLX = city districts ("Centro", not "Mérida").
-        if cols[6] == "P" and cols[7] != "PPLX" and cols[17]:
+        if cols[6] == "P" and cols[17]:  # feature class P = populated places (city districts included)
             yield cols[1], float(cols[4]), float(cols[5]), cols[17]
 
 
