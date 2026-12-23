@@ -158,6 +158,47 @@ async def test_trip_patch_ended_at_only_with_offset(authed: httpx.AsyncClient, a
     assert r.status_code == 400
 
 
+async def test_trip_cover_photo(
+    authed: httpx.AsyncClient,
+    other_authed: httpx.AsyncClient,
+    account: Account,
+    tmp_path,
+    monkeypatch,
+):
+    from tracker_core.internal.appctx.config import AppConfig
+
+    monkeypatch.setattr(AppConfig, "data_dir", str(tmp_path))
+    start, end = await _seed_positions(account)
+    trip = (await authed.post("/trips", json=_trip_payload(str(account.device_pid), start, end))).json()
+    assert trip["cover_media_id"] is None
+    tid = trip["id"]
+
+    png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+
+    async def upload(client: httpx.AsyncClient) -> str:
+        place = (
+            await client.post("/places", json={"name": "Lake", "lon": 13.0, "lat": 52.0, "place_category": "POI"})
+        ).json()
+        r = await client.post(f"/places/{place['id']}/media", files={"file": ("a.png", png, "image/png")})
+        assert r.status_code == 200, r.text
+        return r.json()["id"]
+
+    mine = await upload(authed)
+    r = await authed.patch(f"/trips/{tid}", json={"cover_media_id": mine})
+    assert r.status_code == 200, r.text
+    assert r.json()["cover_media_id"] == mine
+    assert (await authed.get("/trips")).json()[0]["cover_media_id"] == mine
+
+    # Someone else's photo is not found.
+    theirs = await upload(other_authed)
+    r = await authed.patch(f"/trips/{tid}", json={"cover_media_id": theirs})
+    assert r.status_code == 404
+
+    # Other fields leave the cover alone; null clears it.
+    assert (await authed.patch(f"/trips/{tid}", json={"name": "x"})).json()["cover_media_id"] == mine
+    assert (await authed.patch(f"/trips/{tid}", json={"cover_media_id": None})).json()["cover_media_id"] is None
+
+
 async def test_trip_patch_rejects_unknown_keys(
     authed: httpx.AsyncClient,
     account: Account,

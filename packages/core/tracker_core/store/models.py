@@ -388,6 +388,9 @@ class Trip(Base):
     # Nullable: ``None`` means the trip is ongoing. Effective end is "now"
     # for stats / positions queries (see api/routers/trips.py).
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Public id of a PlaceMedia or OvernightSpotMedia row; no FK as it spans
+    # both tables. Clients fall back to another photo when it is gone.
+    cover_media_id: Mapped[str | None] = mapped_column(String(40))
     # Timestamp when overnight detection was last run for this trip
     overnights_detected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Last position timestamp included in overnight detection.

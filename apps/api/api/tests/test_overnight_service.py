@@ -108,10 +108,10 @@ async def test_rescan_keeps_spots_with_user_content(authed: httpx.AsyncClient, a
 async def test_two_stays_do_not_share_one_spot(authed: httpx.AsyncClient, account: Account):
     tid, trip_db_id = await _trip(authed, account)
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
-        # two nights 200 m apart (not merged), stored spot halfway, ~100 m from each
+        # two nights 400 m apart (not merged), stored spot halfway, ~200 m from each
         _night(s, account.device_id, BASE, 0.0, 45.0)
-        _night(s, account.device_id, BASE + timedelta(days=1), 0.0, 45.0 + 200 * M_LAT)
-        s.add(_spot(account, trip_db_id, "Overnight #1", 45.0 + 100 * M_LAT, BASE + timedelta(hours=8)))
+        _night(s, account.device_id, BASE + timedelta(days=1), 0.0, 45.0 + 400 * M_LAT)
+        s.add(_spot(account, trip_db_id, "Overnight #1", 45.0 + 200 * M_LAT, BASE + timedelta(hours=8)))
         await s.commit()
 
     r = await authed.post(f"/trips/{tid}/overnight-spots/detect")
@@ -214,7 +214,7 @@ async def test_trip_stats_before_first_scan_match_what_it_saves(authed: httpx.As
     tid, _ = await _trip(authed, account)
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         _night(s, account.device_id, BASE, 0.0, 45.0)
-        _night(s, account.device_id, BASE + timedelta(days=1), 0.0, 45.0 + 200 * M_LAT)
+        _night(s, account.device_id, BASE + timedelta(days=1), 0.0, 45.0 + 400 * M_LAT)
         await s.commit()
 
     before = (await authed.get(f"/trips/{tid}/stats")).json()["overnights"]

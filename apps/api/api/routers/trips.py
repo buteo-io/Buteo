@@ -21,7 +21,7 @@ from tracker_core.store.models import place_trips as place_trips_t
 from tracker_core.timeutil import align_tz, as_utc
 
 from .. import media_utils
-from ..deps import current_user, get_db, own_device, own_trip, require_feature
+from ..deps import current_user, get_db, own_device, own_media, own_trip, require_feature
 from ..schemas import PositionOut, UTCModel
 from .analytics import _attach
 from .places import PlaceOut
@@ -57,6 +57,8 @@ class TripUpdateIn(UTCModel):
     description: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
+    # A photo of the caller's; ``null`` clears it.
+    cover_media_id: PrefixUUID | None = None
 
 
 class TripOut(UTCModel):
@@ -66,6 +68,7 @@ class TripOut(UTCModel):
     description: str | None
     started_at: datetime
     ended_at: datetime | None
+    cover_media_id: str | None = None
 
 
 class TripStats(BaseModel):
@@ -87,6 +90,7 @@ def _out(t: Trip, device_pid: PrefixUUID) -> TripOut:
         description=t.description,
         started_at=t.started_at,
         ended_at=t.ended_at,
+        cover_media_id=t.cover_media_id,
     )
 
 
@@ -206,6 +210,10 @@ async def update_trip(
         t.started_at = new_started
     if "ended_at" in fields:
         t.ended_at = new_ended
+    if "cover_media_id" in fields:
+        if body.cover_media_id is not None:
+            await own_media(db, user, body.cover_media_id)
+        t.cover_media_id = body.cover_media_id
     if "started_at" in fields or "ended_at" in fields:
         # Window changed: force a rescan, and stats fall back to live detection until then.
         t.overnights_last_checked_position_time = None
