@@ -1,19 +1,31 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { api, Position, Trip } from "../api";
+import { api, Media, Position, Trip } from "../api";
 import { useData } from "../data";
 import { useUi } from "../ui";
 import { useOvernightSpots } from "../hooks/useOvernightSpots";
-import { BackButton, MenuRow, PhotoStrip, Ridge } from "../components/bits";
+import {
+  BackButton,
+  CoverPhoto,
+  MenuRow,
+  PhotoStrip,
+} from "../components/bits";
 import { Icon, IconName } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { AddPhotosFlow } from "../flows/AddPhotosFlow";
 import { ExportFlow } from "../flows/ExportFlow";
 import { buildDays, Day } from "../lib/days";
 import { catLook, cover } from "../lib/look";
-import { navigate } from "../lib/router";
+import { navigate, useScrollMemory } from "../lib/router";
 import { ago, fmtDay, tripRange } from "../lib/time";
-import { useTripMedia } from "./TripsHome";
+import { tripDays, useTripMedia } from "./TripsHome";
 
 export function useEndTrip() {
   const { t } = useTranslation();
@@ -126,6 +138,8 @@ export function TripPage({ id }: { id: string }) {
   const { trip, positions, spots, days } = useTripDetail(id);
   const media = useTripMedia(id);
   const spotMedia = spots.data.flatMap((s) => s.media ?? []);
+  const screen = useRef<HTMLElement>(null);
+  useScrollMemory(screen, !!trip && positions !== null);
   const openMap = useCallback(() => {
     setMap({ mode: "trip", tripId: id, sel: null });
     navigate("/map?back=1");
@@ -142,22 +156,15 @@ export function TripPage({ id }: { id: string }) {
     );
   }
   const s = trips.stats[trip.id];
-  const nights = spots.data.reduce((n, x) => n + x.nights_count, 0);
-  const lastDay = days[days.length - 1]?.n ?? 1;
+  // Same count as the trip card: up to ended_at, not the last fix.
+  const lastDay = tripDays(trip);
   const moreSheet = () =>
     open((close) => <TripMore trip={trip} close={close} />);
-  const heroImage = [...media, ...spotMedia].find(
-    (m) => m.media_type === "image",
-  );
 
   return (
-    <section className="screen flush">
+    <section className="screen flush" ref={screen}>
       <div className="cover hero" style={{ background: cover(trip.id) }}>
-        {heroImage ? (
-          <img className="hero-img" src={api.serveMedia(heroImage.id)} alt="" />
-        ) : (
-          <Ridge />
-        )}
+        <CoverPhoto trip={trip} media={media} />
         <div className="bar">
           <BackButton glass />
           <button
@@ -194,10 +201,6 @@ export function TripPage({ id }: { id: string }) {
         <div>
           <b>{lastDay}</b>
           <span>{t("trip.daysLabel")}</span>
-        </div>
-        <div>
-          <b>{nights}</b>
-          <span>{t("trip.nightsLabel")}</span>
         </div>
         <div>
           <b>{media.length + spotMedia.length}</b>
@@ -332,10 +335,6 @@ export function Timeline({
             </div>
           ) : null;
         prev = day.n;
-        const photos = [
-          ...day.places.flatMap((p) => p.media ?? []),
-          ...day.spots.flatMap((s) => s.media ?? []),
-        ];
         return (
           <div key={day.n}>
             {gap}
@@ -366,42 +365,40 @@ export function Timeline({
               {day.places.map((p) => {
                 const look = catLook(p.place_category);
                 return (
-                  <button
-                    key={p.id}
-                    className="ti place"
-                    onClick={() => navigate(`/places/${p.id}`)}
-                  >
-                    <span className="dot" style={{ background: look.color }}>
-                      {look.icon}
-                    </span>
-                    <span className="txt">
-                      <b>{p.name}</b>
-                      <span>
-                        {t(`places.categories.${p.place_category}`)}
-                        {p.notes ? ` · ${p.notes}` : ""}
+                  <Fragment key={p.id}>
+                    <button
+                      className="ti place"
+                      onClick={() => navigate(`/places/${p.id}`)}
+                    >
+                      <span className="dot" style={{ background: look.color }}>
+                        {look.icon}
                       </span>
-                    </span>
-                    <span className="go">
-                      <Icon name="chev" />
-                    </span>
-                  </button>
+                      <span className="txt">
+                        <b>{p.name}</b>
+                        <span>
+                          {t(`places.categories.${p.place_category}`)}
+                          {p.notes ? ` · ${p.notes}` : ""}
+                        </span>
+                      </span>
+                      <span className="go">
+                        <Icon name="chev" />
+                      </span>
+                    </button>
+                    <Photos media={p.media} caption={p.name} />
+                  </Fragment>
                 );
               })}
-              <div className="strip-indent">
-                <PhotoStrip
-                  media={photos}
-                  caption={`${trip.name} · ${t("trip.dayN", { n: day.n })}`}
-                />
-              </div>
               {day.spots.map((s) => (
-                <Row
-                  key={s.id}
-                  cls="night"
-                  icon="moon"
-                  title={t("trip.sleptHere", { count: s.nights_count })}
-                  sub={s.name}
-                  onClick={() => navigate(`/trips/${trip.id}/spots/${s.id}`)}
-                />
+                <Fragment key={s.id}>
+                  <Row
+                    cls="night"
+                    icon="moon"
+                    title={t("trip.sleptHere", { count: s.nights_count })}
+                    sub={s.name}
+                    onClick={() => navigate(`/trips/${trip.id}/spots/${s.id}`)}
+                  />
+                  <Photos media={s.media} caption={s.name} />
+                </Fragment>
               ))}
               {!trip.ended_at && day.n === lastN && (
                 <Row
@@ -427,6 +424,16 @@ export function Timeline({
         </div>
       )}
     </>
+  );
+}
+
+/** A Place's or Overnight spot's photos, right under its row. */
+function Photos({ media, caption }: { media?: Media[]; caption: string }) {
+  if (!media?.length) return null;
+  return (
+    <div className="strip-indent">
+      <PhotoStrip media={media} caption={caption} />
+    </div>
   );
 }
 

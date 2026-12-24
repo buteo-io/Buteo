@@ -100,6 +100,7 @@
     "homeAgain": "Home again · {{date}}"
   },
   "tripEdit": {
+    "cover": "Cover photo",
     "name": "Name",
     "description": "Description",
     "descriptionHint": "A few words for later",
@@ -390,6 +391,8 @@
     "onTheRoad": "On the road",
     "openTrip": "Open trip page",
     "open": "Open",
+    "hidePanel": "Hide the panel",
+    "showPanel": "Show panel",
     "pickHint": "Tap the map where the Place is."
   },
   "color": {

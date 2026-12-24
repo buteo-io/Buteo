@@ -58,7 +58,7 @@ class OvernightStop:
 
 # A "stop" is a window of >= STOP_MIN_S where positions stay within STOP_RADIUS_M.
 STOP_RADIUS_M = 80.0
-OVERNIGHT_RADIUS_M = 150.0  # looser: GPS drifts more over a whole night
+OVERNIGHT_RADIUS_M = 250.0  # looser: GPS drifts more over a whole night
 STOP_MIN_S = 8 * 60  # 8 min: end of trip
 OVERNIGHT_MIN_S = 4 * 3600  # 4h sitting still anywhere counts as overnight stop
 

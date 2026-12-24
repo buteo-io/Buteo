@@ -1,8 +1,8 @@
 import { useTranslation } from "react-i18next";
-import { api, Trip } from "../api";
+import { Trip } from "../api";
 import { useCurrentTrip, useData } from "../data";
 import { useUi } from "../ui";
-import { AvatarButton, Ridge } from "../components/bits";
+import { AvatarButton, CoverPhoto } from "../components/bits";
 import { Icon } from "../components/Icon";
 import { AddPhotosFlow } from "../flows/AddPhotosFlow";
 import { TripFlow } from "../flows/TripFlow";
@@ -66,7 +66,6 @@ function NowCard({ trip }: { trip: Trip }) {
   const media = useTripMedia(trip.id);
   const s = trips.stats[trip.id];
   const dev = devices.find((d) => d.id === trip.device_id);
-  const photo = media.find((m) => m.media_type === "image");
   return (
     <article className="now-card">
       <button
@@ -74,11 +73,7 @@ function NowCard({ trip }: { trip: Trip }) {
         style={{ background: cover(trip.id) }}
         onClick={() => navigate(`/trips/${trip.id}`)}
       >
-        {photo ? (
-          <img className="hero-img" src={api.serveMedia(photo.id)} alt="" />
-        ) : (
-          <Ridge />
-        )}
+        <CoverPhoto trip={trip} media={media} />
         <span className="live">
           {isLive(dev?.last_seen_at) && <span className="pulse" />}
           {!dev?.last_seen_at
@@ -98,7 +93,6 @@ function NowCard({ trip }: { trip: Trip }) {
       </button>
       <div className="now-meta">
         {t("trip.kmShort", { km: Math.round(s?.distance_km ?? 0) })} ·{" "}
-        {t("trip.nights", { count: s?.overnights ?? 0 })} ·{" "}
         {t("trip.photos", { count: media.length })}
       </div>
       <div className="now-actions">
@@ -138,7 +132,7 @@ function StartCard() {
       <h2 className="title2">{t("home.noTripNow")}</h2>
       <p className="lead">{t("home.noTripNowSub")}</p>
       <button
-        className="btn"
+        className="btn sm"
         onClick={() => open((c) => <TripFlow mode="start" onClose={c} />)}
       >
         <Icon name="play" /> {t("trip.start")}
@@ -150,25 +144,13 @@ function StartCard() {
 function TripCard({ trip }: { trip: Trip }) {
   const { t, i18n } = useTranslation();
   const { trips } = useData();
-  const media = useTripMedia(trip.id).filter((m) => m.media_type === "image");
+  const media = useTripMedia(trip.id);
   const s = trips.stats[trip.id];
   const range = tripRange(trip, i18n.language) ?? t("trip.ongoing");
   return (
     <button className="trip-card" onClick={() => navigate(`/trips/${trip.id}`)}>
       <div className="cover" style={{ background: cover(trip.id) }}>
-        <Ridge />
-        {media.length > 0 && (
-          <span className="mosaic">
-            {media.slice(0, 3).map((m) => (
-              <img
-                key={m.id}
-                src={api.serveMediaThumb(m.id)}
-                alt=""
-                loading="lazy"
-              />
-            ))}
-          </span>
-        )}
+        <CoverPhoto trip={trip} media={media} />
         <span className="in">
           <b>{trip.name}</b>
           <span>

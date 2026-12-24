@@ -24,7 +24,7 @@ const COVERS = [
   "linear-gradient(135deg,#ffcf9f,#f2622e 60%,#5b2a1d)",
   "linear-gradient(135deg,#cdb4db,#6d597a 60%,#2b2d42)",
 ];
-/** A stable cover gradient per trip: the API has no cover photos. */
+/** A stable cover gradient per trip, under or instead of its cover photo. */
 export function cover(id: string): string {
   let h = 7;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 997;

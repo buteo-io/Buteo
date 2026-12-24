@@ -168,7 +168,7 @@ button:active,
   transform: scale(0.96);
 }
 .tab-plus:active {
-  transform: translateY(-14px) scale(0.92);
+  transform: translateY(-10px) scale(0.92);
 }
 .pressed {
   animation: press 0.25s;
@@ -316,12 +316,12 @@ button:active,
   left: 0;
   right: 0;
   bottom: 0;
-  height: 88px;
+  height: 64px;
   z-index: 30;
   display: grid;
-  grid-template-columns: 1fr 96px 1fr;
+  grid-template-columns: 1fr 80px 1fr;
   align-items: start;
-  padding: 10px 26px 0;
+  padding: 6px 26px 0;
   background: color-mix(in srgb, var(--bg) 86%, transparent);
   backdrop-filter: saturate(1.6) blur(20px);
   -webkit-backdrop-filter: saturate(1.6) blur(20px);
@@ -335,8 +335,8 @@ button:active,
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  font-size: 12px;
+  gap: 2px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text3);
   padding-top: 4px;
@@ -345,26 +345,26 @@ button:active,
   color: var(--text);
 }
 .tab .ic {
-  width: 27px;
-  height: 27px;
+  width: 23px;
+  height: 23px;
 }
 .tab-plus {
   justify-self: center;
-  width: 68px;
-  height: 68px;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
   background: var(--accent);
   color: #fff;
   display: grid;
   place-items: center;
-  transform: translateY(-14px);
+  transform: translateY(-10px);
   box-shadow:
-    0 10px 24px rgba(242, 98, 46, 0.42),
-    0 0 0 6px var(--bg);
+    0 8px 20px rgba(242, 98, 46, 0.4),
+    0 0 0 5px var(--bg);
 }
 .tab-plus .ic {
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   stroke-width: 2.4;
 }
 
@@ -502,24 +502,24 @@ button:active,
 }
 
 .start-card {
-  border-radius: 28px;
+  border-radius: 24px;
   background: var(--bg2);
-  padding: 30px 24px 24px;
+  padding: 22px 20px 18px;
   text-align: center;
 }
 .start-card .glyph {
-  width: 64px;
-  height: 64px;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
   background: var(--accent-soft);
   color: var(--accent);
   display: grid;
   place-items: center;
-  margin: 0 auto 16px;
+  margin: 0 auto 12px;
 }
 .start-card .glyph .ic {
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
 }
 
 /* ---------- past trip cards ---------- */
@@ -551,20 +551,6 @@ button:active,
 .trip-card span {
   font-size: 15px;
   opacity: 0.9;
-}
-.mosaic {
-  position: absolute;
-  right: 14px;
-  top: 14px;
-  display: flex;
-  gap: 6px;
-  z-index: 1;
-}
-.mosaic i {
-  width: 46px;
-  height: 46px;
-  border-radius: 12px;
-  border: 2px solid rgba(255, 255, 255, 0.85);
 }
 
 /* ---------- trip page ---------- */
@@ -614,7 +600,7 @@ button:active,
 }
 .stats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   padding: 22px 8px 4px;
   text-align: center;
 }
@@ -794,6 +780,26 @@ button:active,
   position: relative;
   z-index: 1;
   font-style: normal;
+}
+.cover-pick {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.cover-pick button {
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.cover-pick button.on {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.cover-pick img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .end-row {
   padding: 30px 0 0 66px;
@@ -1717,7 +1723,7 @@ textarea.inp {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 88px;
+  bottom: 64px;
   z-index: 4;
   height: 50%;
   background: var(--elev);
@@ -1725,6 +1731,7 @@ textarea.inp {
   box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.12);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   transition: height 0.38s cubic-bezier(0.2, 0.9, 0.25, 1);
 }
 :root[data-theme="dark"] .msm {
@@ -1732,6 +1739,46 @@ textarea.inp {
 }
 .msm.drag {
   transition: none;
+}
+.msm[data-snap="closed"]:not(.drag) {
+  box-shadow: none;
+}
+.msm-x {
+  position: absolute;
+  /* Inside the handle row, clear of the head below. */
+  top: 3px;
+  right: 14px;
+  width: 28px;
+  height: 28px;
+}
+.msm-x .ic {
+  width: 16px;
+  height: 16px;
+}
+.msm-open {
+  position: absolute;
+  left: 50%;
+  bottom: calc(64px + env(safe-area-inset-bottom) + 12px);
+  transform: translateX(-50%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 20px;
+  background: var(--elev);
+  font-weight: 600;
+  font-size: 15px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+.msm-open:active {
+  transform: translateX(-50%) scale(0.96);
+}
+.msm-open .ic {
+  width: 18px;
+  height: 18px;
+  transform: rotate(180deg);
 }
 .msm .hz {
   padding: 8px 18px 10px;
@@ -2146,7 +2193,7 @@ textarea.inp {
   margin: 8px 0 30px;
 }
 .start-card .lead {
-  margin: 8px 0 22px;
+  margin: 6px 0 16px;
 }
 .row.flat {
   border: 0;
@@ -2198,18 +2245,13 @@ textarea.inp {
 }
 .tl .strip-indent .strip {
   padding-left: 66px;
+  /* Snap to the indent, not the strip's edge. */
+  scroll-padding-left: 66px;
   margin-right: -20px;
 }
 .mbody .strip {
   margin: 0 -18px;
   padding-left: 0;
-}
-.mosaic img {
-  width: 46px;
-  height: 46px;
-  border-radius: 12px;
-  border: 2px solid rgba(255, 255, 255, 0.85);
-  object-fit: cover;
 }
 .hero-img {
   position: absolute;
@@ -2352,7 +2394,7 @@ select.inp.sel {
   color: #fff;
 }
 .tabbar {
-  height: calc(76px + env(safe-area-inset-bottom));
+  height: calc(64px + env(safe-area-inset-bottom));
 }
 .sheet-layer {
   z-index: 60;
@@ -2365,7 +2407,7 @@ select.inp.sel {
 }
 /* map */
 .msm {
-  bottom: calc(76px + env(safe-area-inset-bottom));
+  bottom: calc(64px + env(safe-area-inset-bottom));
 }
 .devchip {
   max-width: 40%;
@@ -2442,8 +2484,13 @@ select.inp.sel {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
   cursor: pointer;
 }
+/* MapLibre moves markers with an inline transform: the press transition
+   on buttons would make them trail the map while zooming. */
+.maplibregl-marker {
+  transition: none;
+}
+/* No `position` here: MapLibre places markers with position: absolute. */
 .pin-spot {
-  position: relative;
   width: 34px;
   height: 34px;
   border-radius: 50%;
@@ -2509,7 +2556,8 @@ select.inp.sel {
 }
 /* White title on a photo needs a shade under it. */
 .hero:has(.hero-img)::after,
-.now-cover:has(.hero-img)::after {
+.now-cover:has(.hero-img)::after,
+.trip-card .cover:has(.hero-img)::after {
   content: "";
   position: absolute;
   inset: 0;

@@ -128,6 +128,8 @@ export function buildDays({
     day(i >= 0 ? positions[i].time_id : s.last_stay_at).spots.push(s);
   }
 
+  // When the track passed each Place: orders a day's Places as visited.
+  const passed = new Map<Place, string>();
   for (const pl of places) {
     // Only the order matters here, so a flat squared distance is enough
     // (haversine for every Place × point is slow on long trips).
@@ -138,8 +140,15 @@ export function buildDays({
       const d = (p.lat - pl.lat) ** 2 + k * (p.lon - pl.lon) ** 2;
       if (d < bestD) [best, bestD] = [p, d];
     }
-    day(best?.time_id ?? startedAt).places.push(pl);
+    const time = best?.time_id ?? startedAt;
+    passed.set(pl, time);
+    day(time).places.push(pl);
   }
 
-  return [...byN.values()].sort((a, b) => a.n - b.n);
+  const out = [...byN.values()].sort((a, b) => a.n - b.n);
+  for (const d of out)
+    d.places.sort(
+      (a, b) => Date.parse(passed.get(a)!) - Date.parse(passed.get(b)!),
+    );
+  return out;
 }

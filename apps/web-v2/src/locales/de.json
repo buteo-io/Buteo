@@ -100,6 +100,7 @@
     "homeAgain": "Wieder zu Hause · {{date}}"
   },
   "tripEdit": {
+    "cover": "Titelbild",
     "name": "Name",
     "description": "Beschreibung",
     "descriptionHint": "Ein paar Worte für später",
@@ -390,6 +391,8 @@
     "onTheRoad": "Unterwegs",
     "openTrip": "Reiseseite öffnen",
     "open": "Öffnen",
+    "hidePanel": "Leiste ausblenden",
+    "showPanel": "Leiste zeigen",
     "pickHint": "Tippe auf die Karte, wo der Ort ist."
   },
   "color": {
