@@ -430,3 +430,21 @@ async def test_known_hashes_foreign_trip_is_404(authed, other_authed, other_acco
     trip = await _trip(other_authed, other_account)
     r = await authed.post(f"/trips/{trip}/media/known-hashes", json={"hashes": []})
     assert r.status_code == 404
+
+
+async def _place(authed: httpx.AsyncClient, pid: str) -> dict:
+    return next(p for p in (await authed.get("/places")).json() if p["id"] == pid)
+
+
+async def test_owner_media_carry_capture_time_oldest_first(authed, account, data_dir):
+    trip = await _trip(authed, account)
+    late = (await _post(authed, trip, _photo(date_time_original="2026:01:15 10:00:00"))).json()
+    early = (await _post(authed, trip, _photo(date_time_original="2026:01:14 09:00:00"))).json()
+    pid = early["place_id"]
+
+    media = (await authed.get(f"/places/{pid}/media")).json()
+    assert [(m["id"], m["taken_at"]) for m in media] == [
+        (early["media_id"], "2026-01-14T07:00:00Z"),
+        (late["media_id"], "2026-01-15T08:00:00Z"),
+    ]
+    assert [m["id"] for m in (await _place(authed, pid))["media"]] == [early["media_id"], late["media_id"]]

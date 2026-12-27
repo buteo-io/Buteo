@@ -22,7 +22,7 @@ from tracker_core.store.models import (
 from .. import media_utils
 from ..deps import current_user, get_db, own_overnight_spot, own_trip, require_feature
 from ..limiter import limiter
-from ..schemas import MediaOut, UTCModel, media_out
+from ..schemas import MediaOut, UTCModel, media_order, media_out
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +134,7 @@ async def list_overnight_spots(
             await db.scalars(
                 select(OvernightSpotMedia)
                 .where(OvernightSpotMedia.overnight_spot_id.in_(spot_ids))
-                .order_by(OvernightSpotMedia.created_at.desc()),
+                .order_by(*media_order(OvernightSpotMedia)),
             )
         ).all()
         for m in media_rows:
@@ -163,7 +163,7 @@ async def update_overnight_spot(
     media_stmt = await db.execute(
         select(OvernightSpotMedia)
         .where(OvernightSpotMedia.overnight_spot_id == spot.id)
-        .order_by(OvernightSpotMedia.created_at.desc()),
+        .order_by(*media_order(OvernightSpotMedia)),
     )
     media = list(media_stmt.scalars().all())
 
@@ -189,7 +189,7 @@ async def list_overnight_spot_media(
                 OvernightSpotMedia.overnight_spot_id == spot.id,
                 OvernightSpotMedia.user_id == user.id,
             )
-            .order_by(OvernightSpotMedia.created_at.desc()),
+            .order_by(*media_order(OvernightSpotMedia)),
         )
     ).all()
     return [media_out(m) for m in rows]

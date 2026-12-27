@@ -29,6 +29,7 @@ const media: Media = {
   mime_type: "image/jpeg",
   size_bytes: 1,
   created_at: hoursAgo(5),
+  taken_at: hoursAgo(6),
 };
 const trips: Trip[] = [
   {

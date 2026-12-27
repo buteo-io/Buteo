@@ -31,7 +31,7 @@ from tracker_core.store.models import (
 from .. import media_utils
 from ..deps import current_user, get_db, own_place, require_feature
 from ..limiter import limiter
-from ..schemas import MediaOut, UTCModel, media_out
+from ..schemas import MediaOut, UTCModel, media_order, media_out
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +130,7 @@ async def list_places(
     if place_ids:
         media_rows = (
             await db.scalars(
-                select(PlaceMedia).where(PlaceMedia.place_id.in_(place_ids)),
+                select(PlaceMedia).where(PlaceMedia.place_id.in_(place_ids)).order_by(*media_order(PlaceMedia)),
             )
         ).all()
         for m in media_rows:
@@ -176,7 +176,9 @@ async def update_place(
     p.trips = trips
     await db.commit()
     logger.info("place_update", extra={"user_id": user.id, "place_id": str(p.public_id)})
-    media_rows = (await db.scalars(select(PlaceMedia).where(PlaceMedia.place_id == p.id))).all()
+    media_rows = (
+        await db.scalars(select(PlaceMedia).where(PlaceMedia.place_id == p.id).order_by(*media_order(PlaceMedia)))
+    ).all()
     return _out(p, list(media_rows))
 
 
@@ -207,7 +209,7 @@ async def list_place_media(
         await db.scalars(
             select(PlaceMedia)
             .where(PlaceMedia.place_id == p.id, PlaceMedia.user_id == user.id)
-            .order_by(PlaceMedia.created_at.desc()),
+            .order_by(*media_order(PlaceMedia)),
         )
     ).all()
     return [media_out(m) for m in rows]

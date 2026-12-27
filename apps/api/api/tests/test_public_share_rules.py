@@ -330,3 +330,17 @@ async def test_overnight_spot_media_follow_media_rule(authed: httpx.AsyncClient,
     _, spots = await _media_ids(authed, link["token"])
     assert spots == {ctx["spots"]["old"]: []}  # spot rule still lists the spot
     assert (await authed.get(f"/share/{link['token']}/media/{hidden}")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_capture_time_is_owner_only(authed: httpx.AsyncClient, account: Account):
+    ctx = await _setup(authed, account)
+    await _set(account, PlaceMedia, ctx["media"]["places:selected"], taken_at=datetime(2026, 1, 1, tzinfo=UTC))
+    [owner_media] = (await authed.get(f"/places/{ctx['places']['selected']}/media")).json()
+    assert owner_media["taken_at"] == "2026-01-01T00:00:00Z"
+
+    link = await _link(authed, ctx, delay_hours=72)
+    r = await authed.get(f"/share/{link['token']}")
+    [media] = r.json()["places"][0]["media"]
+    assert set(media) == {"id", "media_type", "mime_type"}
+    assert "2026-01-01" not in r.text

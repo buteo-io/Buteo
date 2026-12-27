@@ -140,6 +140,8 @@ export type Media = {
   mime_type: string;
   size_bytes: number;
   created_at: string;
+  /** Capture time (UTC); owner-only, null when unknown. */
+  taken_at: string | null;
 };
 
 export type OvernightSpot = {
