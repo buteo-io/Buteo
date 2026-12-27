@@ -431,6 +431,31 @@ class Trip(Base):
     )
 
 
+class TripSummary(Base):
+    """Stored distance, moving time and simplified track of a :class:`Trip`. Internal, never on the wire.
+
+    Computed on first read and recomputed when ``fingerprint`` no longer matches
+    the Trip (see ``tracker_core.trip_summary_service``).
+    """
+
+    __tablename__ = "trip_summaries"
+
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), primary_key=True)
+    distance_km: Mapped[float] = mapped_column(Float, nullable=False)
+    moving_s: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Simplified [lon, lat] points in time order.
+    track: Mapped[list] = mapped_column(JSON, nullable=False)
+    # Device, window, count and highest id of the unfiltered positions the values were computed from.
+    fingerprint: Mapped[str] = mapped_column(String(200), nullable=False)
+    # Stands in for created_at/updated_at: a cache row, rewritten whole.
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        onupdate=_utcnow,
+        nullable=False,
+    )
+
+
 class ShareLink(Base):
     """Public share link for a trip with privacy filters.
 
