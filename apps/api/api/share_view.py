@@ -24,10 +24,12 @@ from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.queries import positions_in_window
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import (
+    OvernightSpot,
     OvernightSpotMedia,
     Place,
     PlaceMedia,
     ShareLink,
+    Trip,
 )
 from tracker_core.store.security import hash_share_token, verify_password
 from tracker_core.timeutil import align_tz
@@ -183,7 +185,8 @@ async def lookup(db: AsyncSession, token: str) -> ShareLink:
     link = await db.scalar(
         select(ShareLink)
         .options(
-            selectinload(ShareLink.trip),
+            selectinload(ShareLink.trip).selectinload(Trip.places),
+            selectinload(ShareLink.trip).selectinload(Trip.overnight_spots),
             selectinload(ShareLink.selected_places),
             selectinload(ShareLink.selected_overnight_spots),
         )
@@ -218,14 +221,21 @@ class ShareView:
         meters = self.link.blur_meters
         return _degrade_coordinate(lon, meters, lat=lat), _degrade_coordinate(lat, meters)
 
-    def can_serve(self, owner: MediaOwner) -> bool:
-        """Selected place, or selected spot whose last stay is not after the window end.
+    def _shared_places(self) -> list[Place]:
+        return self.link.trip.places if self.link.include_all else self.link.selected_places
 
+    def _shared_spots(self) -> list[OvernightSpot]:
+        return self.link.trip.overnight_spots if self.link.include_all else self.link.selected_overnight_spots
+
+    def can_serve(self, owner: MediaOwner) -> bool:
+        """Shared place, or shared spot whose last stay is not after the window end.
+
+        Shared means selected, or on the Trip with ``include_all``.
         Not the whole rule: media must also pass ``media_visible``, and ``places()`` hides Places without visible media.
         """
         if isinstance(owner, Place):
-            return any(p.id == owner.id for p in self.link.selected_places)
-        if not any(s.id == owner.id for s in self.link.selected_overnight_spots):
+            return any(p.id == owner.id for p in self._shared_places())
+        if not any(s.id == owner.id for s in self._shared_spots()):
             return False
         return owner.last_stay_at is None or self._not_after_end(owner.last_stay_at)
 
@@ -238,7 +248,11 @@ class ShareView:
 
     async def media(self, media_id: PrefixUUID) -> tuple[Media, MediaOwner] | None:
         """Media row + owner if this link may serve it, else ``None``."""
-        media, owner = await resolve_media_owner(self.db, media_id, share_link_id=self.link.id)
+        # With include_all the selection join would miss new Places: scope to the owner, can_serve checks the Trip.
+        if self.link.include_all:
+            media, owner = await resolve_media_owner(self.db, media_id, user_id=self.link.user_id)
+        else:
+            media, owner = await resolve_media_owner(self.db, media_id, share_link_id=self.link.id)
         if media is None or owner is None or not self.can_serve(owner) or not self.media_visible(media):
             return None
         return media, owner
@@ -256,7 +270,7 @@ class ShareView:
         return out
 
     async def places(self) -> list[PublicPlaceOut]:
-        places = [p for p in self.link.selected_places if self.can_serve(p)]
+        places = [p for p in self._shared_places() if self.can_serve(p)]
         media = await self._media_by(PlaceMedia, PlaceMedia.place_id, [p.id for p in places])
         out = []
         for place in places:
@@ -282,7 +296,7 @@ class ShareView:
         return out
 
     async def spots(self) -> list[PublicOvernightSpotOut]:
-        spots = [s for s in self.link.selected_overnight_spots if self.can_serve(s)]
+        spots = [s for s in self._shared_spots() if self.can_serve(s)]
         media = await self._media_by(OvernightSpotMedia, OvernightSpotMedia.overnight_spot_id, [s.id for s in spots])
         out = []
         for spot in spots:

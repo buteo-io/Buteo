@@ -249,6 +249,8 @@
     "activeSub": "Aus: niemand kann ihn öffnen",
     "places": "Orte teilen",
     "spots": "Übernachtungsplätze teilen",
+    "includeAll": "Alles aus dieser Reise, auch neue Orte",
+    "includeAllSub": "Später hinzugefügte Orte und Übernachtungsplätze werden auch geteilt",
     "all": "Alle",
     "selected": "Ausgewählte",
     "none": "Keine",

@@ -50,6 +50,7 @@ class ShareLinkIn(UTCModel):
     blur_meters: int = Field(default=50, ge=0)
     is_active: bool = True
     password: str | None = Field(default=None, max_length=256)
+    include_all: bool = False
     place_ids: list[PrefixUUID] = Field(default_factory=list)
     overnight_spot_ids: list[PrefixUUID] = Field(default_factory=list)
 
@@ -68,6 +69,7 @@ class ShareLinkUpdateIn(UTCModel):
     blur_meters: int | None = Field(default=None, ge=0)
     is_active: bool | None = None
     password: str | None = Field(default=None, max_length=256)
+    include_all: bool | None = None
     place_ids: list[PrefixUUID] | None = None
     overnight_spot_ids: list[PrefixUUID] | None = None
 
@@ -85,6 +87,7 @@ class ShareLinkOut(UTCModel):
     blur_meters: int
     is_active: bool
     has_password: bool = False
+    include_all: bool
     place_ids: list[PrefixUUID]
     overnight_spot_ids: list[PrefixUUID]
     created_at: datetime
@@ -112,6 +115,7 @@ def _out(link: ShareLink) -> ShareLinkOut:
         blur_meters=link.blur_meters,
         is_active=link.is_active,
         has_password=link.password_hash is not None,
+        include_all=link.include_all,
         place_ids=[p.public_id for p in link.selected_places],
         overnight_spot_ids=[s.public_id for s in link.selected_overnight_spots],
         created_at=link.created_at,
@@ -225,6 +229,10 @@ async def _apply_share_link_update(
         if data.is_active is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "is_active cannot be null")
         link.is_active = data.is_active
+    if "include_all" in fields:
+        if data.include_all is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "include_all cannot be null")
+        link.include_all = data.include_all
     if "password" in fields:
         if data.password is None or data.password == "":
             link.password_hash = None
@@ -298,6 +306,7 @@ async def create_share_link(
         delay_hours=data.delay_hours,
         blur_meters=data.blur_meters,
         is_active=data.is_active,
+        include_all=data.include_all,
         password_hash=hash_password(data.password) if data.password else None,
     )
 

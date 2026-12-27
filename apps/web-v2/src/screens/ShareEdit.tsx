@@ -71,6 +71,7 @@ export function ShareEdit({
       delay_hours: 24,
       blur_meters: 2000,
       is_active: true,
+      include_all: false,
       place_ids: places.map((p) => p.id),
       overnight_spot_ids: spots.map((s) => s.id),
       ...draft,
@@ -107,6 +108,7 @@ export function ShareEdit({
       delay_hours: Math.max(0, Math.round(f.delay_hours) || 0),
       blur_meters: f.blur_meters,
       is_active: f.is_active,
+      include_all: f.include_all,
       place_ids:
         f.pm === "all"
           ? places.map((p) => p.id)
@@ -281,45 +283,63 @@ export function ShareEdit({
           />
         </label>
       </div>
-      <div className="field mt">
-        <span>{t("shareEdit.places")}</span>
-        {seg(f.pm, (pm) => set({ pm }))}
-        {f.pm === "selected" && (
-          <div className="group checklist">
-            {places.length === 0 && (
-              <p className="muted small pad-v">{t("shareEdit.noPlaces")}</p>
-            )}
-            {places.map((p) => (
-              <Check
-                key={p.id}
-                on={f.place_ids.includes(p.id)}
-                onClick={() => toggleId("place_ids", p.id)}
-                label={p.name}
-              />
-            ))}
-          </div>
-        )}
+      <div className="group mt">
+        <label className="row">
+          <span className="grow">
+            <b>{t("shareEdit.includeAll")}</b>
+            <span>{t("shareEdit.includeAllSub")}</span>
+          </span>
+          <input
+            type="checkbox"
+            className="switch"
+            checked={f.include_all}
+            onChange={(e) => set({ include_all: e.target.checked })}
+          />
+        </label>
       </div>
-      <div className="field">
-        <span>{t("shareEdit.spots")}</span>
-        {seg(f.sm, (sm) => set({ sm }))}
-        {f.sm === "selected" && (
-          <div className="group checklist">
-            {spots.length === 0 && (
-              <p className="muted small pad-v">{t("shareEdit.noSpots")}</p>
+      {!f.include_all && (
+        <>
+          <div className="field mt">
+            <span>{t("shareEdit.places")}</span>
+            {seg(f.pm, (pm) => set({ pm }))}
+            {f.pm === "selected" && (
+              <div className="group checklist">
+                {places.length === 0 && (
+                  <p className="muted small pad-v">{t("shareEdit.noPlaces")}</p>
+                )}
+                {places.map((p) => (
+                  <Check
+                    key={p.id}
+                    on={f.place_ids.includes(p.id)}
+                    onClick={() => toggleId("place_ids", p.id)}
+                    label={p.name}
+                  />
+                ))}
+              </div>
             )}
-            {spots.map((s) => (
-              <Check
-                key={s.id}
-                on={f.overnight_spot_ids.includes(s.id)}
-                onClick={() => toggleId("overnight_spot_ids", s.id)}
-                label={s.name}
-                sub={t("trip.nights", { count: s.nights_count })}
-              />
-            ))}
           </div>
-        )}
-      </div>
+          <div className="field">
+            <span>{t("shareEdit.spots")}</span>
+            {seg(f.sm, (sm) => set({ sm }))}
+            {f.sm === "selected" && (
+              <div className="group checklist">
+                {spots.length === 0 && (
+                  <p className="muted small pad-v">{t("shareEdit.noSpots")}</p>
+                )}
+                {spots.map((s) => (
+                  <Check
+                    key={s.id}
+                    on={f.overnight_spot_ids.includes(s.id)}
+                    onClick={() => toggleId("overnight_spot_ids", s.id)}
+                    label={s.name}
+                    sub={t("trip.nights", { count: s.nights_count })}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
       <button
         className="btn soft"
         onClick={() =>

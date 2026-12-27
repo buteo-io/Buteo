@@ -202,6 +202,8 @@ export type ShareLink = {
   blur_meters: number;
   is_active: boolean;
   has_password?: boolean;
+  /** Share every Place and Overnight spot of the Trip, including new ones; the id lists are then ignored. */
+  include_all: boolean;
   place_ids: string[];
   overnight_spot_ids: string[];
   created_at: string;
