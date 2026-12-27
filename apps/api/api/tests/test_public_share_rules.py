@@ -423,6 +423,11 @@ def _without_window_end(data: dict) -> dict:
 )
 async def test_preview_equals_public(authed: httpx.AsyncClient, account: Account, link_kw, places, spots):
     ctx = await _setup(authed, account)
+    r = await authed.post(
+        f"/places/{ctx['places']['selected']}/media", files={"file": ("y.png", _png(99), "image/png")}
+    )
+    assert r.status_code == 200, r.text
+    delayed = r.json()["id"]  # uploaded now: inside the 72 h delay, so hidden in a visible Place
     link = await _link(authed, ctx, delay_hours=72, **link_kw)
 
     preview = await authed.get(f"/share-links/{link['id']}/preview")
@@ -441,6 +446,7 @@ async def test_preview_equals_public(authed: httpx.AsyncClient, account: Account
     assert sorted(x["id"] for x in p["places"]) == sorted(ctx["places"][n] for n in places)
     assert sorted(x["id"] for x in p["overnight_spots"]) == sorted(ctx["spots"][n] for n in spots)
     assert len(p["positions"]) == 1
+    assert delayed not in preview.text
 
 
 @pytest.mark.asyncio
