@@ -173,6 +173,86 @@ def detect_overnights(positions: Sequence[Position]) -> list[OvernightStop]:
     return out
 
 
+# --- trip totals and track simplification -----------------------------------
+
+
+class TrackTotals:
+    """Distance, moving time and top speed over positions fed one by one in time order.
+
+    Constant memory, so a Trip can be read in chunks. ``GET /trips/{id}/stats`` and
+    the stored Trip summary both use it, so their numbers match exactly.
+    """
+
+    def __init__(self) -> None:
+        self.distance_km = 0.0
+        self.moving_s = 0
+        self.max_speed_kmh = 0.0
+        self._prev = None
+
+    def add(self, p: Position) -> None:
+        """Add the next position (anything with ``lat``, ``lon``, ``speed``, ``time_id``)."""
+        a = self._prev
+        if a is not None:
+            self.distance_km += haversine_km(a.lat, a.lon, p.lat, p.lon)
+            if p.speed and p.speed > self.max_speed_kmh:
+                self.max_speed_kmh = float(p.speed)
+            dt = (p.time_id - a.time_id).total_seconds()
+            if 0 < dt < 3600 and (p.speed or 0) > 3:
+                self.moving_s += int(dt)
+        self._prev = p
+
+
+def simplify(points: Sequence[tuple[float, float]], tolerance_m: float) -> list[tuple[float, float]]:
+    """Douglas-Peucker on ``[lon, lat]`` points; no kept-out point is further than ``tolerance_m`` from the line.
+
+    Uses a local equirectangular projection around the mean latitude.
+    shortcut: a track crossing the antimeridian is distorted there; fine for the overview map.
+    """
+    n = len(points)
+    if n < 3:
+        return list(points)
+    k = cos(radians(sum(lat for _, lat in points) / n))
+    m_per_deg = radians(1) * EARTH_KM * 1000
+    xy = [(lon * k * m_per_deg, lat * m_per_deg) for lon, lat in points]
+    keep = [False] * n
+    keep[0] = keep[-1] = True
+    stack = [(0, n - 1)]
+    while stack:
+        i, j = stack.pop()
+        (ax, ay), (bx, by) = xy[i], xy[j]
+        dx, dy = bx - ax, by - ay
+        seg2 = dx * dx + dy * dy
+        best, best_d = -1, tolerance_m
+        for m in range(i + 1, j):
+            px, py = xy[m]
+            # Distance to the segment, not the infinite line, so loops (start == end) work.
+            t = 0.0 if seg2 == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / seg2))
+            d = sqrt((px - ax - t * dx) ** 2 + (py - ay - t * dy) ** 2)
+            if d > best_d:
+                best, best_d = m, d
+        if best >= 0:
+            keep[best] = True
+            stack += [(i, best), (best, j)]
+    return [p for p, kept in zip(points, keep, strict=True) if kept]
+
+
+def simplify_track(
+    points: Sequence[tuple[float, float]],
+    tolerance_m: float,
+    max_points: int,
+) -> list[tuple[float, float]]:
+    """:func:`simplify`, doubling the tolerance until at most ``max_points`` remain.
+
+    Each pass works on the previous result: much faster on long tracks, and the
+    error stays below twice the final tolerance.
+    """
+    out = simplify(points, tolerance_m)
+    while len(out) > max_points:
+        tolerance_m *= 2
+        out = simplify(out, tolerance_m)
+    return out
+
+
 # --- mileage ---------------------------------------------------------------
 
 

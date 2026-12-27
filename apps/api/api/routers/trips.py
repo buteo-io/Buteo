@@ -293,17 +293,10 @@ async def trip_stats(
     t, _ = await own_trip(db, user, trip_id)
     end = _effective_end(t)
     pts = await positions_in_window_capped(db, t.device_id, t.started_at, end)
-    distance = 0.0
-    moving_s = 0
-    max_speed = 0.0
-    for i in range(1, len(pts)):
-        a, b = pts[i - 1], pts[i]
-        distance += analytics.haversine_km(a.lat, a.lon, b.lat, b.lon)
-        if b.speed and b.speed > max_speed:
-            max_speed = float(b.speed)
-        dt = (b.time_id - a.time_id).total_seconds()
-        if 0 < dt < 3600 and (b.speed or 0) > 3:
-            moving_s += int(dt)
+    totals = analytics.TrackTotals()
+    for p in pts:
+        totals.add(p)
+    distance, moving_s, max_speed = totals.distance_km, totals.moving_s, totals.max_speed_kmh
     duration = int((end - t.started_at).total_seconds())
     if t.overnights_detected_at is None:
         # Not scanned since creation or the last window edit: the next scan saves one spot per merged stay.
