@@ -47,17 +47,7 @@ async def get_public_share(
 ) -> PublicShareOut:
     """Get public share data by token (no auth required)."""
     view = await share_view.resolve(db, token, request)
-    trip = view.link.trip
-    return PublicShareOut(
-        trip_name=trip.name,
-        trip_description=trip.description,
-        started_at=view.start,
-        ended_at=view.end,
-        blur_meters=view.link.blur_meters,
-        positions=await view.positions(),
-        places=await view.places(),
-        overnight_spots=await view.spots(),
-    )
+    return await view.out()
 
 
 async def _shared_media(db: AsyncSession, token: str, media_id: PrefixUUID, request: Request):

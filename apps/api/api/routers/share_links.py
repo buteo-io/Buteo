@@ -23,6 +23,7 @@ from tracker_core.store.models import (
 )
 from tracker_core.store.security import hash_password, hash_share_token
 
+from .. import share_view
 from ..deps import (
     current_user,
     get_current_tenant_id,
@@ -32,6 +33,7 @@ from ..deps import (
     require_feature,
 )
 from ..schemas import UTCModel
+from ..share_view import PublicShareOut
 
 logger = logging.getLogger(__name__)
 
@@ -341,6 +343,17 @@ async def get_share_link(
     """Get single share link by ID."""
     link = await own_share_link(db, user, link_id)
     return _out(link)
+
+
+@router.get("/share-links/{link_id}/preview", response_model=PublicShareOut)
+async def preview_share_link(
+    link_id: PrefixUUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PublicShareOut:
+    """What the public page of this link shows right now. Owner only; ignores password and active state."""
+    view = await share_view.preview(db, await own_share_link(db, user, link_id))
+    return await view.out()
 
 
 @router.patch("/share-links/{link_id}", response_model=ShareLinkOut)

@@ -10,7 +10,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal
 
 import anyio
@@ -23,6 +23,7 @@ from tracker_core.features import Feature
 from tracker_core.store.ids import PrefixUUID, gen_public_id
 from tracker_core.store.models import Device, Entity, Place, PlaceMedia, Trip, User
 from tracker_core.store.models import place_trips as place_trips_t
+from tracker_core.timeutil import solar_date
 from tracker_core.towns import nearest_poi, nearest_town
 
 from .. import media_clean, media_utils
@@ -292,7 +293,7 @@ async def _place_photo(
     if place is None or dist_m(place) > ATTACH_RADIUS_M:
         # Without an EXIF wall-clock date (videos, photos without EXIF time): the Capture time or
         # the upload time, local by the lon/15 estimate.
-        day = taken_on or ((taken_at or datetime.now(UTC)) + timedelta(hours=lon / 15)).date()
+        day = taken_on or solar_date(taken_at or datetime.now(UTC), lon)
         label = await anyio.to_thread.run_sync(nearest_label, lat, lon)
         place = Place(
             public_id=gen_public_id(prefix="plc"),  # the folder name, before the INSERT

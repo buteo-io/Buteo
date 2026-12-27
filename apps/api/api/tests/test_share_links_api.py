@@ -44,6 +44,7 @@ async def _foreign_link_id(account: Account) -> str:
 def _calls(link_id: str) -> list[tuple[str, str, dict | None]]:
     return [
         ("GET", f"/share-links/{link_id}", None),
+        ("GET", f"/share-links/{link_id}/preview", None),
         ("PATCH", f"/share-links/{link_id}", {"description": "x"}),
         ("POST", f"/share-links/{link_id}/rotate", None),
         ("POST", f"/share-links/{link_id}/revoke", None),
@@ -99,3 +100,14 @@ async def test_get_patch_rotate_revoke_delete(authed: httpx.AsyncClient, account
     r = await authed.delete(url)
     assert r.status_code == 204
     assert (await authed.get(url)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_preview_needs_auth(authed: httpx.AsyncClient, account: Account):
+    """Unknown (404) and foreign (403) links: see test_unknown_and_foreign_links."""
+    link = await _link(authed, account)
+    r = await authed.get(f"/share-links/{link['id']}/preview")
+    assert r.status_code == 200, r.text
+
+    authed.cookies.clear()
+    assert (await authed.get(f"/share-links/{link['id']}/preview")).status_code == 401

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
+
+
+def solar_date(at: datetime, lon: float) -> date:
+    """Local calendar date of UTC ``at`` at longitude ``lon``, by the solar offset lon/15 h."""
+    return (as_utc(at) + timedelta(hours=lon / 15)).date()
 
 
 def as_utc(dt: datetime | None) -> datetime | None:
