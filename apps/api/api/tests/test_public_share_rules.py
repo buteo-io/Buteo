@@ -7,6 +7,7 @@ Pins current behaviour of /share/{token}, /share/{token}/verify and
 from __future__ import annotations
 
 import io
+import json
 import math
 from datetime import UTC, datetime, timedelta, timezone
 
@@ -385,12 +386,81 @@ async def test_include_all_shares_places_added_later_under_the_same_rules(authed
 @pytest.mark.asyncio
 async def test_capture_time_is_owner_only(authed: httpx.AsyncClient, account: Account):
     ctx = await _setup(authed, account)
-    await _set(account, PlaceMedia, ctx["media"]["places:selected"], taken_at=datetime(2026, 1, 1, tzinfo=UTC))
+    # 23:30 UTC at lon 10.12 (+40 min solar) is already the next local day.
+    await _set(
+        account,
+        PlaceMedia,
+        ctx["media"]["places:selected"],
+        taken_at=datetime(2026, 1, 1, 23, 30, tzinfo=UTC),
+        lat=12.3456,
+        lon=65.4321,
+    )
     [owner_media] = (await authed.get(f"/places/{ctx['places']['selected']}/media")).json()
-    assert owner_media["taken_at"] == "2026-01-01T00:00:00Z"
+    assert owner_media["taken_at"] == "2026-01-01T23:30:00Z"
 
     link = await _link(authed, ctx, delay_hours=72)
     r = await authed.get(f"/share/{link['token']}")
     [media] = r.json()["places"][0]["media"]
-    assert set(media) == {"id", "media_type", "mime_type"}
-    assert "2026-01-01" not in r.text
+    assert media == {"id": media["id"], "media_type": "image", "mime_type": "image/jpeg", "taken_on": "2026-01-02"}
+    media_text = json.dumps([r.json()["places"], r.json()["overnight_spots"]])  # positions carry their own times
+    for leak in ("2026-01-01", "23:30", "12.3456", "65.4321", "taken_at", "created_at"):
+        assert leak not in media_text, leak
+
+
+def _without_window_end(data: dict) -> dict:
+    """Both responses are built a few ms apart, so the window end moves; everything else must match."""
+    return {k: v for k, v in data.items() if k not in ("ended_at", "visible_until")}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("link_kw", "places", "spots"),
+    [
+        ({"blur_meters": 500}, ["selected"], ["old"]),
+        ({"blur_meters": 0, "include_all": True}, ["selected", "unselected"], ["old", "unselected"]),
+    ],
+    ids=["selection_blurred", "include_all"],
+)
+async def test_preview_equals_public(authed: httpx.AsyncClient, account: Account, link_kw, places, spots):
+    ctx = await _setup(authed, account)
+    link = await _link(authed, ctx, delay_hours=72, **link_kw)
+
+    preview = await authed.get(f"/share-links/{link['id']}/preview")
+    assert preview.status_code == 200, preview.text
+    public = await authed.get(f"/share/{link['token']}")
+    assert public.status_code == 200, public.text
+    p, q = preview.json(), public.json()
+
+    assert _without_window_end(p) == _without_window_end(q)
+    for data in (p, q):
+        assert data["delay_hours"] == 72
+        assert data["visible_until"] == data["ended_at"]
+        end = datetime.fromisoformat(data["visible_until"])
+        assert abs((datetime.now(UTC) - timedelta(hours=72) - end).total_seconds()) < 60
+    # nothing outside the selection or the delay window (spot "recent", position 1h ago) leaks
+    assert sorted(x["id"] for x in p["places"]) == sorted(ctx["places"][n] for n in places)
+    assert sorted(x["id"] for x in p["overnight_spots"]) == sorted(ctx["spots"][n] for n in spots)
+    assert len(p["positions"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_preview_ignores_password_and_active_state(authed: httpx.AsyncClient, account: Account):
+    ctx = await _setup(authed, account)
+    link = await _link(authed, ctx, delay_hours=72, password="pw", is_active=False)
+
+    assert (await authed.get(f"/share/{link['token']}")).status_code == 404
+    preview = await authed.get(f"/share-links/{link['id']}/preview")
+    assert preview.status_code == 200, preview.text
+    assert [x["id"] for x in preview.json()["places"]] == [ctx["places"]["selected"]]
+
+
+@pytest.mark.asyncio
+async def test_preview_media_ids_serve_on_owner_endpoints(authed: httpx.AsyncClient, account: Account):
+    ctx = await _setup(authed, account)
+    link = await _link(authed, ctx, delay_hours=72)
+    data = (await authed.get(f"/share-links/{link['id']}/preview")).json()
+    [media_id] = [m["id"] for m in data["places"][0]["media"]]
+    assert media_id == ctx["media"]["places:selected"]
+    for url in (f"/media/{media_id}/serve", f"/media/{media_id}/thumb"):
+        r = await authed.get(url)
+        assert r.status_code == 200, (url, r.text)

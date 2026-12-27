@@ -99,3 +99,17 @@ async def test_get_patch_rotate_revoke_delete(authed: httpx.AsyncClient, account
     r = await authed.delete(url)
     assert r.status_code == 204
     assert (await authed.get(url)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_preview_auth_and_ownership(authed: httpx.AsyncClient, client: httpx.AsyncClient, account: Account):
+    link = await _link(authed, account)
+    r = await authed.get(f"/share-links/{link['id']}/preview")
+    assert r.status_code == 200, r.text
+
+    foreign = await _foreign_link_id(account)
+    r = await authed.get(f"/share-links/{foreign}/preview")
+    assert (r.status_code, r.json()) == (404, {"detail": "Share link not found"})
+
+    authed.cookies.clear()
+    assert (await authed.get(f"/share-links/{link['id']}/preview")).status_code == 401

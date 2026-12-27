@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from api import share_view
@@ -23,6 +23,7 @@ from tracker_core.store.models import (
 )
 from tracker_core.store.security import hash_password, hash_share_token, share_token_tenant
 from tracker_core.store.tenant_db_manager import tenant_db_manager
+from tracker_core.timeutil import as_utc, solar_date
 
 from . import test_public_share_media as _share_media
 from .conftest import Account
@@ -232,3 +233,31 @@ async def test_share_db_rejects_malformed_or_unknown_tenant(token: str):
         with pytest.raises(HTTPException) as e:
             await anext(get_share_db(token, id_s))
     assert (e.value.status_code, e.value.detail) == (404, "Share link not found or inactive")
+
+
+@pytest.mark.asyncio
+async def test_media_day_order_and_delay_fields(account: Account):
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        ctx = await _seed(s, account)
+        place = ctx["places"]["sel"]  # lon 10.12345: +40 min solar
+        uploaded = await s.scalar(select(PlaceMedia).where(PlaceMedia.place_id == place.id))
+        uploaded.created_at = datetime(2026, 1, 3, 23, 30, tzinfo=UTC)  # no Capture time: upload time counts
+        captured = _media(PlaceMedia, "place_id", place.id, account.user_id)
+        captured.taken_at = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)  # captured earlier, uploaded later
+        s.add(captured)
+        await s.commit()
+
+        view = await share_view.resolve(s, TOKEN, _request())
+        [out] = await view.places()
+        assert [(m.id, m.taken_on) for m in out.media] == [
+            (captured.public_id, date(2026, 1, 2)),
+            (uploaded.public_id, date(2026, 1, 4)),
+        ]
+        [spot_out] = await view.spots()
+        spot = ctx["spots"]["old"]
+        spot_media = await s.scalar(select(OvernightSpotMedia).where(OvernightSpotMedia.overnight_spot_id == spot.id))
+        assert [m.taken_on for m in spot_out.media] == [solar_date(spot_media.created_at, spot.lon)]
+
+        page = await view.out()
+        assert (page.delay_hours, page.visible_until) == (72, as_utc(view.end))
+        assert abs((datetime.now(UTC) - timedelta(hours=72) - as_utc(page.visible_until)).total_seconds()) < 60

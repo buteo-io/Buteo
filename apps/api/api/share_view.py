@@ -13,7 +13,7 @@ import hashlib
 import hmac
 import math
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
@@ -32,11 +32,11 @@ from tracker_core.store.models import (
     Trip,
 )
 from tracker_core.store.security import hash_share_token, verify_password
-from tracker_core.timeutil import align_tz
+from tracker_core.timeutil import align_tz, solar_date
 
 from .media_utils import Media, MediaOwner
 from .ownership import resolve_media_owner
-from .schemas import UTCModel
+from .schemas import UTCModel, media_order
 
 LINK_NOT_FOUND = "Share link not found or inactive"
 MAX_SHARE_POINTS = 20_000
@@ -44,11 +44,22 @@ _UNLOCK_TTL = timedelta(days=7)
 
 
 class PublicMediaOut(BaseModel):
-    """Public place / overnight spot media info."""
+    """Public place / overnight spot media info. Only the local day, never a time or the EXIF position."""
 
     id: PrefixUUID
     media_type: str
     mime_type: str
+    taken_on: date
+
+
+def _public_media(m: Media, lon: float) -> PublicMediaOut:
+    """``lon`` is the unblurred parent longitude; only the derived date leaves the server."""
+    return PublicMediaOut(
+        id=m.public_id,
+        media_type=m.media_type,
+        mime_type=m.mime_type,
+        taken_on=solar_date(m.taken_at or m.created_at, lon),
+    )
 
 
 class PublicPlaceOut(BaseModel):
@@ -91,6 +102,8 @@ class PublicShareOut(UTCModel):
     started_at: datetime
     ended_at: datetime | None
     blur_meters: int
+    delay_hours: int
+    visible_until: datetime
     positions: list[PublicPositionOut]
     places: list[PublicPlaceOut]
     overnight_spots: list[PublicOvernightSpotOut] = Field(default_factory=list)
@@ -180,9 +193,8 @@ def _check_unlocked(link: ShareLink, request: Request) -> None:
 # --- lookup -----------------------------------------------------------------
 
 
-async def lookup(db: AsyncSession, token: str) -> ShareLink:
-    """Return the active link for ``token`` or raise 404. No password check."""
-    link = await db.scalar(
+async def _load(db: AsyncSession, *where) -> ShareLink | None:
+    return await db.scalar(
         select(ShareLink)
         .options(
             selectinload(ShareLink.trip).selectinload(Trip.places),
@@ -190,19 +202,36 @@ async def lookup(db: AsyncSession, token: str) -> ShareLink:
             selectinload(ShareLink.selected_places),
             selectinload(ShareLink.selected_overnight_spots),
         )
-        .where(ShareLink.token == hash_share_token(token)),
+        .where(*where),
     )
+
+
+async def lookup(db: AsyncSession, token: str) -> ShareLink:
+    """Return the active link for ``token`` or raise 404. No password check."""
+    link = await _load(db, ShareLink.token == hash_share_token(token))
     if not link or not link.is_active:
         raise HTTPException(status.HTTP_404_NOT_FOUND, LINK_NOT_FOUND)
     return link
+
+
+def _view(db: AsyncSession, link: ShareLink) -> ShareView:
+    start, end = _effective_share_window(link, datetime.now(UTC))
+    return ShareView(db, link, start, end)
 
 
 async def resolve(db: AsyncSession, token: str, request: Request) -> ShareView:
     """Look up an active link, enforce its password, and fix its time window."""
     link = await lookup(db, token)
     _check_unlocked(link, request)
-    start, end = _effective_share_window(link, datetime.now(UTC))
-    return ShareView(db, link, start, end)
+    return _view(db, link)
+
+
+async def resolve_preview(db: AsyncSession, user_id: int, link_id: PrefixUUID) -> ShareView:
+    """The view of ``user_id``'s own link, as the public sees it. No active or password check; 404 otherwise."""
+    link = await _load(db, ShareLink.public_id == link_id, ShareLink.user_id == user_id)
+    if not link:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
+    return _view(db, link)
 
 
 # --- the view ---------------------------------------------------------------
@@ -257,6 +286,22 @@ class ShareView:
             return None
         return media, owner
 
+    async def out(self) -> PublicShareOut:
+        """The whole public share page."""
+        trip = self.link.trip
+        return PublicShareOut(
+            trip_name=trip.name,
+            trip_description=trip.description,
+            started_at=self.start,
+            ended_at=self.end,
+            blur_meters=self.link.blur_meters,
+            delay_hours=self.link.delay_hours,
+            visible_until=self.end,
+            positions=await self.positions(),
+            places=await self.places(),
+            overnight_spots=await self.spots(),
+        )
+
     async def positions(self) -> list[PublicPositionOut]:
         if self.end < self.start:
             return []
@@ -288,9 +333,7 @@ class ShareView:
                     lon=lon,
                     lat=lat,
                     place_category=place.place_category,
-                    media=[
-                        PublicMediaOut(id=m.public_id, media_type=m.media_type, mime_type=m.mime_type) for m in shown
-                    ],
+                    media=[_public_media(m, place.lon) for m in shown],
                 ),
             )
         return out
@@ -309,11 +352,7 @@ class ShareView:
                     lon=lon,
                     lat=lat,
                     nights_count=spot.nights_count,
-                    media=[
-                        PublicMediaOut(id=m.public_id, media_type=m.media_type, mime_type=m.mime_type)
-                        for m in media.get(spot.id, [])
-                        if self.media_visible(m)
-                    ],
+                    media=[_public_media(m, spot.lon) for m in media.get(spot.id, []) if self.media_visible(m)],
                 ),
             )
         return out
@@ -322,6 +361,7 @@ class ShareView:
         if not owner_ids:
             return {}
         grouped: dict[int, list] = {}
-        for m in (await self.db.scalars(select(model).where(owner_col.in_(owner_ids)))).all():
+        rows = await self.db.scalars(select(model).where(owner_col.in_(owner_ids)).order_by(*media_order(model)))
+        for m in rows.all():
             grouped.setdefault(getattr(m, owner_col.key), []).append(m)
         return grouped
