@@ -259,5 +259,7 @@ async def test_media_day_order_and_delay_fields(account: Account):
         assert [m.taken_on for m in spot_out.media] == [solar_date(spot_media.created_at, spot.lon)]
 
         page = await view.out()
-        assert (page.delay_hours, page.visible_until) == (72, as_utc(view.end))
-        assert abs((datetime.now(UTC) - timedelta(hours=72) - as_utc(page.visible_until)).total_seconds()) < 60
+        # ended_at is the clamped window end: the delay cutoff for an ongoing Trip
+        cutoff = datetime.now(UTC) - timedelta(hours=72)
+        assert (page.delay_hours, page.ended_at) == (72, as_utc(view.end))
+        assert cutoff - timedelta(seconds=60) < page.ended_at <= cutoff

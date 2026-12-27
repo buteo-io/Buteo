@@ -103,7 +103,6 @@ class PublicShareOut(UTCModel):
     ended_at: datetime | None
     blur_meters: int
     delay_hours: int
-    visible_until: datetime
     positions: list[PublicPositionOut]
     places: list[PublicPlaceOut]
     overnight_spots: list[PublicOvernightSpotOut] = Field(default_factory=list)
@@ -226,12 +225,9 @@ async def resolve(db: AsyncSession, token: str, request: Request) -> ShareView:
     return _view(db, link)
 
 
-async def resolve_preview(db: AsyncSession, user_id: int, link_id: PrefixUUID) -> ShareView:
-    """The view of ``user_id``'s own link, as the public sees it. No active or password check; 404 otherwise."""
-    link = await _load(db, ShareLink.public_id == link_id, ShareLink.user_id == user_id)
-    if not link:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
-    return _view(db, link)
+async def preview(db: AsyncSession, link: ShareLink) -> ShareView:
+    """``link`` as the public sees it, without active or password check. The caller checks ownership."""
+    return _view(db, await _load(db, ShareLink.id == link.id))
 
 
 # --- the view ---------------------------------------------------------------
@@ -296,7 +292,6 @@ class ShareView:
             ended_at=self.end,
             blur_meters=self.link.blur_meters,
             delay_hours=self.link.delay_hours,
-            visible_until=self.end,
             positions=await self.positions(),
             places=await self.places(),
             overnight_spots=await self.spots(),

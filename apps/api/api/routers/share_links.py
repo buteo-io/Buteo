@@ -352,7 +352,7 @@ async def preview_share_link(
     db: AsyncSession = Depends(get_db),
 ) -> PublicShareOut:
     """What the public page of this link shows right now. Owner only; ignores password and active state."""
-    view = await share_view.resolve_preview(db, user.id, link_id)
+    view = await share_view.preview(db, await own_share_link(db, user, link_id))
     return await view.out()
 
 

@@ -409,7 +409,7 @@ async def test_capture_time_is_owner_only(authed: httpx.AsyncClient, account: Ac
 
 def _without_window_end(data: dict) -> dict:
     """Both responses are built a few ms apart, so the window end moves; everything else must match."""
-    return {k: v for k, v in data.items() if k not in ("ended_at", "visible_until")}
+    return {k: v for k, v in data.items() if k != "ended_at"}
 
 
 @pytest.mark.asyncio
@@ -439,9 +439,8 @@ async def test_preview_equals_public(authed: httpx.AsyncClient, account: Account
     assert _without_window_end(p) == _without_window_end(q)
     for data in (p, q):
         assert data["delay_hours"] == 72
-        assert data["visible_until"] == data["ended_at"]
-        end = datetime.fromisoformat(data["visible_until"])
-        assert abs((datetime.now(UTC) - timedelta(hours=72) - end).total_seconds()) < 60
+        cutoff = datetime.now(UTC) - timedelta(hours=72)
+        assert cutoff - timedelta(seconds=60) < datetime.fromisoformat(data["ended_at"]) <= cutoff
     # nothing outside the selection or the delay window (spot "recent", position 1h ago) leaks
     assert sorted(x["id"] for x in p["places"]) == sorted(ctx["places"][n] for n in places)
     assert sorted(x["id"] for x in p["overnight_spots"]) == sorted(ctx["spots"][n] for n in spots)
