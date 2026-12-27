@@ -17,12 +17,13 @@ export const CATEGORY_LOOK: Record<string, { icon: string; color: string }> = {
 };
 export const catLook = (c: string) => CATEGORY_LOOK[c] ?? CATEGORY_LOOK.POI;
 
+// Forest & Sun: the colours of the Buteo logo.
 const COVERS = [
-  "linear-gradient(135deg,#f4a261,#e76f51 60%,#264653)",
-  "linear-gradient(135deg,#a8dadc,#457b9d 60%,#1d3557)",
-  "linear-gradient(135deg,#e9c46a,#2a9d8f 60%,#264653)",
-  "linear-gradient(135deg,#ffcf9f,#f2622e 60%,#5b2a1d)",
-  "linear-gradient(135deg,#cdb4db,#6d597a 60%,#2b2d42)",
+  "linear-gradient(160deg,#f0c987,#d9a441 30%,#6b7f6f 65%,#284c3e)",
+  "linear-gradient(160deg,#eae4d8,#94a595 45%,#1d2a36)",
+  "linear-gradient(160deg,#f5dfb4,#5c8a64 55%,#162029)",
+  "linear-gradient(160deg,#d9a441,#6b7f6f 45%,#162029)",
+  "linear-gradient(160deg,#c9d2c4,#4d6153 50%,#1d2a36)",
 ];
 /** A stable cover gradient per trip, under or instead of its cover photo. */
 export function cover(id: string): string {
@@ -33,7 +34,8 @@ export function cover(id: string): string {
 
 // Track colours: the same buckets as the old UI.
 export type ColorMode = "none" | "weekday" | "speed" | "altitude";
-export const NEUTRAL = "#f2622e";
+// Sun Gold, a bit deeper so the track reads on light and dark maps.
+export const NEUTRAL = "#c98e2b";
 export const WEEKDAY_COLORS = [
   "#e63946",
   "#457b9d",

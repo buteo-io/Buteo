@@ -23,7 +23,7 @@ export function useTheme() {
       if (metaThemeColor) {
         metaThemeColor.setAttribute(
           "content",
-          activeMode === "dark" ? "#000000" : "#ffffff",
+          activeMode === "dark" ? "#162029" : "#f5f2ea",
         );
       }
     };
