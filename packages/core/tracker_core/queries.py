@@ -6,9 +6,10 @@ Kept tiny on purpose: only patterns that appeared in 3+ places.
 from __future__ import annotations
 
 import math
+from collections.abc import AsyncIterator
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import Row, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tracker_core.store.models import Position
@@ -55,7 +56,8 @@ async def positions_in_window(
                 func.row_number().over(order_by=Position.time_id).label("row_num"),
             ).subquery()
             q = select(Position).where(Position.id.in_(select(ranked.c.pos_id).where(ranked.c.row_num % step == 1)))
-    q = q.order_by(Position.time_id.asc())
+    # id breaks ties so stats and the chunked reader see the same order.
+    q = q.order_by(Position.time_id.asc(), Position.id.asc())
     if limit is not None:
         q = q.limit(limit)
     return list((await db.scalars(q)).all())
@@ -79,6 +81,40 @@ async def positions_in_window_capped(
             f"Window contains more than {MAX_ANALYTICS_POINTS:,} positions. Narrow the date range and try again.",
         )
     return rows
+
+
+async def iter_positions(
+    db: AsyncSession,
+    device_id: int,
+    from_: datetime,
+    to: datetime,
+    chunk: int = 10_000,
+) -> AsyncIterator[Row]:
+    """Yield the unfiltered positions in ``[from_, to]`` in time order, ``chunk`` rows per query.
+
+    Constant memory, no cap: keyset paging over ``(time_id, id)``. Rows carry
+    ``id``, ``time_id``, ``lat``, ``lon`` and ``speed``.
+    """
+    q = (
+        select(Position.id, Position.time_id, Position.lat, Position.lon, Position.speed)
+        .where(
+            Position.device_id == device_id,
+            Position.is_filtered.is_(False),
+            Position.time_id >= from_,
+            Position.time_id <= to,
+        )
+        .order_by(Position.time_id.asc(), Position.id.asc())
+        .limit(chunk)
+    )
+    after = None
+    while True:
+        page = q if after is None else q.where(tuple_(Position.time_id, Position.id) > after)
+        rows = (await db.execute(page)).all()
+        for r in rows:
+            yield r
+        if len(rows) < chunk:
+            return
+        after = (rows[-1].time_id, rows[-1].id)
 
 
 async def latest_position(db: AsyncSession, device_id: int) -> Position | None:

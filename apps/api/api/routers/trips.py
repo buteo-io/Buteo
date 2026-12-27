@@ -16,9 +16,19 @@ from tracker_core.features import Feature
 from tracker_core.overnight_service import detect_stays
 from tracker_core.queries import positions_in_window_capped
 from tracker_core.store.ids import PrefixUUID
-from tracker_core.store.models import Device, Entity, OvernightSpot, Place, Trip, User
+from tracker_core.store.models import (
+    Device,
+    Entity,
+    OvernightSpot,
+    OvernightSpotMedia,
+    Place,
+    PlaceMedia,
+    Trip,
+    User,
+)
 from tracker_core.store.models import place_trips as place_trips_t
 from tracker_core.timeutil import align_tz, as_utc
+from tracker_core.trip_summary_service import fresh_summaries
 
 from .. import media_utils
 from ..deps import current_user, get_db, own_device, own_media, own_trip, require_feature
@@ -61,6 +71,15 @@ class TripUpdateIn(UTCModel):
     cover_media_id: PrefixUUID | None = None
 
 
+class TripSummaryOut(BaseModel):
+    distance_km: float  # same as GET /trips/{id}/stats
+    moving_s: int  # same as GET /trips/{id}/stats
+    photos: int  # media of the Trip's Places + media of its Overnight spots
+    # Saved spots of the Trip and the sum of their nights; None = detection never ran.
+    overnight_spots: int | None
+    nights: int | None
+
+
 class TripOut(UTCModel):
     id: PrefixUUID
     device_id: PrefixUUID
@@ -69,6 +88,13 @@ class TripOut(UTCModel):
     started_at: datetime
     ended_at: datetime | None
     cover_media_id: PrefixUUID | None = None
+    # Only on GET /trips; None there only if computing it failed.
+    summary: TripSummaryOut | None = None
+
+
+class TrackOut(BaseModel):
+    trip_id: PrefixUUID
+    points: list[tuple[float, float]]  # [lon, lat], 5 decimals, time order
 
 
 class TripStats(BaseModel):
@@ -126,22 +152,104 @@ async def _commit_or_409_ongoing(db: AsyncSession) -> None:
         raise
 
 
-@router.get("/trips", response_model=list[TripOut])
-async def list_trips(
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Return every trip across all devices owned by the caller, newest first."""
+async def _own_trips(db: AsyncSession, user: User) -> list[tuple[Trip, PrefixUUID]]:
+    """Every trip across all devices owned by the caller, newest first."""
     stmt = (
         select(Trip, Device.public_id)
         .join(Device, Device.id == Trip.device_id)
         .join(Entity, Entity.id == Device.entity_id)
         .where(Entity.user_id == user.id)
+        .order_by(Trip.started_at.desc())
     )
-    stmt = stmt.order_by(Trip.started_at.desc())
-    rows = (await db.execute(stmt)).all()
+    return [(t, dpid) for t, dpid in (await db.execute(stmt)).all()]
+
+
+async def _summaries(db: AsyncSession, trips: list[Trip]) -> dict[int, TripSummaryOut]:
+    """Summary per ``Trip.id``: stored distance/moving time, plus counts grouped over all trips at once."""
+    ids = [t.id for t in trips]
+    detected = {t.id for t in trips if t.overnights_detected_at is not None}
+    summaries = await fresh_summaries(db, trips)
+    # A Place linked to several Trips counts in each of them.
+    place_photos = dict(
+        (
+            await db.execute(
+                select(place_trips_t.c.trip_id, func.count(PlaceMedia.id))
+                .join(PlaceMedia, PlaceMedia.place_id == place_trips_t.c.place_id)
+                .where(place_trips_t.c.trip_id.in_(ids))
+                .group_by(place_trips_t.c.trip_id),
+            )
+        ).all(),
+    )
+    spot_photos = dict(
+        (
+            await db.execute(
+                select(OvernightSpot.trip_id, func.count(OvernightSpotMedia.id))
+                .join(OvernightSpotMedia, OvernightSpotMedia.overnight_spot_id == OvernightSpot.id)
+                .where(OvernightSpot.trip_id.in_(ids))
+                .group_by(OvernightSpot.trip_id),
+            )
+        ).all(),
+    )
+    spots = {
+        tid: (n, nights)
+        for tid, n, nights in (
+            await db.execute(
+                select(OvernightSpot.trip_id, func.count(), func.sum(OvernightSpot.nights_count))
+                .where(OvernightSpot.trip_id.in_(ids))
+                .group_by(OvernightSpot.trip_id),
+            )
+        ).all()
+    }
+    out = {}
+    for tid, s in summaries.items():
+        n, nights = spots.get(tid, (0, 0))
+        out[tid] = TripSummaryOut(
+            distance_km=s.distance_km,
+            moving_s=s.moving_s,
+            photos=place_photos.get(tid, 0) + spot_photos.get(tid, 0),
+            overnight_spots=n if tid in detected else None,
+            nights=nights if tid in detected else None,
+        )
+    return out
+
+
+@router.get("/trips", response_model=list[TripOut])
+async def list_trips(
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return every trip across all devices owned by the caller, newest first, each with its ``summary``."""
+    rows = await _own_trips(db, user)
+    # Built first: a failed summary rolls the session back.
+    outs = [(t.id, _out(t, dpid)) for t, dpid in rows]
+    try:
+        summaries = await _summaries(db, [t for t, _ in rows])
+    except Exception:
+        logger.exception("trip_summaries_failed", extra={"user_id": user.id})
+        await db.rollback()
+        summaries = {}
+    for tid, o in outs:
+        o.summary = summaries.get(tid)
     logger.debug("list_trips", extra={"user_id": user.id, "count": len(rows)})
-    return [_out(t, dpid) for t, dpid in rows]
+    return [o for _, o in outs]
+
+
+@router.get("/tracks", response_model=list[TrackOut])
+async def list_tracks(
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Simplified track of every trip of the caller, for the overview map. Newest trip first.
+
+    At most ~2000 ``[lon, lat]`` points per trip, in time order. A trip whose track
+    could not be computed is left out.
+    """
+    trips = [t for t, _ in await _own_trips(db, user)]
+    # Read before computing: a failed store rolls the session back and expires the trips.
+    ids = [(t.id, t.public_id) for t in trips]
+    summaries = await fresh_summaries(db, trips)
+    logger.debug("list_tracks", extra={"user_id": user.id, "count": len(summaries)})
+    return [TrackOut(trip_id=pid, points=summaries[tid].track) for tid, pid in ids if tid in summaries]
 
 
 @router.post("/trips", response_model=TripOut)
@@ -293,17 +401,10 @@ async def trip_stats(
     t, _ = await own_trip(db, user, trip_id)
     end = _effective_end(t)
     pts = await positions_in_window_capped(db, t.device_id, t.started_at, end)
-    distance = 0.0
-    moving_s = 0
-    max_speed = 0.0
-    for i in range(1, len(pts)):
-        a, b = pts[i - 1], pts[i]
-        distance += analytics.haversine_km(a.lat, a.lon, b.lat, b.lon)
-        if b.speed and b.speed > max_speed:
-            max_speed = float(b.speed)
-        dt = (b.time_id - a.time_id).total_seconds()
-        if 0 < dt < 3600 and (b.speed or 0) > 3:
-            moving_s += int(dt)
+    totals = analytics.TrackTotals()
+    for p in pts:
+        totals.add(p)
+    distance, moving_s, max_speed = totals.distance_km, totals.moving_s, totals.max_speed_kmh
     duration = int((end - t.started_at).total_seconds())
     if t.overnights_detected_at is None:
         # Not scanned since creation or the last window edit: the next scan saves one spot per merged stay.

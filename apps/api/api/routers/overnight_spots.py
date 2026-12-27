@@ -7,12 +7,14 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.features import Feature
 from tracker_core.overnight_service import detect_and_persist_overnights
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import (
+    Device,
+    Entity,
     OvernightSpot,
     OvernightSpotMedia,
     Trip,
@@ -118,15 +120,41 @@ async def list_overnight_spots(
 ):
     """Return all overnight spots for a trip."""
     trip, _ = await own_trip(db, user, trip_id)
+    out = await _with_media(
+        db,
+        select(OvernightSpot, Trip.public_id)
+        .join(Trip, Trip.id == OvernightSpot.trip_id)
+        .where(OvernightSpot.trip_id == trip.id),
+    )
+    logger.debug("list_overnight_spots", extra={"user_id": user.id, "trip_id": str(trip_id), "count": len(out)})
+    return out
 
-    rows = (
-        await db.execute(
-            select(OvernightSpot, Trip.public_id)
-            .join(Trip, Trip.id == OvernightSpot.trip_id)
-            .where(OvernightSpot.trip_id == trip.id),
-        )
-    ).all()
 
+@router.get("/overnight-spots", response_model=list[OvernightSpotOut])
+async def list_all_overnight_spots(
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Every saved overnight spot of every trip the caller owns, most recent stay first.
+
+    Does not run detection: trips never scanned have no spots here.
+    """
+    out = await _with_media(
+        db,
+        select(OvernightSpot, Trip.public_id)
+        .join(Trip, Trip.id == OvernightSpot.trip_id)
+        .join(Device, Device.id == Trip.device_id)
+        .join(Entity, Entity.id == Device.entity_id)
+        .where(Entity.user_id == user.id)
+        .order_by(OvernightSpot.last_stay_at.desc(), OvernightSpot.id.desc()),
+    )
+    logger.debug("list_all_overnight_spots", extra={"user_id": user.id, "count": len(out)})
+    return out
+
+
+async def _with_media(db: AsyncSession, stmt: Select) -> list[OvernightSpotOut]:
+    """Run ``stmt`` (rows of ``(OvernightSpot, trip public_id)``) and attach media with one more query."""
+    rows = (await db.execute(stmt)).all()
     spot_ids = [spot.id for spot, _ in rows]
     media_by_spot: dict[int, list[OvernightSpotMedia]] = {}
     if spot_ids:
@@ -139,8 +167,6 @@ async def list_overnight_spots(
         ).all()
         for m in media_rows:
             media_by_spot.setdefault(m.overnight_spot_id, []).append(m)
-
-    logger.debug("list_overnight_spots", extra={"user_id": user.id, "trip_id": str(trip_id), "count": len(rows)})
     return [_out(spot, trip_public_id, media_by_spot.get(spot.id)) for spot, trip_public_id in rows]
 
 
