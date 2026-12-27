@@ -249,6 +249,8 @@
     "activeSub": "Off: nobody can open it",
     "places": "Share Places",
     "spots": "Share Overnight spots",
+    "includeAll": "Everything in this trip, including new Places",
+    "includeAllSub": "Places and Overnight spots added later are shared too",
     "all": "All",
     "selected": "Selected",
     "none": "None",

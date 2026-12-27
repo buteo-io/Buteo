@@ -29,6 +29,7 @@ const media: Media = {
   mime_type: "image/jpeg",
   size_bytes: 1,
   created_at: hoursAgo(5),
+  taken_at: hoursAgo(6),
 };
 const trips: Trip[] = [
   {
@@ -80,6 +81,7 @@ const link: ShareLink = {
   blur_meters: 2000,
   is_active: true,
   has_password: false,
+  include_all: false,
   place_ids: ["p1"],
   overnight_spot_ids: ["s1"],
   created_at: hoursAgo(10),
@@ -333,6 +335,18 @@ describe("wizards", () => {
       await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(dialog().getByText("Done – your link is ready")).toBeInTheDocument();
     expect(calls).toContain("POST /share-links");
+  });
+
+  it("share link 'everything' hides the per-item selection", async () => {
+    await show("/share-links/l1/edit");
+    expect(screen.getByText("Share Places")).toBeInTheDocument();
+    await click(
+      screen.getByRole("checkbox", {
+        name: /Everything in this trip, including new Places/,
+      }),
+    );
+    expect(screen.queryByText("Share Places")).not.toBeInTheDocument();
+    expect(screen.queryByText("Share Overnight spots")).not.toBeInTheDocument();
   });
 
   it("export offers trips and a date range", async () => {

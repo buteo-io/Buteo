@@ -330,3 +330,67 @@ async def test_overnight_spot_media_follow_media_rule(authed: httpx.AsyncClient,
     _, spots = await _media_ids(authed, link["token"])
     assert spots == {ctx["spots"]["old"]: []}  # spot rule still lists the spot
     assert (await authed.get(f"/share/{link['token']}/media/{hidden}")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_include_all_shares_places_added_later_under_the_same_rules(authed: httpx.AsyncClient, account: Account):
+    ctx = await _setup(authed, account)
+    everything = await _link(authed, ctx, name="all", delay_hours=72, include_all=True)
+    selected = await _link(authed, ctx, name="selected", delay_hours=72)
+    assert (everything["include_all"], selected["include_all"]) == (True, False)
+
+    # Added after both links: one old enough, one whose medium's Capture time is inside the delay.
+    now = datetime.now(UTC)
+    new = {}
+    for name in ("old", "recent"):
+        r = await authed.post(
+            "/places",
+            json={"name": name, "lon": 10.0, "lat": 47.0, "place_category": "POI", "trip_ids": [ctx["trip"]]},
+        )
+        pid = r.json()["id"]
+        r = await authed.post(f"/places/{pid}/media", files={"file": ("x.png", _png(150 + len(new)), "image/png")})
+        new[name] = (pid, r.json()["id"])
+    await _set(account, PlaceMedia, new["old"][1], taken_at=now - timedelta(hours=96))
+    await _set(account, PlaceMedia, new["recent"][1], taken_at=now - timedelta(hours=1))
+    # Not on the Trip: never shared.
+    r = await authed.post("/places", json={"name": "elsewhere", "lon": 9.0, "lat": 46.0, "place_category": "POI"})
+    await _set(account, Place, r.json()["id"], created_at=now - timedelta(days=9))
+
+    places, spots = await _media_ids(authed, everything["token"])
+    assert places == {
+        ctx["places"]["selected"]: [ctx["media"]["places:selected"]],
+        ctx["places"]["unselected"]: [ctx["media"]["places:unselected"]],
+        new["old"][0]: [new["old"][1]],
+    }
+    # Every spot on the Trip, still only after its last stay.
+    assert set(spots) == {ctx["spots"]["old"], ctx["spots"]["unselected"]}
+    tok = everything["token"]
+    assert (await authed.get(f"/share/{tok}/media/{new['old'][1]}")).status_code == 200
+    assert (await authed.get(f"/share/{tok}/media/{new['recent'][1]}")).status_code == 404
+    assert (await authed.get(f"/share/{tok}/media/{ctx['media']['overnight-spots:unselected']}")).status_code == 200
+    assert (await authed.get(f"/share/{tok}/media/{ctx['media']['overnight-spots:recent']}")).status_code == 404
+
+    places, _ = await _media_ids(authed, selected["token"])
+    assert set(places) == {ctx["places"]["selected"]}
+    assert (await authed.get(f"/share/{selected['token']}/media/{new['old'][1]}")).status_code == 404
+
+    # Off again: the kept selection applies.
+    r = await authed.patch(f"/share-links/{everything['id']}", json={"include_all": False})
+    assert r.json()["include_all"] is False
+    places, _ = await _media_ids(authed, tok)
+    assert set(places) == {ctx["places"]["selected"]}
+    assert (await authed.get(f"/share/{tok}/media/{new['old'][1]}")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_capture_time_is_owner_only(authed: httpx.AsyncClient, account: Account):
+    ctx = await _setup(authed, account)
+    await _set(account, PlaceMedia, ctx["media"]["places:selected"], taken_at=datetime(2026, 1, 1, tzinfo=UTC))
+    [owner_media] = (await authed.get(f"/places/{ctx['places']['selected']}/media")).json()
+    assert owner_media["taken_at"] == "2026-01-01T00:00:00Z"
+
+    link = await _link(authed, ctx, delay_hours=72)
+    r = await authed.get(f"/share/{link['token']}")
+    [media] = r.json()["places"][0]["media"]
+    assert set(media) == {"id", "media_type", "mime_type"}
+    assert "2026-01-01" not in r.text

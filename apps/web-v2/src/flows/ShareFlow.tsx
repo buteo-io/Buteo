@@ -18,6 +18,7 @@ type D = {
   usePw: boolean;
   password: string;
   token: string | null;
+  includeAll: boolean;
 };
 // "About 2 km around the spot", like the design.
 const ROUGH_M = 2000;
@@ -38,6 +39,7 @@ export function ShareFlow({
     name: nameOf(d),
     delay_hours: d.delay,
     blur_meters: d.blur ? ROUGH_M : 0,
+    include_all: d.includeAll,
     ...(d.usePw && d.password ? { password: d.password } : {}),
   });
 
@@ -78,6 +80,20 @@ export function ShareFlow({
               onChange={(e) => set({ customName: e.target.value })}
             />
           </label>
+          <div className="group mt">
+            <label className="row">
+              <span className="grow">
+                <b>{t("shareEdit.includeAll")}</b>
+                <span>{t("shareEdit.includeAllSub")}</span>
+              </span>
+              <input
+                type="checkbox"
+                className="switch"
+                checked={d.includeAll}
+                onChange={(e) => set({ includeAll: e.target.checked })}
+              />
+            </label>
+          </div>
         </>
       ),
       cta: t("flow.continue"),
@@ -260,6 +276,7 @@ export function ShareFlow({
         usePw: false,
         password: "",
         token: null,
+        includeAll: false,
       }}
       onClose={onClose}
       onDone={() => navigate(`/trips/${tripId}/share`)}

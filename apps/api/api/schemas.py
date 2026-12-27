@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, model_validator
+from sqlalchemy import ColumnElement, func
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import OvernightSpotMedia, PlaceMedia
 from tracker_core.timeutil import as_utc
@@ -45,7 +46,7 @@ class PositionOut(UTCModel):
     satellites: int | None = None
 
 
-class MediaOut(BaseModel):
+class MediaOut(UTCModel):
     """Owner-side media item of a place or overnight spot."""
 
     id: PrefixUUID
@@ -54,6 +55,12 @@ class MediaOut(BaseModel):
     mime_type: str
     size_bytes: int
     created_at: str
+    taken_at: datetime | None = None  # Capture time; owner-only, never in public share schemas
+
+
+def media_order(model: type[PlaceMedia] | type[OvernightSpotMedia]) -> tuple[ColumnElement, ...]:
+    """Owner media order: Capture time, else upload time, oldest first."""
+    return func.coalesce(model.taken_at, model.created_at), model.id
 
 
 def media_out(m: PlaceMedia | OvernightSpotMedia) -> MediaOut:
@@ -64,4 +71,5 @@ def media_out(m: PlaceMedia | OvernightSpotMedia) -> MediaOut:
         mime_type=m.mime_type,
         size_bytes=m.size_bytes,
         created_at=m.created_at.isoformat(),
+        taken_at=m.taken_at,
     )

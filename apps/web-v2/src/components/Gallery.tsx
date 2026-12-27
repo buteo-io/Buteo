@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Media } from "../api";
+import { fmtDateTime } from "../lib/time";
 import { useUi } from "../ui";
-import { ApiNotReady } from "./ApiNotReady";
 import { Icon } from "./Icon";
 
 type Item = Pick<Media, "id" | "media_type"> & Partial<Media>;
@@ -23,7 +23,7 @@ export function Gallery({
   onClose: () => void;
   onDelete?: (m: Item) => Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { confirm, fail } = useUi();
   const [i, setI] = useState(start);
   const n = media.length;
@@ -103,7 +103,15 @@ export function Gallery({
           {m.filename_original && (
             <div className="tiny dim">{m.filename_original}</div>
           )}
-          <ApiNotReady>{t("gallery.captureTime")}</ApiNotReady>
+          {m.taken_at && (
+            <time
+              className="tiny dim"
+              dateTime={m.taken_at}
+              title={t("gallery.captureTime")}
+            >
+              {fmtDateTime(m.taken_at, i18n.language)}
+            </time>
+          )}
         </div>
         <button
           className="round"

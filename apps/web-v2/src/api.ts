@@ -133,6 +133,9 @@ export type TripPhotoResult = {
   media_id: string;
 };
 
+/** `trip_id`: the Trip the photo went on; null without one and for duplicates. */
+export type PhotoResult = TripPhotoResult & { trip_id: string | null };
+
 export type Media = {
   id: string;
   filename_original: string;
@@ -140,6 +143,8 @@ export type Media = {
   mime_type: string;
   size_bytes: number;
   created_at: string;
+  /** Capture time (UTC); owner-only, null when unknown. */
+  taken_at: string | null;
 };
 
 export type OvernightSpot = {
@@ -197,6 +202,8 @@ export type ShareLink = {
   blur_meters: number;
   is_active: boolean;
   has_password?: boolean;
+  /** Share every Place and Overnight spot of the Trip, including new ones; the id lists are then ignored. */
+  include_all: boolean;
   place_ids: string[];
   overnight_spot_ids: string[];
   created_at: string;
@@ -267,6 +274,24 @@ export const api = {
       { "Accept-Language": lang },
       meta,
     ),
+  // `trip`: "auto" puts the photo on the Trip spanning its Capture time, else on no Trip.
+  uploadPhoto: (
+    file: File,
+    lang: string,
+    trip: "auto" | "none",
+    meta?: PhotoMeta,
+  ) =>
+    upload<PhotoResult>(
+      "/photos",
+      file,
+      { "Accept-Language": lang },
+      { ...meta, trip },
+    ),
+  knownHashesAll: (hashes: string[], captures: (PhotoMeta & ExifTime)[]) =>
+    http<{ known: string[] }>("/media/known-hashes", {
+      method: "POST",
+      body: JSON.stringify({ hashes, captures }),
+    }),
   knownHashes: (
     tripId: string,
     hashes: string[],
