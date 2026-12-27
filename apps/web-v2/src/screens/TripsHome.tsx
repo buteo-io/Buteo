@@ -37,7 +37,14 @@ export function TripsHome() {
   return (
     <section className="screen">
       <header className="top">
-        <h1 className="title">{t("nav.trips")}</h1>
+        <div className="brand">
+          <img
+            className="mark"
+            src={`${import.meta.env.BASE_URL}buteo-pwa-192.png`}
+            alt=""
+          />
+          <h1 className="title">{t("nav.trips")}</h1>
+        </div>
         <AvatarButton />
       </header>
       {now ? <NowCard trip={now} /> : <StartCard />}

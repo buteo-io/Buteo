@@ -1,7 +1,6 @@
 import { FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth";
-import { Icon } from "../components/Icon";
 import { errorMessage } from "../lib/format";
 
 export function Login() {
@@ -29,9 +28,11 @@ export function Login() {
     <section className="screen no-tabs">
       <form onSubmit={submit}>
         <div className="empty-ill login-head">
-          <div className="glyph">
-            <Icon name="van" />
-          </div>
+          <img
+            className="eagle"
+            src={`${import.meta.env.BASE_URL}buteo-pwa-512.png`}
+            alt=""
+          />
           <h1 className="title">Buteo</h1>
           <p className="lead">{t("auth.tagline")}</p>
         </div>
