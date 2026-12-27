@@ -2,6 +2,8 @@
 
 ``POST /trips/{trip_id}/media/known-hashes``: which original hashes are already stored.
 
+``POST /photos`` and ``POST /media/known-hashes``: the same without a given Trip.
+
 Each request is all-or-nothing: a failure leaves no Place, media row or file behind.
 """
 
@@ -432,8 +434,106 @@ async def test_known_hashes_foreign_trip_is_404(authed, other_authed, other_acco
     assert r.status_code == 404
 
 
+# The default test photo: 2026-01-14 15:30 at +02:00.
+CAPTURE = datetime(2026, 1, 14, 13, 30, tzinfo=UTC)
+
+
+async def _trip_between(authed: httpx.AsyncClient, account: Account, start: datetime, end: datetime | None) -> str:
+    body = {"device_id": str(account.device_pid), "name": "t", "started_at": start.isoformat()}
+    r = await authed.post("/trips", json={**body, "ended_at": end.isoformat() if end else None})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+async def _post_any(authed: httpx.AsyncClient, content: bytes, data: dict | None = None) -> httpx.Response:
+    return await authed.post("/photos", files={"file": ("IMG_1.jpg", content, "image/jpeg")}, data=data)
+
+
 async def _place(authed: httpx.AsyncClient, pid: str) -> dict:
     return next(p for p in (await authed.get("/places")).json() if p["id"] == pid)
+
+
+async def test_photo_without_trip_auto_picks_the_latest_started_trip_spanning_its_capture_time(
+    authed, account, data_dir
+):
+    await _trip_between(authed, account, CAPTURE - timedelta(days=10), CAPTURE + timedelta(days=1))
+    later = await _trip_between(authed, account, CAPTURE - timedelta(days=1), CAPTURE + timedelta(hours=1))
+    await _trip_between(authed, account, CAPTURE + timedelta(minutes=1), CAPTURE + timedelta(days=2))  # starts after
+
+    r = await _post_any(authed, _photo())
+    assert r.status_code == 200, r.text
+    assert (r.json()["status"], r.json()["trip_id"]) == ("created", later)
+    assert (await _place(authed, r.json()["place_id"]))["trip_ids"] == [later]
+
+    r = await _post_any(authed, _photo(lat=LAT + 0.0015))  # ~167 m: joins that Trip's Place
+    assert (r.json()["status"], r.json()["trip_id"]) == ("attached", later)
+
+
+async def test_photo_auto_matches_an_ongoing_trip(authed, account, data_dir):
+    trip = await _trip_between(authed, account, CAPTURE - timedelta(days=1), None)
+    r = await _post_any(authed, _photo(), data={"trip": "auto"})
+    assert r.json()["trip_id"] == trip
+
+
+async def test_photo_without_matching_trip_goes_on_no_trip(authed, account, data_dir):
+    trip = await _trip(authed, account)  # started 3 days ago, long after the Capture time
+    near_trip_place = (await _post(authed, trip, _photo(lat=LAT + 0.0005))).json()["place_id"]
+
+    r = await _post_any(authed, _photo(sub_sec_time_original="1"))
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert (out["status"], out["trip_id"]) == ("created", None)
+    assert out["place_id"] != near_trip_place  # a Place on a Trip is no candidate
+    assert (await _place(authed, out["place_id"]))["trip_ids"] == []
+
+
+async def test_photo_without_capture_time_goes_on_no_trip(authed, account, data_dir):
+    await _trip_between(authed, account, datetime.now(UTC) - timedelta(days=1), None)
+    r = await _post_any(authed, _photo(date_time_original=None, offset_time_original=None))
+    assert (r.json()["status"], r.json()["trip_id"]) == ("created", None)
+
+
+async def test_photo_trip_none_attaches_to_nearest_place_on_no_trip(authed, account, data_dir):
+    await _trip_between(authed, account, CAPTURE - timedelta(days=1), None)  # would match by date
+    r = await authed.post("/places", json={"name": "Lake", "lon": LON, "lat": LAT + 0.001, "place_category": "POI"})
+    lake = r.json()["id"]
+
+    r = await _post_any(authed, _photo(), data={"trip": "none"})
+    assert r.status_code == 200, r.text
+    assert r.json() == {**r.json(), "status": "attached", "place_id": lake, "trip_id": None}
+
+
+async def test_photo_trip_rejects_unknown_value(authed, account, data_dir):
+    r = await _post_any(authed, _photo(), data={"trip": "trp_x"})
+    assert r.status_code == 422
+    assert await _counts(account) == (0, 0)
+
+
+async def test_duplicates_are_found_across_both_upload_routes(authed, account, data_dir):
+    trip = await _trip(authed, account)
+    first = (await _post(authed, trip, _photo())).json()
+    r = await _post_any(authed, _photo())
+    assert r.json() == {**first, "status": "duplicate", "trip_id": None}
+
+    second = (await _post_any(authed, _photo(lat=LAT + 0.01))).json()
+    r = await _post(authed, trip, _photo(lat=LAT + 0.01))
+    assert r.json() == {k: second[k] for k in ("place_id", "media_id")} | {"status": "duplicate"}
+    assert await _counts(account) == (2, 2)
+
+
+@pytest.mark.parametrize(("lat", "lon"), [(None, None), (0.0, 0.0)])
+async def test_photo_without_trip_rejects_photo_without_gps(authed, account, data_dir, lat, lon):
+    r = await _post_any(authed, _photo(lat=lat, lon=lon))
+    assert r.status_code == 422
+    assert await _counts(account) == (0, 0)
+
+
+async def test_user_known_hashes_without_trip(authed, account, data_dir):
+    photo = _photo()
+    await _post_any(authed, photo)
+    r = await authed.post("/media/known-hashes", json={"hashes": [_sha(photo), "0" * 64]})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"known": [_sha(photo)]}
 
 
 async def test_owner_media_carry_capture_time_oldest_first(authed, account, data_dir):

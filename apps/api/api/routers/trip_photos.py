@@ -1,7 +1,8 @@
-"""Batch photo upload to a Trip, one photo per request.
+"""Batch photo upload, one photo per request, to a Trip or without one.
 
-The server places each photo or video: it attaches it to the nearest Place on the Trip
-within ``ATTACH_RADIUS_M`` or creates a Place (category POI) at its EXIF / QuickTime position.
+The server places each photo or video: it attaches it to the nearest Place on the Trip (or, without
+a Trip, the nearest Place on no Trip) within ``ATTACH_RADIUS_M`` or creates a Place (category POI)
+at its EXIF / QuickTime position.
 """
 
 from __future__ import annotations
@@ -15,12 +16,12 @@ from typing import Annotated, Any, Literal
 import anyio
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import ColumnElement, and_, or_, select
+from sqlalchemy import ColumnElement, and_, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.analytics import haversine_km
 from tracker_core.features import Feature
 from tracker_core.store.ids import PrefixUUID, gen_public_id
-from tracker_core.store.models import Place, PlaceMedia, Trip, User
+from tracker_core.store.models import Device, Entity, Place, PlaceMedia, Trip, User
 from tracker_core.store.models import place_trips as place_trips_t
 from tracker_core.towns import nearest_poi, nearest_town
 
@@ -54,6 +55,10 @@ class TripPhotoOut(BaseModel):
     status: Literal["created", "attached", "duplicate"]
     place_id: PrefixUUID
     media_id: PrefixUUID
+
+
+class PhotoOut(TripPhotoOut):
+    trip_id: PrefixUUID | None  # the Trip the photo was placed on; None without one and for duplicates
 
 
 Sha256Hex = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
@@ -130,6 +135,60 @@ async def upload_trip_photo(
     With ``sha256`` a photo's hash, position and Capture time come from the form, not the file.
     """
     trip, _device = await own_trip(db, user, trip_id)
+    return await _upload(
+        request, db, user, trip, file, sha256, lat, lon, datetime_original, offset_time_original, subsec_time_original
+    )
+
+
+@router.post("/photos", response_model=PhotoOut)
+@limiter.limit("60/minute;600/hour")  # same budget as per-Place uploads
+async def upload_photo(
+    request: Request,
+    file: UploadFile = File(...),
+    sha256: Annotated[Sha256Hex | None, Form()] = None,
+    lat: Annotated[float | None, Form(ge=-90, le=90)] = None,
+    lon: Annotated[float | None, Form(ge=-180, le=180)] = None,
+    datetime_original: Annotated[ExifText | None, Form()] = None,
+    offset_time_original: Annotated[ExifText | None, Form()] = None,
+    subsec_time_original: Annotated[ExifText | None, Form()] = None,
+    trip: Annotated[Literal["auto", "none"], Form()] = "auto",
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(require_feature(Feature.CAN_WRITE)),
+):
+    """Like ``POST /trips/{id}/photos`` without a given Trip.
+
+    ``trip=auto`` places the photo on the caller's Trip that spans its Capture time, else on no Trip;
+    ``trip=none`` always on no Trip.
+    """
+    return await _upload(
+        request,
+        db,
+        user,
+        "auto" if trip == "auto" else None,
+        file,
+        sha256,
+        lat,
+        lon,
+        datetime_original,
+        offset_time_original,
+        subsec_time_original,
+    )
+
+
+async def _upload(
+    request: Request,
+    db: AsyncSession,
+    user: User,
+    trip: Trip | Literal["auto"] | None,
+    file: UploadFile,
+    sha256: str | None,
+    lat: float | None,
+    lon: float | None,
+    datetime_original: str | None,
+    offset_time_original: str | None,
+    subsec_time_original: str | None,
+) -> PhotoOut:
     if file.content_type in media_utils.ALLOWED_VIDEO_MIMES:
         # Inside the block so ffmpeg errors become 400/503; HTTPExceptions pass through.
         async with media_utils.spool_video(file, user.id) as (src, video_sha):
@@ -138,7 +197,7 @@ async def upload_trip_photo(
             async def store_video(place: Place) -> dict[str, Any]:
                 return {**await media_utils.store_video(place, src, file.content_type), "sha256_original": video_sha}
 
-            return await _place_on_trip(request, db, user, trip, file, video_sha, taken_at, None, lat, lon, store_video)
+            return await _place_photo(request, db, user, trip, file, video_sha, taken_at, None, lat, lon, store_video)
     cleaned = await media_utils.clean(file)
     if sha256:
         # Without an EXIF offset the Capture time looks up the nearest Town: keep the event loop free.
@@ -153,7 +212,7 @@ async def upload_trip_photo(
             lat=lat,
             lon=lon,
         )
-    return await _place_on_trip(
+    return await _place_photo(
         request,
         db,
         user,
@@ -168,11 +227,26 @@ async def upload_trip_photo(
     )
 
 
-async def _place_on_trip(
+async def _trip_at(db: AsyncSession, user: User, taken_at: datetime | None) -> Trip | None:
+    """The caller's Trip spanning ``taken_at`` (an ongoing one up to now), the latest started if several."""
+    if taken_at is None:
+        return None
+    ongoing = Trip.ended_at.is_(None) if taken_at <= datetime.now(UTC) else false()
+    return await db.scalar(
+        select(Trip)
+        .join(Device, Device.id == Trip.device_id)
+        .join(Entity, Entity.id == Device.entity_id)
+        .where(Entity.user_id == user.id, Trip.started_at <= taken_at, or_(Trip.ended_at >= taken_at, ongoing))
+        .order_by(Trip.started_at.desc())
+        .limit(1),
+    )
+
+
+async def _place_photo(
     request: Request,
     db: AsyncSession,
     user: User,
-    trip: Trip,
+    trip: Trip | Literal["auto"] | None,
     file: UploadFile,
     sha256: str,
     taken_at: datetime | None,
@@ -180,8 +254,11 @@ async def _place_on_trip(
     lat: float | None,
     lon: float | None,
     store: Callable[[Place], Awaitable[dict[str, Any]]],
-) -> TripPhotoOut:
-    """Attach the medium to the nearest Place on the Trip or create one; ``store`` writes its file."""
+) -> PhotoOut:
+    """Attach the medium to the nearest Place on the Trip (no Trip: on no Trip) or create one; ``store`` writes its file.
+
+    ``trip="auto"`` picks the Trip by Capture time, see ``_trip_at``.
+    """
     if lat is None or lon is None or (lat == 0 and lon == 0):  # phones write 0/0 without a fix
         raise HTTPException(422, "no GPS position in this photo or video")
 
@@ -194,20 +271,23 @@ async def _place_on_trip(
     ).first()
     if dup:
         media_pid, place_pid = dup
-        return TripPhotoOut(status="duplicate", place_id=place_pid, media_id=media_pid)
+        return PhotoOut(status="duplicate", place_id=place_pid, media_id=media_pid, trip_id=None)
 
-    trip_places = (
-        await db.scalars(
-            select(Place)
-            .join(place_trips_t, place_trips_t.c.place_id == Place.id)
-            .where(place_trips_t.c.trip_id == trip.id),
+    if isinstance(trip, str):  # "auto"
+        trip = await _trip_at(db, user, taken_at)
+    candidates = select(Place)
+    if trip is None:
+        candidates = candidates.where(Place.user_id == user.id, ~Place.trips.any())
+    else:
+        candidates = candidates.join(place_trips_t, place_trips_t.c.place_id == Place.id).where(
+            place_trips_t.c.trip_id == trip.id
         )
-    ).all()
+    places = (await db.scalars(candidates)).all()
 
     def dist_m(p: Place) -> float:
         return haversine_km(lat, lon, p.lat, p.lon) * 1000
 
-    place = min(trip_places, key=dist_m, default=None)
+    place = min(places, key=dist_m, default=None)
     status = "attached"
     if place is None or dist_m(place) > ATTACH_RADIUS_M:
         # Without an EXIF wall-clock date (videos, photos without EXIF time): the Capture time or
@@ -221,7 +301,7 @@ async def _place_on_trip(
             place_category="POI",
             lat=lat,
             lon=lon,
-            trips=[trip],
+            trips=[trip] if trip else [],
         )
         status = "created"
 
@@ -236,11 +316,17 @@ async def _place_on_trip(
             raise
     m.place_id = place.id
     await media_utils.commit_new(db, place, m)
+    trip_id = trip.public_id if trip else None
     logger.info(
         "trip_photo_upload",
-        extra={"user_id": user.id, "trip_id": str(trip.public_id), "place_id": str(place.public_id), "status": status},
+        extra={
+            "user_id": user.id,
+            "trip_id": str(trip_id) if trip_id else None,
+            "place_id": str(place.public_id),
+            "status": status,
+        },
     )
-    return TripPhotoOut(status=status, place_id=place.public_id, media_id=m.public_id)
+    return PhotoOut(status=status, place_id=place.public_id, media_id=m.public_id, trip_id=trip_id)
 
 
 @router.post("/trips/{trip_id}/media/known-hashes", response_model=KnownHashesOut)
@@ -252,12 +338,28 @@ async def known_hashes(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """``POST /media/known-hashes`` behind a Trip ownership check."""
+    await own_trip(db, user, trip_id)
+    return await _known_hashes(db, user, body)
+
+
+@router.post("/media/known-hashes", response_model=KnownHashesOut)
+@limiter.limit("60/minute;600/hour")  # one call per picked batch of up to 1000 photos
+async def known_hashes_for_user(
+    request: Request,
+    body: KnownHashesIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
     """The input hashes already stored in this user's Place media, for the upload pre-check.
 
     A hash counts as known when its original is stored, or when its capture matches a stored
     medium the way the upload's duplicate check does (same Capture time, exactly the same position).
     """
-    await own_trip(db, user, trip_id)
+    return await _known_hashes(db, user, body)
+
+
+async def _known_hashes(db: AsyncSession, user: User, body: KnownHashesIn) -> KnownHashesOut:
     known = set(
         await db.scalars(
             select(PlaceMedia.sha256_original).where(

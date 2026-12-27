@@ -133,6 +133,9 @@ export type TripPhotoResult = {
   media_id: string;
 };
 
+/** `trip_id`: the Trip the photo went on; null without one and for duplicates. */
+export type PhotoResult = TripPhotoResult & { trip_id: string | null };
+
 export type Media = {
   id: string;
   filename_original: string;
@@ -269,6 +272,24 @@ export const api = {
       { "Accept-Language": lang },
       meta,
     ),
+  // `trip`: "auto" puts the photo on the Trip spanning its Capture time, else on no Trip.
+  uploadPhoto: (
+    file: File,
+    lang: string,
+    trip: "auto" | "none",
+    meta?: PhotoMeta,
+  ) =>
+    upload<PhotoResult>(
+      "/photos",
+      file,
+      { "Accept-Language": lang },
+      { ...meta, trip },
+    ),
+  knownHashesAll: (hashes: string[], captures: (PhotoMeta & ExifTime)[]) =>
+    http<{ known: string[] }>("/media/known-hashes", {
+      method: "POST",
+      body: JSON.stringify({ hashes, captures }),
+    }),
   knownHashes: (
     tripId: string,
     hashes: string[],
