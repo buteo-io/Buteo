@@ -505,5 +505,16 @@
     "concept": "Concept",
     "text": "An album of the trip, made by Buteo: days, highlights and map snippets you can share.",
     "missing": "Stories need an API that builds and stores them."
+  },
+  "viewer": {
+    "title": "Photo viewer",
+    "photoN": "Photo {{n}}",
+    "more": "{{name}}, {{n}} more"
+  },
+  "allPhotos": {
+    "title": "All photos",
+    "lead": "All trips, newest first. Tap any photo to see it full screen.",
+    "none": "No photos yet.",
+    "notInTrip": "Not in a trip"
   }
 }

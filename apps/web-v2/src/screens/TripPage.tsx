@@ -17,12 +17,14 @@ import {
   MenuRow,
   PhotosTile,
   PhotoStrip,
+  ScreenPhotos,
 } from "../components/bits";
 import { Icon, IconName } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { AddPhotosFlow } from "../flows/AddPhotosFlow";
 import { ExportFlow } from "../flows/ExportFlow";
 import { buildDays, Day } from "../lib/days";
+import { shotCaption } from "../lib/photos";
 import { catLook, cover } from "../lib/look";
 import { navigate, useScrollMemory } from "../lib/router";
 import { ago, fmtDay, tripRange } from "../lib/time";
@@ -142,6 +144,19 @@ export function TripPage({ id }: { id: string }) {
   const { trip, positions, spots, days } = useTripDetail(id);
   const media = useTripMedia(id);
   const spotMedia = spots.data.flatMap((s) => s.media ?? []);
+  // The viewer steps through every photo of the timeline, in its order.
+  const shots = useMemo(
+    () =>
+      days.flatMap((d) =>
+        [...d.places, ...d.spots].flatMap((x) =>
+          (x.media ?? []).map((m) => ({
+            ...m,
+            caption: shotCaption(x.name, d.n, d.date, t, i18n.language),
+          })),
+        ),
+      ),
+    [days, t, i18n.language],
+  );
   const screen = useRef<HTMLElement>(null);
   useScrollMemory(screen, !!trip && positions !== null);
   const openMap = useCallback(() => {
@@ -231,7 +246,9 @@ export function TripPage({ id }: { id: string }) {
             {positions === null ? (
               <p className="muted pad-v">{t("common.loading")}</p>
             ) : (
-              <Timeline trip={trip} days={days} onDrive={openMap} />
+              <ScreenPhotos shots={shots}>
+                <Timeline trip={trip} days={days} onDrive={openMap} />
+              </ScreenPhotos>
             )}
           </div>
           {!trip.ended_at && (

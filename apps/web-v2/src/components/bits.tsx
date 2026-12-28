@@ -1,11 +1,12 @@
 // Small shared building blocks of the Calm design.
-import { ReactNode } from "react";
+import { createContext, ReactNode, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { api, Media } from "../api";
 import { useData } from "../data";
 import { back, navigate } from "../lib/router";
+import { photoDate, shotCaption } from "../lib/photos";
 import { useUi } from "../ui";
-import { Gallery } from "./Gallery";
+import { Gallery, Shot } from "./Gallery";
 import { Icon, IconName } from "./Icon";
 
 export function MenuRow({
@@ -100,50 +101,134 @@ export function SubHeader({
   );
 }
 
-/** Horizontal strip of photo/video thumbnails; a tap opens the viewer. */
+// All photos of the screen, in order, for the viewer; null: each strip alone.
+const ScreenShots = createContext<Shot[] | null>(null);
+
+/** Strips inside open the viewer over `shots` (every photo on the screen)
+ *  instead of only their own photos. */
+export function ScreenPhotos({
+  shots,
+  children,
+}: {
+  shots: Shot[];
+  children: ReactNode;
+}) {
+  return <ScreenShots.Provider value={shots}>{children}</ScreenShots.Provider>;
+}
+
+/** One photo/video thumbnail. */
+function Thumb({
+  m,
+  thumb,
+  full,
+}: {
+  m: Pick<Media, "id" | "media_type">;
+  thumb: (id: string) => string;
+  full: (id: string) => string;
+}) {
+  return m.media_type === "video" ? (
+    <video src={full(m.id)} muted preload="metadata" />
+  ) : (
+    <img src={thumb(m.id)} alt="" loading="lazy" />
+  );
+}
+
+/** Horizontal strip of photo/video thumbnails, the last of `max` showing
+ *  "+N" for the rest; a tap opens the viewer on all of them (or on the
+ *  screen's photos inside ScreenPhotos). */
 export function PhotoStrip({
   media,
   caption,
   onDelete,
+  max = 8,
   thumb = api.serveMediaThumb,
   full = api.serveMedia,
 }: {
   media: Media[] | Pick<Media, "id" | "media_type">[];
   caption?: string;
   onDelete?: (m: Media) => Promise<void>;
+  max?: number;
   thumb?: (id: string) => string;
   full?: (id: string) => string;
 }) {
+  const { t, i18n } = useTranslation();
   const { open } = useUi();
+  const screenShots = useContext(ScreenShots);
   if (!media.length) return null;
-  const show = (i: number) =>
+  const shown = media.slice(0, max);
+  const rest = media.length - shown.length;
+  const show = (i: number) => {
+    // Own photos: "name · date" (shared ones carry no dates).
+    const dated = (ms: Shot[]) =>
+      ms.map((m) =>
+        caption && m.created_at
+          ? {
+              ...m,
+              caption: shotCaption(
+                caption,
+                null,
+                photoDate(m as Media),
+                t,
+                i18n.language,
+              ),
+            }
+          : m,
+      );
+    const at = screenShots?.findIndex((s) => s.id === media[i].id) ?? -1;
     open((close) => (
       <Gallery
-        media={media}
-        start={i}
+        media={at < 0 ? dated(media) : screenShots!}
+        start={at < 0 ? i : at}
         caption={caption}
         url={full}
+        thumb={thumb}
         onClose={close}
-        onDelete={
-          onDelete as
-            ((m: Pick<Media, "id" | "media_type">) => Promise<void>) | undefined
-        }
+        onDelete={onDelete as ((m: Shot) => Promise<void>) | undefined}
       />
     ));
+  };
   return (
     <div className="strip">
+      {shown.map((m, i) => {
+        const more = i === shown.length - 1 && rest > 0;
+        return (
+          <button
+            key={m.id}
+            className={`ph ${more ? "more" : ""}`}
+            onClick={() => show(i)}
+            aria-label={
+              more ? t("viewer.more", { name: caption, n: rest }) : caption
+            }
+          >
+            <Thumb m={m} thumb={thumb} full={full} />
+            {more && <em>+{rest}</em>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Every photo of a group in a grid; `onOpen(i)` gets the tapped index. */
+export function PhotoGrid({
+  media,
+  label,
+  onOpen,
+}: {
+  media: Media[];
+  label: string;
+  onOpen: (i: number) => void;
+}) {
+  return (
+    <div className="photo-grid">
       {media.map((m, i) => (
         <button
           key={m.id}
           className="ph"
-          onClick={() => show(i)}
-          aria-label={caption}
+          onClick={() => onOpen(i)}
+          aria-label={label}
         >
-          {m.media_type === "video" ? (
-            <video src={full(m.id)} muted preload="metadata" />
-          ) : (
-            <img src={thumb(m.id)} alt="" loading="lazy" />
-          )}
+          <Thumb m={m} thumb={api.serveMediaThumb} full={api.serveMedia} />
         </button>
       ))}
     </div>
