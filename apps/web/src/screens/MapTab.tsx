@@ -398,13 +398,13 @@ export function MapTab() {
 }
 
 function Legend({ mode }: { mode: ColorMode }) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const weekday = (i: number) =>
     new Date(2024, 0, 1 + i).toLocaleDateString(i18n.language, {
       weekday: "short",
     });
   return (
-    <div className="map-legend" aria-label="legend">
+    <div className="map-legend" aria-label={t("map.legend")}>
       {legend(mode).map((l, i) => (
         <span key={i} className="lg">
           <i style={{ background: l.color }} />

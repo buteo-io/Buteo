@@ -408,6 +408,7 @@
     "createdAt": "Found on"
   },
   "map": {
+    "legend": "Legend",
     "all": "All",
     "live": "Live",
     "history": "History",
@@ -457,7 +458,12 @@
     "fit": "Show the whole day",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
-    "twoFingers": "Use two fingers to move the map"
+    "twoFingers": "Use two fingers to move the map",
+    "ctrlScroll": "Use Ctrl + scroll to zoom the map",
+    "cmdScroll": "Use ⌘ + scroll to zoom the map",
+    "attribution": "Map credits",
+    "osmCredit": "© {{osm}} contributors",
+    "townCredit": "Town names © {{geonames}}"
   },
   "color": {
     "title": "Track colour",

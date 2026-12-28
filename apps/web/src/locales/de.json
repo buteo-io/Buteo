@@ -408,6 +408,7 @@
     "createdAt": "Gefunden am"
   },
   "map": {
+    "legend": "Legende",
     "all": "Alles",
     "live": "Live",
     "history": "Verlauf",
@@ -457,7 +458,12 @@
     "fit": "Ganzen Tag zeigen",
     "zoomIn": "Vergrößern",
     "zoomOut": "Verkleinern",
-    "twoFingers": "Karte mit zwei Fingern bewegen"
+    "twoFingers": "Karte mit zwei Fingern bewegen",
+    "ctrlScroll": "Strg + Scrollen zum Zoomen der Karte",
+    "cmdScroll": "⌘ + Scrollen zum Zoomen der Karte",
+    "attribution": "Quellenangaben",
+    "osmCredit": "© {{osm}}-Mitwirkende",
+    "townCredit": "Ortsnamen © {{geonames}}"
   },
   "color": {
     "title": "Track-Farbe",
