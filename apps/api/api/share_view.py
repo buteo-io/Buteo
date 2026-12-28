@@ -1,110 +1,24 @@
-"""Privacy rules for public share links, applied in one place.
+"""What a Share link reveals: the privacy rules, with no database and no HTTP.
 
-``resolve`` turns a share token into a :class:`ShareView`: link lookup,
-active check and password gate. The view fixes the effective time window
-(trip bounds, share range, delay cutoff) once and exposes only data that is
-already selected, cut off and blurred. ``can_serve`` is the selection / spot
-rule for owners; ``media_visible`` is the time rule every medium must also pass.
+``ShareView.at(link, now)`` fixes the effective time window once (Trip bounds, share range,
+delay cutoff). Given the rows the caller loaded, the view decides what is shared and visible
+by then, and blurs positions. ``can_serve`` is the selection / spot rule for owners;
+``media_visible`` is the time rule every medium must also pass. Loading the rows and shaping
+the response live in :mod:`api.routers.public_share`.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
+from typing import TYPE_CHECKING
 
-from fastapi import Request
-from pydantic import BaseModel, Field
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
-from tracker_core.queries import positions_in_window
-from tracker_core.store.ids import PrefixUUID
-from tracker_core.store.models import (
-    OvernightSpot,
-    OvernightSpotMedia,
-    Place,
-    PlaceMedia,
-    ShareLink,
-    Trip,
-    User,
-)
-from tracker_core.store.security import ShareLinkNotFound, hash_share_token
+from tracker_core.store.models import OvernightSpot, Place, ShareLink
 from tracker_core.timeutil import DAY_START, align_tz, solar_date, trip_end
 
-from . import share_unlock
-from .media_utils import Media, MediaOwner
-from .ownership import resolve_media_owner
-from .schemas import Language, UTCModel, media_order
-
-MAX_SHARE_POINTS = 20_000
-
-
-class PublicMediaOut(BaseModel):
-    """Public place / overnight spot media info. Only the local day, never a time or the EXIF position."""
-
-    id: PrefixUUID
-    media_type: str
-    mime_type: str
-    taken_on: date
-
-
-def _public_media(m: Media, lon: float) -> PublicMediaOut:
-    """``lon`` is the unblurred parent longitude; only the derived date leaves the server."""
-    return PublicMediaOut(
-        id=m.public_id,
-        media_type=m.media_type,
-        mime_type=m.mime_type,
-        taken_on=solar_date((m.taken_at or m.created_at) - DAY_START, lon),
-    )
-
-
-class PublicPlaceOut(BaseModel):
-    """Public place info (no user-identifying data)."""
-
-    id: PrefixUUID
-    name: str
-    notes: str | None = None
-    lon: float
-    lat: float
-    place_category: str
-    media: list[PublicMediaOut] = []
-
-
-class PublicOvernightSpotOut(BaseModel):
-    """Public overnight spot info."""
-
-    id: PrefixUUID
-    name: str
-    notes: str | None = None
-    lon: float
-    lat: float
-    nights_count: int
-    media: list[PublicMediaOut] = []
-
-
-class PublicPositionOut(UTCModel):
-    """Position with optional coordinate degradation."""
-
-    time_id: datetime
-    lon: float
-    lat: float
-
-
-class PublicShareOut(UTCModel):
-    """Public share data."""
-
-    trip_name: str
-    trip_description: str | None
-    started_at: datetime
-    ended_at: datetime | None
-    blur_meters: int
-    delay_hours: int
-    ongoing: bool  # more track can still appear through this link
-    positions: list[PublicPositionOut]
-    places: list[PublicPlaceOut]
-    overnight_spots: list[PublicOvernightSpotOut] = Field(default_factory=list)
-    language: Language | None = None  # the link's, else the owner's; null = the viewer's browser decides
+if TYPE_CHECKING:
+    from .media_utils import Media, MediaOwner
 
 
 def _degrade_coordinate(coord: float, meters: int, lat: float | None = None) -> float:
@@ -141,61 +55,29 @@ def _effective_share_window(link: ShareLink, now_utc: datetime) -> tuple[datetim
     return start, end, ongoing
 
 
-# --- lookup -----------------------------------------------------------------
+def photo_day(media: Media, lon: float) -> date:
+    """Local day of the Capture time (upload time if unknown); days start at ``DAY_START``.
 
-
-async def _load(db: AsyncSession, *where) -> ShareLink | None:
-    return await db.scalar(
-        select(ShareLink)
-        .options(
-            selectinload(ShareLink.trip).selectinload(Trip.places),
-            selectinload(ShareLink.trip).selectinload(Trip.overnight_spots),
-            selectinload(ShareLink.selected_places),
-            selectinload(ShareLink.selected_overnight_spots),
-        )
-        .where(*where),
-    )
-
-
-async def lookup(db: AsyncSession, token: str) -> ShareLink:
-    """Return the active link for ``token`` or raise :class:`ShareLinkNotFound`. No password check."""
-    link = await _load(db, ShareLink.token == hash_share_token(token))
-    if not link or not link.is_active:
-        raise ShareLinkNotFound
-    return link
-
-
-def _view(db: AsyncSession, link: ShareLink) -> ShareView:
-    start, end, ongoing = _effective_share_window(link, datetime.now(UTC))
-    return ShareView(db, link, start, end, ongoing)
-
-
-async def resolve(db: AsyncSession, token: str, request: Request) -> ShareView:
-    """Look up an active link, enforce its password, and fix its time window."""
-    link = await lookup(db, token)
-    share_unlock.check_unlocked(link, request)
-    return _view(db, link)
-
-
-async def preview(db: AsyncSession, link: ShareLink) -> ShareView:
-    """``link`` as the public sees it, without active or password check. The caller checks ownership."""
-    return _view(db, await _load(db, ShareLink.id == link.id))
-
-
-# --- the view ---------------------------------------------------------------
+    ``lon`` is the unblurred parent longitude; only the derived date leaves the server.
+    """
+    return solar_date((media.taken_at or media.created_at) - DAY_START, lon)
 
 
 @dataclass(frozen=True)
 class ShareView:
-    """What a share link may reveal. Every accessor returns filtered, blurred data."""
+    """What a share link may reveal at one moment."""
 
-    db: AsyncSession
     link: ShareLink
     start: datetime
     end: datetime
     ongoing: bool
 
-    def _blur(self, lon: float, lat: float) -> tuple[float, float]:
+    @classmethod
+    def at(cls, link: ShareLink, now: datetime) -> ShareView:
+        """``link`` (with its Trip and selections loaded) as seen at ``now``."""
+        return cls(link, *_effective_share_window(link, now))
+
+    def blur(self, lon: float, lat: float) -> tuple[float, float]:
         meters = self.link.blur_meters
         return _degrade_coordinate(lon, meters, lat=lat), _degrade_coordinate(lat, meters)
 
@@ -209,7 +91,8 @@ class ShareView:
         """Shared place, or shared spot whose last stay is not after the window end.
 
         Shared means selected, or on the Trip with ``include_all``.
-        Not the whole rule: media must also pass ``media_visible``, and ``places()`` hides Places without visible media.
+        Not the whole rule: media must also pass ``media_visible``, and ``visible_places`` hides Places
+        without visible media.
         """
         if isinstance(owner, Place):
             return any(p.id == owner.id for p in self._shared_places())
@@ -224,95 +107,25 @@ class ShareView:
         """Capture time (upload time if unknown) is not after the window end."""
         return self._not_after_end(media.taken_at or media.created_at)
 
-    async def media(self, media_id: PrefixUUID) -> tuple[Media, MediaOwner] | None:
-        """Media row + owner if this link may serve it, else ``None``."""
-        # With include_all the selection join would miss new Places: scope to the owner, can_serve checks the Trip.
-        if self.link.include_all:
-            media, owner = await resolve_media_owner(self.db, media_id, user_id=self.link.user_id)
-        else:
-            media, owner = await resolve_media_owner(self.db, media_id, share_link_id=self.link.id)
-        if media is None or owner is None or not self.can_serve(owner) or not self.media_visible(media):
-            return None
-        return media, owner
+    def places(self) -> list[Place]:
+        """Shared Places this link may serve; load their media for :meth:`visible_places`."""
+        return [p for p in self._shared_places() if self.can_serve(p)]
 
-    async def out(self) -> PublicShareOut:
-        """The whole public share page."""
-        trip = self.link.trip
-        return PublicShareOut(
-            trip_name=trip.name,
-            trip_description=trip.description,
-            started_at=self.start,
-            ended_at=self.end,
-            blur_meters=self.link.blur_meters,
-            delay_hours=self.link.delay_hours,
-            ongoing=self.ongoing,
-            positions=await self.positions(),
-            places=await self.places(),
-            overnight_spots=await self.spots(),
-            language=self.link.language
-            or await self.db.scalar(select(User.language).where(User.id == self.link.user_id)),
-        )
+    def spots(self) -> list[OvernightSpot]:
+        """Shared Overnight spots this link may serve; load their media for :meth:`visible_spots`."""
+        return [s for s in self._shared_spots() if self.can_serve(s)]
 
-    async def positions(self) -> list[PublicPositionOut]:
-        if self.end < self.start:
-            return []
-        rows = await positions_in_window(
-            self.db, self.link.trip.device_id, self.start, self.end, max_points=MAX_SHARE_POINTS
-        )
+    def visible_places(self, media_by_place: dict[int, list[Media]]) -> list[tuple[Place, list[Media]]]:
+        """Places to show, each with its visible media, from all media per Place id."""
         out = []
-        for p in rows:
-            lon, lat = self._blur(p.lon, p.lat)
-            out.append(PublicPositionOut(time_id=p.time_id, lon=lon, lat=lat))
-        return out
-
-    async def places(self) -> list[PublicPlaceOut]:
-        places = [p for p in self._shared_places() if self.can_serve(p)]
-        media = await self._media_by(PlaceMedia, PlaceMedia.place_id, [p.id for p in places])
-        out = []
-        for place in places:
-            all_media = media.get(place.id, [])
+        for place in self.places():
+            all_media = media_by_place.get(place.id, [])
             shown = [m for m in all_media if self.media_visible(m)]
             # A Place appears with its first visible medium; one without media by its own age.
-            if not (shown if all_media else self._not_after_end(place.created_at)):
-                continue
-            lon, lat = self._blur(place.lon, place.lat)
-            out.append(
-                PublicPlaceOut(
-                    id=place.public_id,
-                    name=place.name,
-                    notes=place.notes,
-                    lon=lon,
-                    lat=lat,
-                    place_category=place.place_category,
-                    media=[_public_media(m, place.lon) for m in shown],
-                ),
-            )
+            if shown if all_media else self._not_after_end(place.created_at):
+                out.append((place, shown))
         return out
 
-    async def spots(self) -> list[PublicOvernightSpotOut]:
-        spots = [s for s in self._shared_spots() if self.can_serve(s)]
-        media = await self._media_by(OvernightSpotMedia, OvernightSpotMedia.overnight_spot_id, [s.id for s in spots])
-        out = []
-        for spot in spots:
-            lon, lat = self._blur(spot.lon, spot.lat)
-            out.append(
-                PublicOvernightSpotOut(
-                    id=spot.public_id,
-                    name=spot.name,
-                    notes=spot.notes,
-                    lon=lon,
-                    lat=lat,
-                    nights_count=spot.nights_count,
-                    media=[_public_media(m, spot.lon) for m in media.get(spot.id, []) if self.media_visible(m)],
-                ),
-            )
-        return out
-
-    async def _media_by(self, model, owner_col, owner_ids: list[int]) -> dict[int, list]:
-        if not owner_ids:
-            return {}
-        grouped: dict[int, list] = {}
-        rows = await self.db.scalars(select(model).where(owner_col.in_(owner_ids)).order_by(*media_order(model)))
-        for m in rows.all():
-            grouped.setdefault(getattr(m, owner_col.key), []).append(m)
-        return grouped
+    def visible_spots(self, media_by_spot: dict[int, list[Media]]) -> list[tuple[OvernightSpot, list[Media]]]:
+        """Spots to show, each with its visible media, from all media per spot id."""
+        return [(s, [m for m in media_by_spot.get(s.id, []) if self.media_visible(m)]) for s in self.spots()]
