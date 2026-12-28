@@ -59,7 +59,7 @@ class PlaceOut(UTCModel):
     media: list[MediaOut] = Field(default_factory=list)
 
 
-def _out(p: Place, media_list: list[PlaceMedia] | None = None) -> PlaceOut:
+def place_out(p: Place, media_list: list[PlaceMedia] | None = None) -> PlaceOut:
     return PlaceOut(
         id=p.public_id,
         name=p.name,
@@ -131,7 +131,7 @@ async def list_places(
         ).all()
         for m in media_rows:
             media_by_place.setdefault(m.place_id, []).append(m)
-    return [_out(p, media_by_place.get(p.id)) for p in rows]
+    return [place_out(p, media_by_place.get(p.id)) for p in rows]
 
 
 @router.post("/places", response_model=PlaceOut)
@@ -152,7 +152,7 @@ async def create_place(
     # Don't refresh: refresh expires `trips` and the selectin re-load would
     # need an awaitable IO call outside the greenlet. expire_on_commit=False
     # keeps the in-memory instance usable as-is.
-    return _out(p)
+    return place_out(p)
 
 
 @router.patch("/places/{place_id}", response_model=PlaceOut)
@@ -175,7 +175,7 @@ async def update_place(
     media_rows = (
         await db.scalars(select(PlaceMedia).where(PlaceMedia.place_id == p.id).order_by(*media_order(PlaceMedia)))
     ).all()
-    return _out(p, list(media_rows))
+    return place_out(p, list(media_rows))
 
 
 @router.delete("/places/{place_id}", status_code=204)

@@ -95,16 +95,6 @@ class AvlPacket:
 # ---------------- IMEI handshake ----------------
 
 
-def parse_imei(buf: bytes) -> str:
-    """Parse the device's first message: [len:2][imei ascii]."""
-    if len(buf) < 2:
-        raise ValueError("imei: buffer too small")
-    length = int.from_bytes(buf[:2], "big")
-    if len(buf) < 2 + length:
-        raise ValueError("imei: short read")
-    return buf[2 : 2 + length].decode("ascii")
-
-
 def encode_imei(imei: str) -> bytes:
     """Encode an IMEI handshake (used by the mock tracker)."""
     raw = imei.encode("ascii")

@@ -12,7 +12,6 @@ from ingest.codec8.codec8 import (
     encode_imei,
     handle_client,
     parse_avl_packet,
-    parse_imei,
     read_packet,
 )
 from sqlalchemy import select
@@ -20,11 +19,6 @@ from tracker_core.store.models import Position
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account
-
-
-def test_imei_roundtrip():
-    raw = encode_imei("123456789012345")
-    assert parse_imei(raw) == "123456789012345"
 
 
 def test_codec8_roundtrip():

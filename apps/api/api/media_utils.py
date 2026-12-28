@@ -60,7 +60,6 @@ ALLOWED_AUDIO_MIMES = {
     "audio/webm",
     "audio/x-m4a",
 }
-ALLOWED_MIMES = ALLOWED_IMAGE_MIMES | ALLOWED_VIDEO_MIMES | ALLOWED_AUDIO_MIMES
 
 # MAGIC_BYTES documentation regarding known false-positive / mismatch surfaces:
 # - "RIFF" (WebP, WAV, AVI) starts with 'RIFF' at offset 0. Any file within these formats matches.

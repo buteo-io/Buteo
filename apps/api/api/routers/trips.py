@@ -33,9 +33,8 @@ from .. import media_utils
 from ..deps import current_user, get_db, require_feature
 from ..ownership import own_device, own_media, own_trip, trips_of
 from ..schemas import PositionOut, UTCModel
-from .analytics import _attach
-from .places import PlaceOut
-from .places import _out as _place_out
+from .analytics import attachment_headers
+from .places import PlaceOut, place_out
 
 logger = logging.getLogger(__name__)
 
@@ -445,7 +444,7 @@ async def trip_places(
     t, _ = await own_trip(db, user, trip_id)
     # Query Place directly so the `trips` relationship is selectin-loaded for
     # serialisation; going via t.places would yield Place rows whose `trips`
-    # is unloaded and would trigger sync IO inside _place_out.
+    # is unloaded and would trigger sync IO inside place_out.
     rows = (
         await db.scalars(
             select(Place)
@@ -454,7 +453,7 @@ async def trip_places(
         )
     ).all()
     logger.debug("trip_places", extra={"user_id": user.id, "trip_id": str(trip_id), "count": len(rows)})
-    return [_place_out(p) for p in rows]
+    return [place_out(p) for p in rows]
 
 
 @router.get("/trips/{trip_id}/export.gpx")
@@ -475,5 +474,5 @@ async def export_trip_gpx(
     return StreamingResponse(
         analytics.to_gpx(pts, name=t.name, include_metadata=include_metadata),
         media_type="application/gpx+xml",
-        headers=_attach(f"{t.name}_export", "gpx"),
+        headers=attachment_headers(f"{t.name}_export", "gpx"),
     )

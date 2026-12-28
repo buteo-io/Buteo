@@ -32,7 +32,7 @@ router = APIRouter()
 _FILENAME_ASCII_SAFE = re.compile(r"[^A-Za-z0-9._\- ]+")
 
 
-def _attach(name: str, fmt: str) -> dict:
+def attachment_headers(name: str, fmt: str) -> dict:
     """Build a header-safe ``Content-Disposition`` for a download.
 
     Two parameters per RFC 6266 / RFC 5987:
@@ -63,5 +63,5 @@ async def export_gpx(
     return StreamingResponse(
         analytics.to_gpx(pts, name=d.name),
         media_type="application/gpx+xml",
-        headers=_attach(d.name, "gpx"),
+        headers=attachment_headers(d.name, "gpx"),
     )
