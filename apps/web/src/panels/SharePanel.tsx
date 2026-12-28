@@ -116,7 +116,7 @@ export function SharePanel({
   };
 
   const handleCopyLink = (token: string, successToast?: string) => {
-    const url = `${window.location.origin}/share/${token}`;
+    const url = `${window.location.origin}/v2/share/${token}`;
     void navigator.clipboard
       .writeText(url)
       .then(() => onToast(successToast || t("share.linkCopied")))

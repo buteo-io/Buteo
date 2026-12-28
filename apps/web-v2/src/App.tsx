@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useAuth } from "./auth";
+import { AuthProvider, useAuth } from "./auth";
 import { DataProvider, useCurrentTrip } from "./data";
 import { Layers, UiProvider, useUi } from "./ui";
 import { match, navigate, useLocation } from "./lib/router";
@@ -13,6 +13,7 @@ import { TripPage } from "./screens/TripPage";
 import { TripEdit } from "./screens/TripEdit";
 import { ShareLinks } from "./screens/ShareLinks";
 import { ShareEdit } from "./screens/ShareEdit";
+import { SharePublic } from "./screens/SharePage";
 import { Places } from "./screens/Places";
 import { PlacePage } from "./screens/PlacePage";
 import { PlaceEdit } from "./screens/PlaceEdit";
@@ -57,6 +58,25 @@ const ROUTES: Route[] = [
   ["/settings", () => <Settings />],
   ["/alarms", () => <Alarms />],
 ];
+
+/** A Share link's page is public: no session, no navigation. */
+export function App() {
+  const shared = match("/share/:token", useLocation());
+  if (shared)
+    return (
+      <div className="app">
+        <UiProvider>
+          <SharePublic token={shared.token} />
+          <Layers />
+        </UiProvider>
+      </div>
+    );
+  return (
+    <AuthProvider>
+      <Root />
+    </AuthProvider>
+  );
+}
 
 export function Root() {
   const { me, loading, logout } = useAuth();

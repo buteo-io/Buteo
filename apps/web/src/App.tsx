@@ -477,7 +477,7 @@ export default function App() {
             onCopyShare={async (linkId) => {
               try {
                 const rotated = await shareLinks.rotate(linkId);
-                const url = `${window.location.origin}/share/${rotated.token}`;
+                const url = `${window.location.origin}/v2/share/${rotated.token}`;
                 await navigator.clipboard.writeText(url);
                 showToast(t("share.linkCopied"));
               } catch {

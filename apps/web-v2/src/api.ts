@@ -389,21 +389,35 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ password }),
     }),
+  shareMedia: (token: string, mediaId: string) =>
+    `/api/share/${token}/media/${mediaId}`,
   shareMediaThumb: (token: string, mediaId: string) =>
     `/api/share/${token}/media/${mediaId}/thumb`,
+  // The owner's view of the same page: any state, no password.
+  shareLinkPreview: (id: string) =>
+    http<PublicShare>(`/share-links/${id}/preview`),
 };
 
-type PublicMedia = Pick<Media, "id" | "media_type" | "mime_type">;
+/** `taken_on`: local date of the Capture time (upload time if unknown), YYYY-MM-DD. */
+export type PublicMedia = Pick<Media, "id" | "media_type" | "mime_type"> & {
+  taken_on: string;
+};
+export type PublicPlace = Omit<Place, "trip_ids" | "media"> & {
+  media: PublicMedia[];
+};
+export type PublicSpot = Pick<
+  OvernightSpot,
+  "id" | "name" | "notes" | "lon" | "lat" | "nights_count"
+> & { media: PublicMedia[] };
 export type PublicShare = {
   trip_name: string;
   trip_description: string | null;
   started_at: string;
+  /** End of what the link shows: the Trip's end, or now minus the delay. */
   ended_at: string | null;
   blur_meters: number;
+  delay_hours: number;
   positions: { time_id: string; lon: number; lat: number }[];
-  places: (Omit<Place, "trip_ids" | "media"> & { media: PublicMedia[] })[];
-  overnight_spots: (Pick<
-    OvernightSpot,
-    "id" | "name" | "notes" | "lon" | "lat" | "nights_count"
-  > & { media: PublicMedia[] })[];
+  places: PublicPlace[];
+  overnight_spots: PublicSpot[];
 };

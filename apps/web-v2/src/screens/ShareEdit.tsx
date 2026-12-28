@@ -9,7 +9,7 @@ import { Check } from "../components/Flow";
 import { SubHeader } from "../components/bits";
 import { Icon } from "../components/Icon";
 import { back } from "../lib/router";
-import { PublicPreview } from "./PublicPreview";
+import { SharePreview } from "./SharePage";
 import { shareUrl, useDeleteLink } from "./ShareLinks";
 
 type Pick3 = "all" | "selected" | "none";
@@ -37,7 +37,7 @@ export function ShareEdit({
   linkId?: string;
 }) {
   const { t } = useTranslation();
-  const { shareLinks, trips, tokens, rememberToken } = useData();
+  const { shareLinks, trips, rememberToken } = useData();
   const { toast, open } = useUi();
   const del = useDeleteLink();
   const link = shareLinks.data.find((l) => l.id === linkId);
@@ -71,7 +71,7 @@ export function ShareEdit({
       delay_hours: 24,
       blur_meters: 2000,
       is_active: true,
-      include_all: false,
+      include_all: true,
       place_ids: places.map((p) => p.id),
       overnight_spot_ids: spots.map((s) => s.id),
       ...draft,
@@ -340,19 +340,16 @@ export function ShareEdit({
           </div>
         </>
       )}
-      <button
-        className="btn soft"
-        onClick={() =>
-          open((c) => (
-            <PublicPreview
-              token={link ? tokens[link.id] : undefined}
-              onClose={c}
-            />
-          ))
-        }
-      >
-        <Icon name="eye" /> {t("share.preview")}
-      </button>
+      {link && (
+        <button
+          className="btn soft"
+          onClick={() =>
+            open((c) => <SharePreview linkId={link.id} onClose={c} />)
+          }
+        >
+          <Icon name="eye" /> {t("share.preview")}
+        </button>
+      )}
       {link && (
         <button
           className="btn danger mt"

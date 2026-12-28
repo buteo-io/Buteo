@@ -3,9 +3,16 @@
 // after midnight and the night that follows stay on the evening's day: days
 // split at the nights, not at midnight.
 
-import type { OvernightSpot, Place, Position } from "../api";
+import type {
+  OvernightSpot,
+  Place,
+  Position,
+  PublicPlace,
+  PublicShare,
+  PublicSpot,
+} from "../api";
 
-export type Day = {
+export type Day<P = Place, S = OvernightSpot> = {
   /** 1 = the day the trip started. */
   n: number;
   /** Local midnight of the day. */
@@ -14,8 +21,8 @@ export type Day = {
   movingS: number;
   /** The day's section of the track. */
   track: Position[];
-  places: Place[];
-  spots: OvernightSpot[];
+  places: P[];
+  spots: S[];
 };
 
 type Input = {
@@ -108,12 +115,7 @@ export function buildDays({
   const day = (iso: string): Day => {
     const n = dayNumber(startedAt, iso);
     let d = byN.get(n);
-    if (!d) {
-      const date = startDay(startedAt);
-      date.setDate(date.getDate() + n - 1);
-      d = { n, date, km: 0, movingS: 0, track: [], places: [], spots: [] };
-      byN.set(n, d);
-    }
+    if (!d) byN.set(n, (d = emptyDay(startedAt, n)));
     return d;
   };
 
@@ -150,16 +152,7 @@ export function buildDays({
   // When the track passed each Place: orders a day's Places as visited.
   const passed = new Map<Place, string>();
   for (const pl of places) {
-    // Only the order matters here, so a flat squared distance is enough
-    // (haversine for every Place × point is slow on long trips).
-    const k = Math.cos((pl.lat * Math.PI) / 180) ** 2;
-    let best: Position | undefined;
-    let bestD = Infinity;
-    for (const p of positions) {
-      const d = (p.lat - pl.lat) ** 2 + k * (p.lon - pl.lon) ** 2;
-      if (d < bestD) [best, bestD] = [p, d];
-    }
-    const time = best?.time_id ?? startedAt;
+    const time = positions[closest(positions, pl)]?.time_id ?? startedAt;
     passed.set(pl, time);
     day(time).places.push(pl);
   }
@@ -170,4 +163,132 @@ export function buildDays({
       (a, b) => Date.parse(passed.get(a)!) - Date.parse(passed.get(b)!),
     );
   return out;
+}
+
+/** Day N of a Trip, before anything is on it. */
+function emptyDay<P, S>(startedAt: string, n: number): Day<P, S> {
+  const date = startDay(startedAt);
+  date.setDate(date.getDate() + n - 1);
+  return { n, date, km: 0, movingS: 0, track: [], places: [], spots: [] };
+}
+
+/** Index of the track point closest to `pt`; -1 without a track. */
+function closest(positions: Position[], pt: { lat: number; lon: number }) {
+  // Only the order matters here, so a flat squared distance is enough
+  // (haversine for every Place × point is slow on long trips).
+  const k = Math.cos((pt.lat * Math.PI) / 180) ** 2;
+  let best = -1;
+  let bestD = Infinity;
+  positions.forEach((p, i) => {
+    const d = (p.lat - pt.lat) ** 2 + k * (p.lon - pt.lon) ** 2;
+    if (d < bestD) [best, bestD] = [i, d];
+  });
+  return best;
+}
+
+/** A Share link's track as Positions (the public one has no ids or extras). */
+export const sharePositions = (s: Pick<PublicShare, "positions">): Position[] =>
+  s.positions.map((p, i) => ({
+    id: i,
+    altitude: null,
+    speed: null,
+    satellites: null,
+    ...p,
+  }));
+
+/** Days of a Share link's page. A Place or Overnight spot sits on each day
+ *  its photos were taken (`taken_on`) with that day's photos; one without
+ *  photos on the day the track passed it. */
+export function shareDays(
+  share: PublicShare,
+  positions: Position[],
+): Day<PublicPlace, PublicSpot>[] {
+  const startedAt = share.started_at;
+  const end = share.ended_at ?? new Date().toISOString();
+  const days: Day<PublicPlace, PublicSpot>[] = buildDays({
+    positions,
+    spots: [],
+    places: [],
+    startedAt,
+    endedAt: end,
+    now: end,
+  }).map((d) => ({ ...d, places: [], spots: [] }));
+  const byN = new Map(days.map((d) => [d.n, d]));
+  const lastN = Math.max(...byN.keys());
+  const first = startDay(startedAt);
+  const at = (n: number) => {
+    let d = byN.get(n);
+    if (!d) byN.set(n, (d = emptyDay<PublicPlace, PublicSpot>(startedAt, n)));
+    return d;
+  };
+  // A local date as Day N; the server's date may fall just outside the days.
+  const nOf = (ymd: string) => {
+    const [y, m, d] = ymd.split("-").map(Number);
+    const n = Math.round((+new Date(y, m - 1, d) - +first) / 864e5) + 1;
+    return Math.min(Math.max(n, 1), lastN);
+  };
+  const order = new Map<string, number>();
+  // Blurred points of a parked van snap within about a grid cell of the spot.
+  const nearM = ARRIVAL_M + share.blur_meters;
+  const put = <T extends PublicPlace | PublicSpot>(
+    x: T,
+    list: (d: Day<PublicPlace, PublicSpot>) => T[],
+    night = false,
+  ) => {
+    let i = closest(positions, x);
+    // A night belongs to the day the van arrived: walk back over the points
+    // parked there (the public spot has no last stay to start from).
+    if (night)
+      while (i > 0 && haversineKm(positions[i - 1], x) * 1000 <= nearM) i--;
+    const time = positions[i]?.time_id ?? startedAt;
+    order.set(x.id, Date.parse(time));
+    if (!x.media.length) return list(at(dayNumber(startedAt, time))).push(x);
+    const byDay = new Map<number, T["media"]>();
+    for (const m of x.media) {
+      const n = nOf(m.taken_on);
+      byDay.set(n, [...(byDay.get(n) ?? []), m]);
+    }
+    for (const [n, media] of byDay) list(at(n)).push({ ...x, media });
+  };
+  share.places.forEach((p) => put(p, (d) => d.places));
+  share.overnight_spots.forEach((s) => put(s, (d) => d.spots, true));
+  const by = (a: { id: string }, b: { id: string }) =>
+    order.get(a.id)! - order.get(b.id)!;
+  const out = [...byN.values()].sort((a, b) => a.n - b.n);
+  for (const d of out) {
+    d.places.sort(by);
+    d.spots.sort(by);
+  }
+  return out;
+}
+
+// The window end of an ongoing Trip trails the request by the delay; allow
+// for clock skew between server and browser.
+const SKEW_MS = 15 * 60e3;
+
+/** Whether a Share link's window still trails now, i.e. the Trip goes on (or
+ *  ended within the delay). The API has no "ongoing" flag for visitors.
+ *  shortcut: a Trip that ended less than the delay ago still counts as live
+ *  (a "Day N appears" line for a day that never comes); add an ongoing flag
+ *  to PublicShareOut if that bites. */
+export const shareLive = (
+  s: Pick<PublicShare, "ended_at" | "delay_hours">,
+  now: number,
+) =>
+  !s.ended_at ||
+  Date.parse(s.ended_at) + s.delay_hours * 3600e3 >= now - SKEW_MS;
+
+/** The day a Share link's delay holds back next: Day N and when it shows
+ *  (ms). Null when nothing waits or that day hasn't begun yet. */
+export function heldBack(
+  s: Pick<PublicShare, "started_at" | "ended_at" | "delay_hours">,
+  now: number,
+): { n: number; at: number } | null {
+  if (!s.delay_hours || !s.ended_at || !shareLive(s, now)) return null;
+  const n = dayNumber(s.started_at, s.ended_at) + 1;
+  const begins = startDay(s.started_at);
+  begins.setDate(begins.getDate() + n - 1);
+  begins.setHours(DAY_START_H);
+  if (+begins > now) return null;
+  return { n, at: +begins + s.delay_hours * 3600e3 };
 }

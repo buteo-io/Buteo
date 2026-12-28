@@ -6,8 +6,8 @@ import { useUi } from "../ui";
 import { Choice, Flow, Step } from "../components/Flow";
 import { Icon } from "../components/Icon";
 import { navigate } from "../lib/router";
-import { PublicPreview } from "../screens/PublicPreview";
 import { setShareDraft } from "../screens/ShareEdit";
+import { SharePreview } from "../screens/SharePage";
 import { shareUrl } from "../screens/ShareLinks";
 
 type D = {
@@ -18,6 +18,7 @@ type D = {
   usePw: boolean;
   password: string;
   token: string | null;
+  linkId: string | null;
   includeAll: boolean;
 };
 // "About 2 km around the spot", like the design.
@@ -205,7 +206,7 @@ export function ShareFlow({
         } as ShareLinkBody);
         rememberToken(created.id, created.token);
         void shareLinks.reload();
-        set({ token: created.token });
+        set({ token: created.token, linkId: created.id });
       },
     }),
     ({ d }) => ({
@@ -232,10 +233,9 @@ export function ShareFlow({
           <div className="stack mt">
             <button
               className="btn tint"
+              disabled={!d.linkId}
               onClick={() =>
-                open((c) => (
-                  <PublicPreview token={d.token ?? undefined} onClose={c} />
-                ))
+                open((c) => <SharePreview linkId={d.linkId!} onClose={c} />)
               }
             >
               <Icon name="eye" /> {t("share.preview")}
@@ -276,7 +276,8 @@ export function ShareFlow({
         usePw: false,
         password: "",
         token: null,
-        includeAll: false,
+        linkId: null,
+        includeAll: true,
       }}
       onClose={onClose}
       onDone={() => navigate(`/trips/${tripId}/share`)}

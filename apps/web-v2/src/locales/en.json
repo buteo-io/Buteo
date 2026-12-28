@@ -1,6 +1,10 @@
 {
   "apiNotReady": "API not ready yet.",
-  "nav": { "trips": "Trips", "map": "Map", "me": "Me" },
+  "nav": {
+    "trips": "Trips",
+    "map": "Map",
+    "me": "Me"
+  },
   "common": {
     "back": "Back",
     "cancel": "Cancel",
@@ -33,7 +37,7 @@
     "addPhotosSub": "They land on the right trip and Place",
     "newPlace": "New Place",
     "newPlaceSub": "Water, parking, a view worth remembering",
-    "share": "Share with family",
+    "share": "Share the trip",
     "shareSub": "A safe link, shown later",
     "startTrip": "Start trip",
     "startTripSub": "From now, until you end it",
@@ -183,7 +187,11 @@
     "noLocationOne": "No location in this photo",
     "alreadyOne": "Uploaded before",
     "hasLocation": "Has location",
-    "badge": { "ok": "Ready", "noloc": "No location", "dup": "Already there" },
+    "badge": {
+      "ok": "Ready",
+      "noloc": "No location",
+      "dup": "Already there"
+    },
     "remove": "Remove {{name}}",
     "defaultNameHint": "New photos join nearby Places, or start a new one named by town and date.",
     "addN_one": "Add {{count}} photo",
@@ -213,11 +221,11 @@
   },
   "share": {
     "title": "Share",
-    "preview": "Preview as family",
+    "preview": "Preview",
     "previewShort": "Preview",
-    "promise": "Family sees where you were – never where you sleep tonight.",
+    "promise": "People with a link see where you were – never where you sleep tonight.",
     "you": "You",
-    "familyLater": "Family · later",
+    "theyLater": "Your link · later",
     "none": "No Share links yet. Make one in four short questions.",
     "new": "New share link",
     "copy": "Copy link",
@@ -316,14 +324,26 @@
     "andRough": ", spots as a rough area",
     "andPw": ", with a password"
   },
-  "preview": {
-    "noToken": "Previewing needs the link's secret. The API shows it only when a link is made or copied, so make or copy one in this session first.",
+  "sharePage": {
+    "previewTitle": "Preview: what people with this link see",
+    "previewSub": "With the link's delay and rough areas – nothing more",
     "locked": "This trip is protected. Enter the link's password.",
     "open": "Open trip",
-    "sharedWithYou": "Shared with you",
-    "blurred": "Shown with the link's delay · locations softened to about {{m}} m.",
-    "exact": "Shown with the link's delay · exact locations.",
-    "moreToCome": "More to come – the trip is still going."
+    "wrongPassword": "That password doesn't fit.",
+    "notFound": "This link doesn't work (any more). Ask whoever sent it for a new one.",
+    "delay_one": "Shown {{count}} hour later",
+    "delay_other": "Shown {{count}} hours later",
+    "noDelay": "Shown right away",
+    "blurred": "locations softened to about {{m}} m",
+    "route": "Route",
+    "routeSub": "Nights shown as an area",
+    "hide": "Hide",
+    "show": "Show",
+    "areaOnly": "{{name}} · area shown, not the exact spot",
+    "inHours": "Day {{n}} appears here in {{h}} h",
+    "tomorrow": "Day {{n}} appears here tomorrow",
+    "onDay": "Day {{n}} appears here on {{date}}",
+    "footer": "Shared with Buteo"
   },
   "places": {
     "title": "Places",

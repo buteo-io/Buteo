@@ -1,6 +1,10 @@
 {
   "apiNotReady": "API noch nicht bereit.",
-  "nav": { "trips": "Reisen", "map": "Karte", "me": "Ich" },
+  "nav": {
+    "trips": "Reisen",
+    "map": "Karte",
+    "me": "Ich"
+  },
   "common": {
     "back": "Zurück",
     "cancel": "Abbrechen",
@@ -33,7 +37,7 @@
     "addPhotosSub": "Sie landen auf der richtigen Reise und am richtigen Ort",
     "newPlace": "Neuer Ort",
     "newPlaceSub": "Wasser, Parkplatz, ein Ausblick zum Merken",
-    "share": "Mit der Familie teilen",
+    "share": "Reise teilen",
     "shareSub": "Ein sicherer Link, später sichtbar",
     "startTrip": "Reise starten",
     "startTripSub": "Ab jetzt, bis du sie beendest",
@@ -183,7 +187,11 @@
     "noLocationOne": "Kein Ort in diesem Foto",
     "alreadyOne": "Schon hochgeladen",
     "hasLocation": "Hat einen Ort",
-    "badge": { "ok": "Bereit", "noloc": "Kein Ort", "dup": "Schon da" },
+    "badge": {
+      "ok": "Bereit",
+      "noloc": "Kein Ort",
+      "dup": "Schon da"
+    },
     "remove": "{{name}} entfernen",
     "defaultNameHint": "Neue Fotos kommen zu Orten in der Nähe oder starten einen neuen, benannt nach Ort und Datum.",
     "addN_one": "{{count}} Foto hinzufügen",
@@ -213,11 +221,11 @@
   },
   "share": {
     "title": "Teilen",
-    "preview": "Als Familie ansehen",
+    "preview": "Vorschau",
     "previewShort": "Ansehen",
-    "promise": "Die Familie sieht, wo du warst – nie, wo du heute schläfst.",
+    "promise": "Wer einen Link hat, sieht, wo du warst – nie, wo du heute schläfst.",
     "you": "Du",
-    "familyLater": "Familie · später",
+    "theyLater": "Dein Link · später",
     "none": "Noch keine Freigabelinks. Erstelle einen in vier kurzen Fragen.",
     "new": "Neuer Freigabelink",
     "copy": "Link kopieren",
@@ -316,14 +324,26 @@
     "andRough": ", Plätze als ungefähre Gegend",
     "andPw": ", mit Passwort"
   },
-  "preview": {
-    "noToken": "Zum Ansehen braucht es das Geheimnis des Links. Die API zeigt es nur beim Erstellen oder Kopieren – erstelle oder kopiere also zuerst einen Link in dieser Sitzung.",
+  "sharePage": {
+    "previewTitle": "Vorschau: das sehen Leute mit diesem Link",
+    "previewSub": "Mit der Verzögerung und den groben Bereichen des Links – nicht mehr",
     "locked": "Diese Reise ist geschützt. Gib das Passwort des Links ein.",
     "open": "Reise öffnen",
-    "sharedWithYou": "Mit dir geteilt",
-    "blurred": "Mit der Verzögerung des Links · Orte auf etwa {{m}} m vergröbert.",
-    "exact": "Mit der Verzögerung des Links · genaue Orte.",
-    "moreToCome": "Es kommt noch mehr – die Reise läuft noch."
+    "wrongPassword": "Das Passwort passt nicht.",
+    "notFound": "Dieser Link funktioniert nicht (mehr). Frag nach einem neuen.",
+    "delay_one": "{{count}} Stunde später gezeigt",
+    "delay_other": "{{count}} Stunden später gezeigt",
+    "noDelay": "Sofort gezeigt",
+    "blurred": "Orte auf etwa {{m}} m vergröbert",
+    "route": "Route",
+    "routeSub": "Nächte als Bereich gezeigt",
+    "hide": "Ausblenden",
+    "show": "Einblenden",
+    "areaOnly": "{{name}} · Bereich, nicht der genaue Platz",
+    "inHours": "Tag {{n}} erscheint hier in {{h}} h",
+    "tomorrow": "Tag {{n}} erscheint hier morgen",
+    "onDay": "Tag {{n}} erscheint hier am {{date}}",
+    "footer": "Geteilt mit Buteo"
   },
   "places": {
     "title": "Orte",

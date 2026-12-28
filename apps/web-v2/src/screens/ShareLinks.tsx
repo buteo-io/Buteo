@@ -8,10 +8,10 @@ import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { ShareFlow } from "../flows/ShareFlow";
 import { navigate } from "../lib/router";
-import { PublicPreview } from "./PublicPreview";
+import { SharePreview } from "./SharePage";
 
 export const shareUrl = (token: string) =>
-  `${window.location.origin}/share/${token}`;
+  `${window.location.origin}/v2/share/${token}`;
 
 /** Facts of a link in plain words. */
 export function useLinkFacts() {
@@ -62,7 +62,7 @@ export function useCopyLink() {
 
 export function ShareLinks({ tripId }: { tripId: string }) {
   const { t } = useTranslation();
-  const { trips, shareLinks, tokens } = useData();
+  const { trips, shareLinks } = useData();
   const { open, toast, fail } = useUi();
   const facts = useLinkFacts();
   const copy = useCopyLink();
@@ -70,12 +70,8 @@ export function ShareLinks({ tripId }: { tripId: string }) {
   const links = shareLinks.data.filter((l) => l.trip_id === tripId);
   if (!trip) return <section className="screen" />;
 
-  const preview = (link?: ShareLink) => {
-    const l = link ?? links.find((x) => tokens[x.id]) ?? links[0];
-    open((c) => (
-      <PublicPreview token={l ? tokens[l.id] : undefined} onClose={c} />
-    ));
-  };
+  const preview = (l: ShareLink) =>
+    open((c) => <SharePreview linkId={l.id} onClose={c} />);
   const toggle = async (l: ShareLink, on: boolean) => {
     try {
       await api.updateShareLink(l.id, { is_active: on });
@@ -93,9 +89,11 @@ export function ShareLinks({ tripId }: { tripId: string }) {
   return (
     <section className="screen">
       <SubHeader to={`/trips/${tripId}`}>
-        <button className="link" onClick={() => preview()}>
-          <Icon name="eye" /> {t("share.preview")}
-        </button>
+        {links[0] && (
+          <button className="link" onClick={() => preview(links[0])}>
+            <Icon name="eye" /> {t("share.preview")}
+          </button>
+        )}
       </SubHeader>
       <h1 className="title">{t("share.title")}</h1>
       <p className="lead mb">{trip.name}</p>
@@ -104,7 +102,7 @@ export function ShareLinks({ tripId }: { tripId: string }) {
         <div className="scale">
           <span>{t("share.you")}</span>
           <span className="ln" />
-          <span>{t("share.familyLater")}</span>
+          <span>{t("share.theyLater")}</span>
         </div>
       </div>
       {links.length === 0 && (
