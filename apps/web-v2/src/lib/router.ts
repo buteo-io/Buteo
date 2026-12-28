@@ -1,4 +1,4 @@
-// Tiny history router for everything under the app's base path (/v2/).
+// Tiny history router for everything under the app's base path.
 import { RefObject, useEffect, useState, useSyncExternalStore } from "react";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");

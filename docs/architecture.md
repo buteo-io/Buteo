@@ -6,9 +6,9 @@ This document details the system design, component boundaries, data flow pipelin
 
 ## 1. System Topology & Component Overview
 
-Buteo is a modular open-core platform separated into three principal services (`apps/api`, `apps/ingest`, `apps/web`) and a shared domain package (`packages/core/tracker_core`).
+Buteo is a modular open-core platform separated into three principal services (`apps/api`, `apps/ingest`, `apps/web-v2`) and a shared domain package (`packages/core/tracker_core`).
 
-A second web UI (`apps/web-v2`, the "Calm" design) is built into the same web image and served under `/v2/` next to `apps/web`, so both share the login cookie and the same API.
+The web UI is served at `/` by the web image; old `/v2/...` paths redirect to `/...`.
 
 ```mermaid
 graph TD

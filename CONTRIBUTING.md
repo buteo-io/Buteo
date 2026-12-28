@@ -9,7 +9,7 @@ This guide helps you set up a local development environment for Buteo to debug, 
 Buteo uses a monorepo structure:
 - `apps/api`: Python FastAPI backend.
 - `apps/ingest`: Telemetry ingestion servers (Codec 8 / OsmAnd / OwnTracks).
-- `apps/web`: React / TypeScript frontend.
+- `apps/web-v2`: React / TypeScript frontend.
 - `packages/core`: Shared database models, migrations, and core business logic.
 
 ### Prerequisites
@@ -78,41 +78,25 @@ DATA_DIR=$(mktemp -d) JWT_SECRET=test-secret-not-for-prod-ci-use-only-xx pytest 
 
 ## ⚛️ Frontend Guidelines (React & TypeScript)
 
-The web app lives inside `apps/web`.
+The web app lives inside `apps/web-v2`: a Vite app that uses the API through the `/api` proxy and the login cookie. It registers no service worker (`public/sw.js` only removes the one from the old UI).
 
 ### Setup & Run
-1. Install dependencies:
-   ```bash
-   cd apps/web
-   npm ci
-   ```
-
-2. Start the development server (runs with hot reload):
-   ```bash
-   npm run dev
-   ```
+```bash
+cd apps/web-v2
+npm ci
+VITE_API_TARGET=http://localhost:8765 npm run dev   # http://localhost:5174/
+```
 
 ### Code Style
 - Keep components small and focused.
-- Style with plain CSS classes in `apps/web/src/styles.css` (no Tailwind or CSS framework); keep inline styles for one-off, dynamic values.
-- Run the same checks as CI (from `apps/web`):
+- Style with plain CSS classes in `apps/web-v2/src/styles.css` (no Tailwind or CSS framework); keep inline styles for one-off, dynamic values. Texts live in `src/locales/{en,de}.json` (a test keeps both in sync).
+- Run the same checks as CI (from `apps/web-v2`); the tests stub `fetch` and the map, so no API is needed:
    ```bash
    npx tsc -b            # typecheck
    npm run lint          # eslint, zero warnings
    npm run format:check  # prettier
    npm test              # vitest
+   npm run build
    ```
 
-
-### New UI (`apps/web-v2`, served at `/v2/`)
-A separate Vite app with its own `package.json`; it uses the same API and the same login cookie as the old UI and registers no service worker.
-
-```bash
-cd apps/web-v2
-npm ci
-VITE_API_TARGET=http://localhost:8765 npm run dev   # http://localhost:5174/v2/
-```
-
-Checks are the same as for `apps/web` (`npx tsc -b`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build`); the tests stub `fetch` and the map, so no API is needed. Styles live in `apps/web-v2/src/styles.css`, texts in `src/locales/{en,de}.json` (a test keeps both in sync).
-
-The web image (`deployments/docker/Dockerfile.web`) builds both UIs: the old one at `/`, the new one at `/v2/`. `docker compose up -d --build` serves both on the `frontend` port (http://localhost:5124/v2/).
+The web image (`deployments/docker/Dockerfile.web`) serves the app at `/`; `docker compose up -d --build` serves it on the `frontend` port (http://localhost:5124/). Old `/v2/...` links redirect to `/...`.

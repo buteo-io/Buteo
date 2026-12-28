@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="apps/web/public/buteo-eagle-logo-lg.svg" alt="Buteo" width="200" />
+<img src="docs/assets/buteo-eagle-logo-lg.svg" alt="Buteo" width="200" />
 
 # Buteo
 

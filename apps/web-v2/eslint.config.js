@@ -36,6 +36,10 @@ export default tseslint.config(
     rules: { "react-refresh/only-export-components": "off" },
   },
   {
+    files: ["public/sw.js"],
+    languageOptions: { globals: { caches: "readonly", self: "readonly" } },
+  },
+  {
     ignores: ["dist/", "node_modules/"],
   },
 );

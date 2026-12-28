@@ -14,8 +14,8 @@ import { catLook, ColorMode, colorOf } from "../lib/look";
 import { isLive } from "../lib/time";
 import { pluginRegistry } from "../plugins/registry";
 
-// Licensing notes as in apps/web/src/components/Map.tsx: the OSM and GeoNames
-// attributions must stay visible; switch tile providers before heavy traffic.
+// Licensing: the OSM and GeoNames attributions must stay visible; switch tile
+// providers before heavy traffic.
 const OSM_ATTRIBUTION =
   '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
 const GEONAMES_ATTRIBUTION =

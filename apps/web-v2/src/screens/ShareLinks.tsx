@@ -11,7 +11,7 @@ import { navigate } from "../lib/router";
 import { SharePreview } from "./SharePage";
 
 export const shareUrl = (token: string) =>
-  `${window.location.origin}/v2/share/${token}`;
+  `${window.location.origin}/share/${token}`;
 
 /** Facts of a link in plain words. */
 export function useLinkFacts() {

@@ -565,7 +565,7 @@ describe("wizards", () => {
   });
 
   it("copied links point at the new Share link page", () => {
-    expect(shareUrl("tok")).toBe(`${window.location.origin}/v2/share/tok`);
+    expect(shareUrl("tok")).toBe(`${window.location.origin}/share/tok`);
   });
 
   it("a new share link shares everything by default", async () => {
@@ -750,7 +750,7 @@ describe("Places and the Trip picker", () => {
 
 describe("navigation and look", () => {
   const tabbar = () => within(screen.getByRole("navigation"));
-  const path = () => window.location.pathname.replace(/^\/v2/, "");
+  const path = () => window.location.pathname;
 
   it("tab bar is Trips · Map · + · Me, without a Photos tab", async () => {
     await show("/");

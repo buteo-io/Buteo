@@ -1,8 +1,7 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 
-// Served under /v2/ next to the old UI. Same /api proxy as apps/web, also for
-// `vite preview`, so a production build can be tried locally.
+// /api proxy also for `vite preview`, so a production build can be tried locally.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "");
   const proxy = {
@@ -13,7 +12,7 @@ export default defineConfig(({ mode }) => {
     },
   };
   return {
-    base: "/v2/",
+    base: "/",
     plugins: [react()],
     server: { port: 5174, proxy },
     preview: { port: 5174, proxy },
