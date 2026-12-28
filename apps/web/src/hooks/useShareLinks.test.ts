@@ -42,7 +42,7 @@ describe("useShareLinks", () => {
     expect(api.shareLinks).toHaveBeenCalledTimes(2);
   });
 
-  it("create remembers the token and waits for the refetch", async () => {
+  it("create remembers the token and refetches", async () => {
     api.shareLinks.mockResolvedValue([]);
     api.createShareLink.mockResolvedValue({ id: "s1", token: "tok" });
     const remember = vi.fn();

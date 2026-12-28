@@ -8,15 +8,20 @@ type TripBody = Omit<Trip, "id">;
  *  refetches in the background. `onError` receives load failures (mutations
  *  throw to the caller instead). */
 export function useTrips(onError?: (msg: string) => void) {
-  const { data, loading, reload } = useResource("trips", api.trips, {
+  const list = useResource("trips", api.trips, {
     initial: [] as Trip[],
     onError,
   });
+  const { data, reload } = list;
   // Stats reload after every trips load (each yields a new array); the old
   // ones stay shown meanwhile. Stats refreshed by refreshStats while a load
   // is in flight win over the load's.
   const fresh = useRef<Record<string, TripStats>>({});
-  const { data: stats, setData: setStats } = useResource(
+  const {
+    data: stats,
+    loading: statsLoading,
+    setData: setStats,
+  } = useResource(
     data,
     async () => {
       fresh.current = {};
@@ -35,6 +40,8 @@ export function useTrips(onError?: (msg: string) => void) {
     },
     { initial: {} as Record<string, TripStats>, keep: true },
   );
+
+  const loading = list.loading || statsLoading;
 
   // Refetches one trip's stats, e.g. after overnight detection saved spots.
   const refreshStats = useCallback(

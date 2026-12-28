@@ -3,8 +3,8 @@ import { api, ShareLink, ShareLinkBody } from "../api";
 import { useResource } from "./useResource";
 
 /** Share links of the current user. Loads on mount; `onError` receives load
- *  failures (mutations throw to the caller instead). Every mutation waits for
- *  the refetch, so callers see the new list. `rememberToken` keeps a new
+ *  failures (mutations throw to the caller instead). update and remove wait
+ *  for the refetch, so callers see the new list. `rememberToken` keeps a new
  *  link's token, which the API shows only once. */
 export function useShareLinks(
   rememberToken: (linkId: string, token: string) => void,
@@ -19,7 +19,9 @@ export function useShareLinks(
     async (body: ShareLinkBody) => {
       const created = await api.createShareLink(body);
       rememberToken(created.id, created.token);
-      await reload();
+      // Not awaited: the caller may still copy the token, which browsers only
+      // allow shortly after the click.
+      void reload();
       return created;
     },
     [rememberToken, reload],
