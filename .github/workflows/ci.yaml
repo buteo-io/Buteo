@@ -52,8 +52,8 @@ jobs:
         run: |
           ruff check --config packages/core/pyproject.toml apps/api apps/ingest packages/core
 
-  web-v2-typecheck:
-    name: web-v2 typecheck
+  web-typecheck:
+    name: web typecheck
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,18 +62,18 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: apps/web-v2/package-lock.json
+          cache-dependency-path: apps/web/package-lock.json
 
       - name: Install dependencies
         run: npm ci
-        working-directory: apps/web-v2
+        working-directory: apps/web
 
       - name: Type-check
         run: npx tsc -b
-        working-directory: apps/web-v2
+        working-directory: apps/web
 
-  web-v2-lint:
-    name: web-v2 lint
+  web-lint:
+    name: web lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -82,22 +82,22 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: apps/web-v2/package-lock.json
+          cache-dependency-path: apps/web/package-lock.json
 
       - name: Install dependencies
         run: npm ci
-        working-directory: apps/web-v2
+        working-directory: apps/web
 
       - name: Lint
         run: npm run lint
-        working-directory: apps/web-v2
+        working-directory: apps/web
 
       - name: Check formatting
         run: npm run format:check
-        working-directory: apps/web-v2
+        working-directory: apps/web
 
-  web-v2-test:
-    name: web-v2 test
+  web-test:
+    name: web test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -106,12 +106,12 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: apps/web-v2/package-lock.json
+          cache-dependency-path: apps/web/package-lock.json
 
       - name: Install dependencies
         run: npm ci
-        working-directory: apps/web-v2
+        working-directory: apps/web
 
       - name: Run tests
         run: npm test
-        working-directory: apps/web-v2
+        working-directory: apps/web

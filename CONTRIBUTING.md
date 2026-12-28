@@ -9,7 +9,7 @@ This guide helps you set up a local development environment for Buteo to debug, 
 Buteo uses a monorepo structure:
 - `apps/api`: Python FastAPI backend.
 - `apps/ingest`: Telemetry ingestion servers (Codec 8 / OsmAnd / OwnTracks).
-- `apps/web-v2`: React / TypeScript frontend.
+- `apps/web`: React / TypeScript frontend.
 - `packages/core`: Shared database models, migrations, and core business logic.
 
 ### Prerequisites
@@ -78,19 +78,19 @@ DATA_DIR=$(mktemp -d) JWT_SECRET=test-secret-not-for-prod-ci-use-only-xx pytest 
 
 ## ⚛️ Frontend Guidelines (React & TypeScript)
 
-The web app lives inside `apps/web-v2`: a Vite app that uses the API through the `/api` proxy and the login cookie. It registers no service worker (`public/sw.js` only removes the one from the old UI).
+The web app lives inside `apps/web`: a Vite app that uses the API through the `/api` proxy and the login cookie. It registers no service worker (`public/sw.js` only removes the one from the old UI).
 
 ### Setup & Run
 ```bash
-cd apps/web-v2
+cd apps/web
 npm ci
 VITE_API_TARGET=http://localhost:8765 npm run dev   # http://localhost:5174/
 ```
 
 ### Code Style
 - Keep components small and focused.
-- Style with plain CSS classes in `apps/web-v2/src/styles.css` (no Tailwind or CSS framework); keep inline styles for one-off, dynamic values. Texts live in `src/locales/{en,de}.json` (a test keeps both in sync).
-- Run the same checks as CI (from `apps/web-v2`); the tests stub `fetch` and the map, so no API is needed:
+- Style with plain CSS classes in `apps/web/src/styles.css` (no Tailwind or CSS framework); keep inline styles for one-off, dynamic values. Texts live in `src/locales/{en,de}.json` (a test keeps both in sync).
+- Run the same checks as CI (from `apps/web`); the tests stub `fetch` and the map, so no API is needed:
    ```bash
    npx tsc -b            # typecheck
    npm run lint          # eslint, zero warnings
