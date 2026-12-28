@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { api, ShareLink } from "../api";
+import { ShareLink } from "../api";
 import { useData } from "../data";
 import { useUi } from "../ui";
 import { ApiNotReady } from "../components/ApiNotReady";
@@ -73,8 +73,7 @@ export function ShareLinks({ tripId }: { tripId: string }) {
     open((c) => <SharePreview linkId={l.id} onClose={c} />);
   const toggle = async (l: ShareLink, on: boolean) => {
     try {
-      await api.updateShareLink(l.id, { is_active: on });
-      await shareLinks.reload();
+      await shareLinks.update(l.id, { is_active: on });
       toast(
         on
           ? t("share.isOn", { name: l.name })
