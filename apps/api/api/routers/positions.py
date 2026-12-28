@@ -16,7 +16,8 @@ from tracker_core.queries import latest_position, positions_in_window
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import Position, User
 
-from ..deps import current_user, get_db, own_device, require_feature
+from ..deps import current_user, get_db, require_feature
+from ..ownership import own_device
 from ..schemas import PositionOut
 
 logger = logging.getLogger(__name__)

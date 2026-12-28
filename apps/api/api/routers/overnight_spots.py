@@ -13,8 +13,6 @@ from tracker_core.features import Feature
 from tracker_core.overnight_service import detect_and_persist_overnights
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import (
-    Device,
-    Entity,
     OvernightSpot,
     OvernightSpotMedia,
     Trip,
@@ -22,8 +20,9 @@ from tracker_core.store.models import (
 )
 
 from .. import media_utils
-from ..deps import current_user, get_db, own_overnight_spot, own_trip, require_feature
+from ..deps import current_user, get_db, require_feature
 from ..limiter import limiter
+from ..ownership import own_overnight_spot, own_trip, trips_of
 from ..schemas import MediaOut, UTCModel, media_order, media_out
 
 logger = logging.getLogger(__name__)
@@ -141,11 +140,9 @@ async def list_all_overnight_spots(
     """
     out = await _with_media(
         db,
-        select(OvernightSpot, Trip.public_id)
-        .join(Trip, Trip.id == OvernightSpot.trip_id)
-        .join(Device, Device.id == Trip.device_id)
-        .join(Entity, Entity.id == Device.entity_id)
-        .where(Entity.user_id == user.id)
+        trips_of(user)
+        .with_only_columns(OvernightSpot, Trip.public_id)
+        .join(OvernightSpot, OvernightSpot.trip_id == Trip.id)
         .order_by(OvernightSpot.last_stay_at.desc(), OvernightSpot.id.desc()),
     )
     logger.debug("list_all_overnight_spots", extra={"user_id": user.id, "count": len(out)})

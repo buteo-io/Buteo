@@ -18,7 +18,6 @@ from tracker_core.queries import positions_in_window_capped
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import (
     Device,
-    Entity,
     OvernightSpot,
     OvernightSpotMedia,
     Place,
@@ -31,7 +30,8 @@ from tracker_core.timeutil import align_tz, as_utc, trip_end
 from tracker_core.trip_summary_service import fresh_summaries
 
 from .. import media_utils
-from ..deps import current_user, get_db, own_device, own_media, own_trip, require_feature
+from ..deps import current_user, get_db, require_feature
+from ..ownership import own_device, own_media, own_trip, trips_of
 from ..schemas import PositionOut, UTCModel
 from .analytics import _attach
 from .places import PlaceOut
@@ -147,13 +147,7 @@ async def _commit_or_409_ongoing(db: AsyncSession) -> None:
 
 async def _own_trips(db: AsyncSession, user: User) -> list[tuple[Trip, PrefixUUID]]:
     """Every trip across all devices owned by the caller, newest first."""
-    stmt = (
-        select(Trip, Device.public_id)
-        .join(Device, Device.id == Trip.device_id)
-        .join(Entity, Entity.id == Device.entity_id)
-        .where(Entity.user_id == user.id)
-        .order_by(Trip.started_at.desc())
-    )
+    stmt = trips_of(user).add_columns(Device.public_id).order_by(Trip.started_at.desc())
     return [(t, dpid) for t, dpid in (await db.execute(stmt)).all()]
 
 

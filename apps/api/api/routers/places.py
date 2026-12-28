@@ -20,8 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.features import Feature
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import (
-    Device,
-    Entity,
     Place,
     PlaceMedia,
     Trip,
@@ -29,8 +27,9 @@ from tracker_core.store.models import (
 )
 
 from .. import media_utils
-from ..deps import current_user, get_db, own_place, require_feature
+from ..deps import current_user, get_db, require_feature
 from ..limiter import limiter
+from ..ownership import own_place, trips_of
 from ..schemas import MediaOut, UTCModel, media_order, media_out
 
 logger = logging.getLogger(__name__)
@@ -91,10 +90,7 @@ async def _resolve_owned_trips(
     rows = (
         (
             await db.execute(
-                select(Trip)
-                .join(Device, Device.id == Trip.device_id)
-                .join(Entity, Entity.id == Device.entity_id)
-                .where(Trip.public_id.in_(trip_pids), Entity.user_id == user.id),
+                trips_of(user).where(Trip.public_id.in_(trip_pids)),
             )
         )
         .scalars()

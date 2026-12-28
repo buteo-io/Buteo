@@ -21,14 +21,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.analytics import haversine_km
 from tracker_core.features import Feature
 from tracker_core.store.ids import PrefixUUID, gen_public_id
-from tracker_core.store.models import Device, Entity, Place, PlaceMedia, Trip, User
+from tracker_core.store.models import Place, PlaceMedia, Trip, User
 from tracker_core.store.models import place_trips as place_trips_t
 from tracker_core.timeutil import solar_date
 from tracker_core.towns import nearest_poi, nearest_town
 
 from .. import media_clean, media_utils
-from ..deps import current_user, get_db, own_trip, require_feature
+from ..deps import current_user, get_db, require_feature
 from ..limiter import limiter
+from ..ownership import own_trip, trips_of
 
 logger = logging.getLogger(__name__)
 
@@ -235,10 +236,8 @@ async def _trip_at(db: AsyncSession, user: User, taken_at: datetime | None) -> T
     # An ongoing Trip ends now (timeutil.trip_end); in SQL that is "ended_at IS NULL and taken_at <= now".
     ongoing = Trip.ended_at.is_(None) if taken_at <= datetime.now(UTC) else false()
     return await db.scalar(
-        select(Trip)
-        .join(Device, Device.id == Trip.device_id)
-        .join(Entity, Entity.id == Device.entity_id)
-        .where(Entity.user_id == user.id, Trip.started_at <= taken_at, or_(Trip.ended_at >= taken_at, ongoing))
+        trips_of(user)
+        .where(Trip.started_at <= taken_at, or_(Trip.ended_at >= taken_at, ongoing))
         .order_by(Trip.started_at.desc())
         .limit(1),
     )

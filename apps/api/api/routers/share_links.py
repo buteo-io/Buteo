@@ -24,14 +24,8 @@ from tracker_core.store.models import (
 from tracker_core.store.security import hash_password, hash_share_token
 
 from .. import share_view
-from ..deps import (
-    current_user,
-    get_current_tenant_id,
-    get_db,
-    own_share_link,
-    own_trip,
-    require_feature,
-)
+from ..deps import current_user, get_current_tenant_id, get_db, require_feature
+from ..ownership import own_share_link, own_trip
 from ..schemas import Language, UTCModel
 from ..share_view import PublicShareOut
 
