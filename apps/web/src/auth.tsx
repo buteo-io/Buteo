@@ -23,10 +23,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // The account's choice wins over this browser's saved one.
+  // The account's choice wins over this browser's saved one; an account
+  // without one keeps what it sees, so its share links default to that.
   useEffect(() => {
-    if (me?.language) void i18n.changeLanguage(me.language);
-  }, [me?.language]);
+    if (!me) return;
+    if (me.language) void i18n.changeLanguage(me.language);
+    else
+      api.setLanguage(i18n.resolvedLanguage as Language).then(setMe, () => {}); // retried on the next load
+  }, [me]);
 
   useEffect(() => {
     (async () => {

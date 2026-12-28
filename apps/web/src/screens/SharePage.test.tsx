@@ -129,7 +129,11 @@ describe("public Share link page", () => {
     data = share({ language: "de" });
     await showPublic();
     expect(screen.getByText("Tag für Tag")).toBeVisible();
-    expect(document.documentElement.lang).toBe("de");
+    expect(screen.getByText("Tag für Tag").closest("[lang]")).toHaveAttribute(
+      "lang",
+      "de",
+    );
+    expect(document.documentElement.lang).toBe("en");
     expect(i18n.language).toBe("en");
     expect(localStorage.getItem("i18nextLng")).toBe("en");
   });

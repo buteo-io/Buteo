@@ -3,6 +3,13 @@ import { initReactI18next } from "react-i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
 import en from "./locales/en.json";
 import de from "./locales/de.json";
+import type { Language } from "./api";
+
+/** The UI languages, each named in itself. */
+export const LANGUAGES: [Language, string][] = [
+  ["en", "English"],
+  ["de", "Deutsch"],
+];
 
 // Screen readers and hyphenation read the page language from <html lang>.
 // resolvedLanguage, not the requested one: a French browser still gets English text.

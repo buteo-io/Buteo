@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
-import { Language } from "../api";
 import { useAuth } from "../auth";
+import { LANGUAGES } from "../i18n";
 import { useData } from "../data";
 import { useUi } from "../ui";
 import { ApiNotReady } from "../components/ApiNotReady";
@@ -15,7 +15,6 @@ export function Settings() {
   const { theme, setTheme, fail } = useUi();
   const { setLanguage } = useAuth();
   const signOut = useSignOut();
-  const lang = i18n.language.startsWith("de") ? "de" : "en";
   return (
     <section className="screen">
       <SubHeader to="/me" />
@@ -23,15 +22,10 @@ export function Settings() {
       <div className="field">
         <span>{t("settings.language")}</span>
         <div className="seg">
-          {(
-            [
-              ["en", "English"],
-              ["de", "Deutsch"],
-            ] as [Language, string][]
-          ).map(([v, label]) => (
+          {LANGUAGES.map(([v, label]) => (
             <button
               key={v}
-              className={lang === v ? "on" : ""}
+              className={i18n.resolvedLanguage === v ? "on" : ""}
               onClick={() => setLanguage(v).catch(fail)}
             >
               {label}

@@ -355,6 +355,12 @@ describe("language", () => {
     expect(screen.getByText("Vergangene Reisen")).toBeInTheDocument();
   });
 
+  it("saves the shown language once when the account has none", async () => {
+    await show("/");
+    expect(sent["PATCH /me"]).toEqual({ language: "en" });
+    expect(language).toBe("en");
+  });
+
   it("settings saves the language to the account", async () => {
     await show("/settings");
     await click(screen.getByRole("button", { name: "Deutsch" }));
@@ -364,9 +370,9 @@ describe("language", () => {
 
   it("a share link follows the account language unless one is picked", async () => {
     await show("/share-links/l1/edit");
-    expect(screen.getByRole("button", { name: "Like my account" })).toHaveClass(
-      "on",
-    );
+    expect(
+      screen.getByRole("button", { name: "Like my account · English" }),
+    ).toHaveClass("on");
     await click(screen.getByRole("button", { name: "Deutsch" }));
     await click(screen.getByRole("button", { name: "Save" }));
     expect(sent["PATCH /share-links/l1"]).toMatchObject({ language: "de" });

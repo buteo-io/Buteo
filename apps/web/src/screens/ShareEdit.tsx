@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, OvernightSpot, Place, ShareLinkBody } from "../api";
 import { useData } from "../data";
+import { LANGUAGES } from "../i18n";
 import { useUi } from "../ui";
 import { Check } from "../components/Flow";
 import { SubHeader } from "../components/bits";
@@ -37,7 +38,8 @@ export function ShareEdit({
   linkId?: string;
 }) {
   const { t } = useTranslation();
-  const { shareLinks, trips, rememberToken } = useData();
+  const { me, shareLinks, trips, rememberToken } = useData();
+  const accountLanguage = LANGUAGES.find(([v]) => v === me.language)?.[1];
   const { toast, open } = useUi();
   const del = useDeleteLink();
   const link = shareLinks.data.find((l) => l.id === linkId);
@@ -206,9 +208,13 @@ export function ShareEdit({
         <div className="seg">
           {(
             [
-              [null, t("shareEdit.languageAccount")],
-              ["en", "English"],
-              ["de", "Deutsch"],
+              [
+                null,
+                [t("shareEdit.languageAccount"), accountLanguage]
+                  .filter(Boolean)
+                  .join(" · "),
+              ],
+              ...LANGUAGES,
             ] as const
           ).map(([v, label]) => (
             <button

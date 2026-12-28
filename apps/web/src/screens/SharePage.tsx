@@ -49,9 +49,6 @@ export function SharePublic({ token }: { token: string }) {
       );
   }, [token, t]);
   useEffect(load, [load]);
-  useEffect(() => {
-    if (data?.language) document.documentElement.lang = data.language;
-  }, [data?.language]);
 
   const unlock = async (e: FormEvent) => {
     e.preventDefault();
@@ -225,7 +222,10 @@ function SharePageBody({ data, urls, banner, children }: PageProps) {
     .join(" · ");
 
   return (
-    <div className={`share ${mapOn ? "" : "nomap"}`}>
+    <div
+      className={`share ${mapOn ? "" : "nomap"}`}
+      lang={data.language ?? undefined}
+    >
       {banner}
       <div className="share-wrap">
         <div className="share-head">

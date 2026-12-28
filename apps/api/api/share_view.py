@@ -37,7 +37,7 @@ from tracker_core.timeutil import align_tz, solar_date
 
 from .media_utils import Media, MediaOwner
 from .ownership import resolve_media_owner
-from .schemas import UTCModel, media_order
+from .schemas import Language, UTCModel, media_order
 
 LINK_NOT_FOUND = "Share link not found or inactive"
 MAX_SHARE_POINTS = 20_000
@@ -110,7 +110,7 @@ class PublicShareOut(UTCModel):
     positions: list[PublicPositionOut]
     places: list[PublicPlaceOut]
     overnight_spots: list[PublicOvernightSpotOut] = Field(default_factory=list)
-    language: str | None = None  # the link's, else the owner's; null = the viewer's browser decides
+    language: Language | None = None  # the link's, else the owner's; null = the viewer's browser decides
 
 
 def _degrade_coordinate(coord: float, meters: int, lat: float | None = None) -> float:
