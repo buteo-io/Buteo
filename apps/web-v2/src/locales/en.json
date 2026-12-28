@@ -476,7 +476,6 @@
     "speed": "Speed",
     "altitude": "Altitude",
     "satellites": "Satellites",
-    "createdAt": "Created at",
     "delete": "Delete position",
     "deleteTitle": "Delete this position?",
     "deleteText": "Useful for a GPS glitch. The track is redrawn without it.",

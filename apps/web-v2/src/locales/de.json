@@ -476,7 +476,6 @@
     "speed": "Geschwindigkeit",
     "altitude": "Höhe",
     "satellites": "Satelliten",
-    "createdAt": "Erstellt am",
     "delete": "Position löschen",
     "deleteTitle": "Diese Position löschen?",
     "deleteText": "Praktisch bei einem GPS-Fehler. Der Track wird ohne sie neu gezeichnet.",

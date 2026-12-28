@@ -398,7 +398,7 @@ export const api = {
     http<PublicShare>(`/share-links/${id}/preview`),
 };
 
-/** `taken_on`: local date of the Capture time (upload time if unknown), YYYY-MM-DD. */
+/** `taken_on`: local day (from 04:00, like the timeline) of the Capture time (upload time if unknown), YYYY-MM-DD. */
 export type PublicMedia = Pick<Media, "id" | "media_type" | "mime_type"> & {
   taken_on: string;
 };
@@ -417,6 +417,8 @@ export type PublicShare = {
   ended_at: string | null;
   blur_meters: number;
   delay_hours: number;
+  /** More track can still appear through this link: the end trails now minus the delay. */
+  ongoing: boolean;
   positions: { time_id: string; lon: number; lat: number }[];
   places: PublicPlace[];
   overnight_spots: PublicSpot[];

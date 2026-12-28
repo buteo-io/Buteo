@@ -1055,10 +1055,6 @@ function PositionSheet({
           <b>{p.satellites ?? "—"}</b>
           <span>{t("position.satellites")}</span>
         </div>
-        <div>
-          <span>{t("position.createdAt")}</span>
-          <ApiNotReady />
-        </div>
       </div>
       <button className="btn danger mt" onClick={del}>
         <Icon name="trash" /> {t("position.delete")}

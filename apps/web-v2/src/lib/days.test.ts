@@ -5,7 +5,6 @@ import {
   dayNumber,
   heldBack,
   shareDays,
-  shareLive,
   sharePositions,
   trackStats,
 } from "./days";
@@ -278,6 +277,7 @@ describe("shareDays", () => {
     ended_at: at(3, 20),
     blur_meters: 0,
     delay_hours: 0,
+    ongoing: false,
     positions: [
       { time_id: at(1, 10), lat: 50, lon: 10 },
       { time_id: at(2, 10), lat: 51, lon: 10 },
@@ -367,10 +367,11 @@ describe("shareDays", () => {
 });
 
 describe("heldBack", () => {
-  const s = (ended: string, delay = 24) => ({
+  const s = (ended: string, delay = 24, ongoing = true) => ({
     started_at: at(1, 9),
     ended_at: ended,
     delay_hours: delay,
+    ongoing,
   });
 
   it("names the next day and when the delay lets it show", () => {
@@ -380,12 +381,10 @@ describe("heldBack", () => {
       n: 3,
       at: Date.parse(at(4, 4)),
     });
-    expect(shareLive(s(at(2, 15)), now)).toBe(true);
   });
 
-  it("holds nothing back for a Trip that ended before the delay", () => {
-    expect(heldBack(s(at(2, 15)), Date.parse(at(5, 15)))).toBeNull();
-    expect(shareLive(s(at(2, 15)), Date.parse(at(5, 15)))).toBe(false);
+  it("holds nothing back once no more track comes", () => {
+    expect(heldBack(s(at(2, 15), 24, false), Date.parse(at(3, 15)))).toBeNull();
   });
 
   it("holds nothing back without a delay or before the next day began", () => {

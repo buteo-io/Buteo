@@ -41,6 +41,7 @@ const share = (over: Partial<PublicShare> = {}): PublicShare => ({
   ended_at: at(3, 20),
   blur_meters: 500,
   delay_hours: 0,
+  ongoing: false,
   positions: [
     { time_id: at(1, 10), lat: 60, lon: 10 },
     { time_id: at(2, 10), lat: 61, lon: 10 },
@@ -202,10 +203,15 @@ describe("public Share link page", () => {
 });
 
 describe("held-back days", () => {
-  const showAt = async (now: string, ended: string, delay: number) => {
+  const showAt = async (
+    now: string,
+    ended: string,
+    delay: number,
+    ongoing = true,
+  ) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(now));
-    data = share({ ended_at: ended, delay_hours: delay });
+    data = share({ ended_at: ended, delay_hours: delay, ongoing });
     await showPublic();
   };
 
@@ -224,9 +230,15 @@ describe("held-back days", () => {
   });
 
   it("holds nothing back once the Trip has ended", async () => {
-    await showAt(at(9, 15), at(3, 20), 24);
+    await showAt(at(9, 15), at(3, 20), 24, false);
     expect(screen.queryByText(/appears here/)).toBeNull();
     expect(screen.getByText(/Home again/)).toBeVisible();
+  });
+
+  it("trusts the API over the clock: no next day when not ongoing", async () => {
+    // The window end trails now by the delay, but the link's share range ended there.
+    await showAt(at(3, 15), at(2, 15), 24, false);
+    expect(screen.queryByText(/appears here/)).toBeNull();
   });
 });
 

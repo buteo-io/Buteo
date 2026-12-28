@@ -18,8 +18,6 @@ type Props = {
   ) => void;
   onDelete?: (id: string) => Promise<void> | void;
   onMediaClick?: (media: Media[], initialIdx: number) => void;
-  getMediaUrl?: (id: string) => string;
-  getThumbUrl?: (id: string) => string;
 };
 
 export function EntityDetailsModal({
@@ -29,11 +27,7 @@ export function EntityDetailsModal({
   onEdit,
   onDelete,
   onMediaClick,
-  getMediaUrl: customMediaUrl,
-  // A caller with its own media URLs but no thumbs gets its full-size URLs.
-  getThumbUrl = customMediaUrl ?? api.serveMediaThumb,
 }: Props) {
-  const getMediaUrl = customMediaUrl ?? api.serveMedia;
   const { t } = useTranslation();
 
   if (!state) return null;
@@ -255,12 +249,12 @@ export function EntityDetailsModal({
                 >
                   {m.media_type === "image" ? (
                     <img
-                      src={getThumbUrl(m.id)}
+                      src={api.serveMediaThumb(m.id)}
                       alt={m.filename_original}
                       loading="lazy"
                     />
                   ) : (
-                    <video src={getMediaUrl(m.id)} />
+                    <video src={api.serveMedia(m.id)} />
                   )}
                 </div>
               ))}

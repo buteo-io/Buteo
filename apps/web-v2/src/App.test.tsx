@@ -29,6 +29,7 @@ vi.mock("./components/MapView", () => ({
     devices?: Pin[];
     positions?: Pin[];
     cluster?: boolean;
+    onPosition?: (p: Pin) => void;
   }) => (
     <div
       data-testid="map"
@@ -40,7 +41,13 @@ vi.mock("./components/MapView", () => ({
       data-devices={p.devices?.length ?? 0}
       data-track={p.positions?.length ?? 0}
       data-cluster={String(!!p.cluster)}
-    />
+    >
+      {p.onPosition && p.positions?.length ? (
+        <button onClick={() => p.onPosition!(p.positions![0])}>
+          track point
+        </button>
+      ) : null}
+    </div>
   ),
 }));
 // Every picked photo is geotagged, with a Capture time.
@@ -259,6 +266,7 @@ function reply(method: string, path: string): [number, unknown] {
         ended_at: hoursAgo(24),
         blur_meters: 2000,
         delay_hours: 24,
+        ongoing: true,
         positions: [],
         places: [],
         overnight_spots: [],
@@ -377,6 +385,15 @@ describe("screens", () => {
     for (let k = 0; k < 3; k++)
       await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(screen.getByText("Open trip page")).toBeInTheDocument();
+  });
+
+  it("position details show no Created at row", async () => {
+    await show("/map?back=1&trip=t1&day=1");
+    for (let k = 0; k < 3; k++)
+      await act(() => new Promise((r) => setTimeout(r, 0)));
+    await click(screen.getByRole("button", { name: "track point" }));
+    expect(screen.getByText("Satellites")).toBeInTheDocument();
+    expect(screen.queryByText("Created at")).toBeNull();
   });
 
   it("map opens a trip from the Full screen link", async () => {

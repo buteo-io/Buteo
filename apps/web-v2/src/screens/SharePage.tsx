@@ -13,7 +13,7 @@ import { api, PublicShare } from "../api";
 import { Ridge, ScreenPhotos } from "../components/bits";
 import { Icon } from "../components/Icon";
 import { MapView } from "../components/MapView";
-import { heldBack, shareDays, shareLive, sharePositions } from "../lib/days";
+import { heldBack, shareDays, sharePositions } from "../lib/days";
 import { errorMessage } from "../lib/format";
 import { shotCaption } from "../lib/photos";
 import { cover as coverOf } from "../lib/look";
@@ -201,10 +201,9 @@ function SharePage({
       </div>
     );
 
-  const live = shareLive(data, now);
   const next = heldBack(data, now);
   const cover = shots.find((m) => m.media_type === "image");
-  const range = live
+  const range = data.ongoing
     ? t("trip.since", { date: fmtDay(data.started_at, i18n.language) })
     : `${fmtShort(data.started_at, i18n.language)} – ${fmtShort(data.ended_at!, i18n.language)}`;
   const hint = [
@@ -277,7 +276,7 @@ function SharePage({
           <div className="tl">
             <ScreenPhotos shots={shots}>
               <Timeline
-                trip={{ id: "", ended_at: live ? null : data.ended_at }}
+                trip={{ id: "", ended_at: data.ongoing ? null : data.ended_at }}
                 days={days}
                 positions={positions}
                 areaMeters={data.blur_meters}
