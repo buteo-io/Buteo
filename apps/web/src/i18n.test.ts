@@ -8,4 +8,10 @@ describe("i18n", () => {
     await i18n.changeLanguage("en");
     expect(document.documentElement.lang).toBe("en");
   });
+
+  it("declares the fallback when the browser language is unsupported", async () => {
+    await i18n.changeLanguage("fr-FR");
+    expect(document.documentElement.lang).toBe("en");
+    await i18n.changeLanguage("en");
+  });
 });
