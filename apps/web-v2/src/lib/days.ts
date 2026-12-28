@@ -262,29 +262,13 @@ export function shareDays(
   return out;
 }
 
-// The window end of an ongoing Trip trails the request by the delay; allow
-// for clock skew between server and browser.
-const SKEW_MS = 15 * 60e3;
-
-/** Whether a Share link's window still trails now, i.e. the Trip goes on (or
- *  ended within the delay). The API has no "ongoing" flag for visitors.
- *  shortcut: a Trip that ended less than the delay ago still counts as live
- *  (a "Day N appears" line for a day that never comes); add an ongoing flag
- *  to PublicShareOut if that bites. */
-export const shareLive = (
-  s: Pick<PublicShare, "ended_at" | "delay_hours">,
-  now: number,
-) =>
-  !s.ended_at ||
-  Date.parse(s.ended_at) + s.delay_hours * 3600e3 >= now - SKEW_MS;
-
 /** The day a Share link's delay holds back next: Day N and when it shows
  *  (ms). Null when nothing waits or that day hasn't begun yet. */
 export function heldBack(
-  s: Pick<PublicShare, "started_at" | "ended_at" | "delay_hours">,
+  s: Pick<PublicShare, "started_at" | "ended_at" | "delay_hours" | "ongoing">,
   now: number,
 ): { n: number; at: number } | null {
-  if (!s.delay_hours || !s.ended_at || !shareLive(s, now)) return null;
+  if (!s.delay_hours || !s.ended_at || !s.ongoing) return null;
   const n = dayNumber(s.started_at, s.ended_at) + 1;
   const begins = startDay(s.started_at);
   begins.setDate(begins.getDate() + n - 1);

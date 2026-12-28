@@ -41,6 +41,8 @@ from .schemas import UTCModel, media_order
 LINK_NOT_FOUND = "Share link not found or inactive"
 MAX_SHARE_POINTS = 20_000
 _UNLOCK_TTL = timedelta(days=7)
+# Days start at 04:00 local, so a photo after midnight stays on the evening's day. Mirrors DAY_START_H in web-v2.
+DAY_START = timedelta(hours=4)
 
 
 class PublicMediaOut(BaseModel):
@@ -58,7 +60,7 @@ def _public_media(m: Media, lon: float) -> PublicMediaOut:
         id=m.public_id,
         media_type=m.media_type,
         mime_type=m.mime_type,
-        taken_on=solar_date(m.taken_at or m.created_at, lon),
+        taken_on=solar_date((m.taken_at or m.created_at) - DAY_START, lon),
     )
 
 
@@ -103,6 +105,7 @@ class PublicShareOut(UTCModel):
     ended_at: datetime | None
     blur_meters: int
     delay_hours: int
+    ongoing: bool  # more track can still appear through this link
     positions: list[PublicPositionOut]
     places: list[PublicPlaceOut]
     overnight_spots: list[PublicOvernightSpotOut] = Field(default_factory=list)
@@ -117,8 +120,11 @@ def _degrade_coordinate(coord: float, meters: int, lat: float | None = None) -> 
     return round(coord / degrees) * degrees
 
 
-def _effective_share_window(link: ShareLink, now_utc: datetime) -> tuple[datetime, datetime]:
-    """Clamp effective share window to trip bounds + delay cutoff."""
+def _effective_share_window(link: ShareLink, now_utc: datetime) -> tuple[datetime, datetime, bool]:
+    """Clamp effective share window to trip bounds + delay cutoff.
+
+    The flag is true while the end still trails now - delay, i.e. neither the Trip end nor the share end cut it.
+    """
     trip = link.trip
     trip_start = trip.started_at
     trip_end = trip.ended_at or align_tz(now_utc, trip_start)
@@ -135,7 +141,9 @@ def _effective_share_window(link: ShareLink, now_utc: datetime) -> tuple[datetim
         cutoff = align_tz(now_utc - timedelta(hours=link.delay_hours), end)
         end = min(end, cutoff)
 
-    return start, end
+    live_end = align_tz(now_utc - timedelta(hours=link.delay_hours), trip_start)
+    ongoing = all(align_tz(b, live_end) > live_end for b in (trip.ended_at, link.share_ended_at) if b is not None)
+    return start, end, ongoing
 
 
 # --- password unlock cookie -------------------------------------------------
@@ -214,8 +222,7 @@ async def lookup(db: AsyncSession, token: str) -> ShareLink:
 
 
 def _view(db: AsyncSession, link: ShareLink) -> ShareView:
-    start, end = _effective_share_window(link, datetime.now(UTC))
-    return ShareView(db, link, start, end)
+    return ShareView(db, link, *_effective_share_window(link, datetime.now(UTC)))
 
 
 async def resolve(db: AsyncSession, token: str, request: Request) -> ShareView:
@@ -241,6 +248,7 @@ class ShareView:
     link: ShareLink
     start: datetime
     end: datetime
+    ongoing: bool
 
     def _blur(self, lon: float, lat: float) -> tuple[float, float]:
         meters = self.link.blur_meters
@@ -292,6 +300,7 @@ class ShareView:
             ended_at=self.end,
             blur_meters=self.link.blur_meters,
             delay_hours=self.link.delay_hours,
+            ongoing=self.ongoing,
             positions=await self.positions(),
             places=await self.places(),
             overnight_spots=await self.spots(),

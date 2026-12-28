@@ -239,27 +239,59 @@ async def test_share_db_rejects_malformed_or_unknown_tenant(token: str):
 async def test_media_day_order_and_delay_fields(account: Account):
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         ctx = await _seed(s, account)
-        place = ctx["places"]["sel"]  # lon 10.12345: +40 min solar
+        place = ctx["places"]["sel"]  # lon 10.12345: +40.5 min solar
         uploaded = await s.scalar(select(PlaceMedia).where(PlaceMedia.place_id == place.id))
-        uploaded.created_at = datetime(2026, 1, 3, 23, 30, tzinfo=UTC)  # no Capture time: upload time counts
-        captured = _media(PlaceMedia, "place_id", place.id, account.user_id)
-        captured.taken_at = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)  # captured earlier, uploaded later
-        s.add(captured)
+        uploaded.created_at = datetime(2026, 1, 4, 1, 20, tzinfo=UTC)  # no Capture time: upload time counts
+        night = _media(PlaceMedia, "place_id", place.id, account.user_id)
+        night.taken_at = datetime(2026, 1, 3, 1, 20, tzinfo=UTC)  # 02:00 local: still the evening's day
+        morning = _media(PlaceMedia, "place_id", place.id, account.user_id)
+        morning.taken_at = datetime(2026, 1, 2, 4, 20, tzinfo=UTC)  # 05:00 local: captured earlier, uploaded later
+        s.add_all([night, morning])
         await s.commit()
 
         view = await share_view.resolve(s, TOKEN, _request())
         [out] = await view.places()
         assert [(m.id, m.taken_on) for m in out.media] == [
-            (captured.public_id, date(2026, 1, 2)),
-            (uploaded.public_id, date(2026, 1, 4)),
+            (morning.public_id, date(2026, 1, 2)),
+            (night.public_id, date(2026, 1, 2)),
+            (uploaded.public_id, date(2026, 1, 3)),
         ]
         [spot_out] = await view.spots()
         spot = ctx["spots"]["old"]
         spot_media = await s.scalar(select(OvernightSpotMedia).where(OvernightSpotMedia.overnight_spot_id == spot.id))
-        assert [m.taken_on for m in spot_out.media] == [solar_date(spot_media.created_at, spot.lon)]
+        assert [m.taken_on for m in spot_out.media] == [
+            solar_date(spot_media.created_at - share_view.DAY_START, spot.lon)
+        ]
 
         page = await view.out()
         # ended_at is the clamped window end: the delay cutoff for an ongoing Trip
         cutoff = datetime.now(UTC) - timedelta(hours=72)
-        assert (page.delay_hours, page.ended_at) == (72, as_utc(view.end))
+        assert (page.delay_hours, page.ended_at, page.ongoing) == (72, as_utc(view.end), True)
         assert cutoff - timedelta(seconds=60) < page.ended_at <= cutoff
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("trip_ended_ago", "share_ended_ago", "ongoing"),
+    [
+        (None, None, True),
+        (None, timedelta(hours=100), False),  # share end before the delay cutoff
+        (None, timedelta(hours=10), True),  # share end after the cutoff: still to come
+        (timedelta(hours=100), None, False),
+        (timedelta(hours=10), None, True),  # ended within the delay: the last hours still come
+    ],
+    ids=["ongoing", "share_end_cuts", "share_end_later", "trip_ended", "trip_ended_within_delay"],
+)
+async def test_ongoing_flag(account: Account, trip_ended_ago, share_ended_ago, ongoing):
+    now = datetime.now(UTC)
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        share_ended_at = now - share_ended_ago if share_ended_ago else None
+        await _seed(s, account, share_ended_at=share_ended_at)
+        if trip_ended_ago:
+            trip = await s.scalar(select(Trip))
+            trip.ended_at = now - trip_ended_ago
+            await s.commit()
+            s.expire_all()  # reload ended_at as stored, like a fresh request
+        link = await s.scalar(select(ShareLink))
+        for view in (await share_view.resolve(s, TOKEN, _request()), await share_view.preview(s, link)):
+            assert (await view.out()).ongoing is ongoing

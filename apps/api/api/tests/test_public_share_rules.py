@@ -386,24 +386,24 @@ async def test_include_all_shares_places_added_later_under_the_same_rules(authed
 @pytest.mark.asyncio
 async def test_capture_time_is_owner_only(authed: httpx.AsyncClient, account: Account):
     ctx = await _setup(authed, account)
-    # 23:30 UTC at lon 10.12 (+40 min solar) is already the next local day.
+    # 03:30 UTC at lon 10.12 (+40 min solar) is 04:10 local Jan 2, just past the 04:00 day start.
     await _set(
         account,
         PlaceMedia,
         ctx["media"]["places:selected"],
-        taken_at=datetime(2026, 1, 1, 23, 30, tzinfo=UTC),
+        taken_at=datetime(2026, 1, 2, 3, 30, tzinfo=UTC),
         lat=12.3456,
         lon=65.4321,
     )
     [owner_media] = (await authed.get(f"/places/{ctx['places']['selected']}/media")).json()
-    assert owner_media["taken_at"] == "2026-01-01T23:30:00Z"
+    assert owner_media["taken_at"] == "2026-01-02T03:30:00Z"
 
     link = await _link(authed, ctx, delay_hours=72)
     r = await authed.get(f"/share/{link['token']}")
     [media] = r.json()["places"][0]["media"]
     assert media == {"id": media["id"], "media_type": "image", "mime_type": "image/jpeg", "taken_on": "2026-01-02"}
     media_text = json.dumps([r.json()["places"], r.json()["overnight_spots"]])  # positions carry their own times
-    for leak in ("2026-01-01", "23:30", "12.3456", "65.4321", "taken_at", "created_at"):
+    for leak in ("03:30", "04:10", "12.3456", "65.4321", "taken_at", "created_at"):
         assert leak not in media_text, leak
 
 
