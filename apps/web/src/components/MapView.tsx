@@ -543,7 +543,6 @@ export function MapView(props: Props) {
         areaMarker().setLngLat([a.lon, a.lat]).addTo(map),
       );
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [areas]);
 
   useEffect(() => {
