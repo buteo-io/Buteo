@@ -10,6 +10,7 @@ import type {
   PublicPlace,
   PublicShare,
   PublicSpot,
+  Trip,
 } from "../api";
 
 export type Day<P = Place, S = OvernightSpot> = {
@@ -278,4 +279,9 @@ export function heldBack(
   begins.setHours(DAY_START_H);
   if (+begins > now) return null;
   return { n, at: +begins + s.delay_hours * 3600e3 };
+}
+
+/** Days of a trip with the same 04:00 cut as the trip page's timeline. */
+export function tripDays(t: Trip): number {
+  return dayNumber(t.started_at, t.ended_at ?? new Date().toISOString());
 }

@@ -6,9 +6,8 @@ import { useUi } from "../ui";
 import { Choice, Flow, Step } from "../components/Flow";
 import { Icon } from "../components/Icon";
 import { navigate } from "../lib/router";
-import { setShareDraft } from "../screens/ShareEdit";
-import { SharePreview } from "../screens/SharePage";
-import { shareUrl } from "../screens/ShareLinks";
+import { SharePreview } from "../components/SharePreview";
+import { setShareDraft, shareUrl } from "../lib/share";
 
 type D = {
   who: "family" | "friends" | "everyone";

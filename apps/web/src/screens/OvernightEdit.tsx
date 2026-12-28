@@ -2,9 +2,9 @@ import { errorMessage } from "../lib/format";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useUi } from "../ui";
-import { SubHeader } from "../components/bits";
+import { SubHeader } from "../components/nav";
 import { back } from "../lib/router";
-import { useSpot } from "./OvernightPage";
+import { useSpot } from "../hooks/useSpot";
 
 export function OvernightEdit({ tripId, id }: { tripId: string; id: string }) {
   const { t } = useTranslation();

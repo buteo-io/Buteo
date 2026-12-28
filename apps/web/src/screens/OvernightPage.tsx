@@ -2,20 +2,14 @@ import { useTranslation } from "react-i18next";
 import { api, Media, OvernightSpot } from "../api";
 import { useData } from "../data";
 import { useUi } from "../ui";
-import { useOvernightSpots } from "../hooks/useOvernightSpots";
-import { BackButton, PhotoStrip } from "../components/bits";
+import { BackButton } from "../components/nav";
+import { PhotoStrip } from "../components/photos";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { navigate } from "../lib/router";
 import { fmtDateTime, fmtDay } from "../lib/time";
-import { useAddMedia } from "./PlacePage";
-
-/** One Overnight spot; the API lists them per trip only. */
-export function useSpot(tripId: string, id: string) {
-  const { fail } = useUi();
-  const spots = useOvernightSpots(tripId, fail);
-  return { spots, spot: spots.data.find((s) => s.id === id) };
-}
+import { useAddMedia } from "../hooks/useAddMedia";
+import { useSpot } from "../hooks/useSpot";
 
 export function OvernightPage({ tripId, id }: { tripId: string; id: string }) {
   const { t, i18n } = useTranslation();

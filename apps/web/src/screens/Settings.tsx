@@ -4,10 +4,10 @@ import { LANGUAGES } from "../i18n";
 import { useData } from "../data";
 import { useUi } from "../ui";
 import { ApiNotReady } from "../components/ApiNotReady";
-import { SubHeader } from "../components/bits";
+import { SubHeader } from "../components/nav";
 import { Icon } from "../components/Icon";
 import { Theme } from "../hooks/useTheme";
-import { useSignOut } from "./Me";
+import { useSignOut } from "../hooks/useSignOut";
 
 export function Settings() {
   const { t, i18n } = useTranslation();

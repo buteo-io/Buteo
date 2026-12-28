@@ -24,7 +24,7 @@ import i18n from "../i18n";
 import { App } from "../App";
 import { UiProvider } from "../ui";
 import { navigate } from "../lib/router";
-import { SharePreview } from "./SharePage";
+import { SharePreview } from "../components/SharePreview";
 
 // Local wall-clock time, so the tests pass in any time zone.
 const at = (d: number, h: number) => new Date(2026, 11, d, h).toISOString();

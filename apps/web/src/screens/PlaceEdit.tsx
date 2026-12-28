@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Place } from "../api";
 import { useData } from "../data";
 import { useUi } from "../ui";
-import { SubHeader } from "../components/bits";
+import { SubHeader } from "../components/nav";
 import { TripPicker } from "../components/TripPicker";
 import { CATEGORIES, catLook } from "../lib/look";
 import { back } from "../lib/router";

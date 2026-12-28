@@ -64,7 +64,7 @@ vi.mock("exifr", () => ({
 import i18n from "./i18n";
 import { AuthProvider } from "./auth";
 import { Root } from "./App";
-import { shareUrl } from "./screens/ShareLinks";
+import { shareUrl } from "./lib/share";
 import { navigate } from "./lib/router";
 
 const hoursAgo = (h: number) =>

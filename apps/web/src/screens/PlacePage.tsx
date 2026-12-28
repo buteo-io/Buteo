@@ -1,38 +1,14 @@
-import { errorMessage } from "../lib/format";
 import { useTranslation } from "react-i18next";
 import { api, Media, Place } from "../api";
 import { useData } from "../data";
 import { useUi } from "../ui";
-import { BackButton, MenuRow, PhotoStrip, pickFiles } from "../components/bits";
+import { BackButton, MenuRow } from "../components/nav";
+import { PhotoStrip } from "../components/photos";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { catLook } from "../lib/look";
 import { navigate } from "../lib/router";
-
-/** Uploads picked files one by one to a Place or an Overnight spot. */
-export function useAddMedia(
-  upload: (file: File) => Promise<Media>,
-  after: (added: Media[]) => void,
-) {
-  const { t } = useTranslation();
-  const { toast, fail } = useUi();
-  return async () => {
-    const files = await pickFiles("image/*,video/*", true);
-    const added: Media[] = [];
-    for (const [i, f] of files.entries()) {
-      toast(t("media.uploading", { n: i + 1, m: files.length }));
-      try {
-        added.push(await upload(f));
-      } catch (e: unknown) {
-        fail(`${f.name}: ${errorMessage(e)}`);
-      }
-    }
-    if (added.length) {
-      after(added);
-      toast(t("media.added", { count: added.length }));
-    }
-  };
-}
+import { useAddMedia } from "../hooks/useAddMedia";
 
 export function useDeletePlace() {
   const { t } = useTranslation();

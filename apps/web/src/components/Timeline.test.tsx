@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import type { OvernightSpot, Place, Position } from "../api";
 import type { Day } from "../lib/days";
 
-vi.mock("../components/MapView", () => ({
+vi.mock("./MapView", () => ({
   MapView: (p: {
     highlight?: Position[];
     places?: Place[];
@@ -24,7 +24,8 @@ vi.mock("../components/MapView", () => ({
 }));
 
 import "../i18n";
-import { around, Timeline } from "./TripPage";
+import { around } from "../lib/geo";
+import { Timeline } from "./Timeline";
 
 const pos = (id: number): Position => ({
   id,
