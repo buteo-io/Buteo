@@ -263,7 +263,9 @@ export function shareDays(
 }
 
 /** The day a Share link's delay holds back next: Day N and when it shows
- *  (ms). Null when nothing waits or that day hasn't begun yet. */
+ *  (ms). Null when nothing waits or that day hasn't begun yet.
+ *  shortcut: a Trip that ended within the delay is still `ongoing`, so this can
+ *  name a day that never comes; telling it apart would leak the Trip's end. */
 export function heldBack(
   s: Pick<PublicShare, "started_at" | "ended_at" | "delay_hours" | "ongoing">,
   now: number,
