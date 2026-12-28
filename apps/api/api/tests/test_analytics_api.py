@@ -52,7 +52,7 @@ async def test_export_gpx_attachment(
     assert "<gpx" in r.text
 
 
-async def test_analytics_404_other_user(
+async def test_export_gpx_404_other_user(
     other_authed: httpx.AsyncClient,
     account: Account,
 ):
@@ -60,7 +60,7 @@ async def test_analytics_404_other_user(
     assert r.status_code == 404
 
 
-async def test_analytics_404_unknown_device(authed: httpx.AsyncClient):
+async def test_export_gpx_404_unknown_device(authed: httpx.AsyncClient):
     r = await authed.get(f"/devices/dev{uuid.uuid4()}/export.gpx")
     assert r.status_code == 404
 

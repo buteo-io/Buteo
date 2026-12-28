@@ -39,14 +39,13 @@ class OvernightStop:
 
 # --- detection -------------------------------------------------------------
 
-# A "stop" is a window of >= STOP_MIN_S where positions stay within STOP_RADIUS_M.
-STOP_RADIUS_M = 80.0
-OVERNIGHT_RADIUS_M = 250.0  # looser: GPS drifts more over a whole night
-STOP_MIN_S = 8 * 60  # 8 min: end of trip
+# A "stop" is a window of >= STOP_MIN_S where positions stay within a radius.
+OVERNIGHT_RADIUS_M = 250.0  # GPS drifts over a whole night
+STOP_MIN_S = 8 * 60
 OVERNIGHT_MIN_S = 4 * 3600  # 4h sitting still anywhere counts as overnight stop
 
 
-def _segment_stops(positions: Sequence[Position], radius_m: float = STOP_RADIUS_M) -> list[tuple[int, int]]:
+def _segment_stops(positions: Sequence[Position], radius_m: float) -> list[tuple[int, int]]:
     """Return (start_idx, end_idx_inclusive) for stationary windows."""
     if len(positions) < 2:
         return []

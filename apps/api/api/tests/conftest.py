@@ -286,4 +286,6 @@ async def place_media(client: httpx.AsyncClient, place_id: str) -> list[dict]:
     """Media of one Place, as ``GET /places`` returns it."""
     r = await client.get("/places")
     assert r.status_code == 200, r.text
-    return next(p for p in r.json() if p["id"] == place_id)["media"]
+    place = next((p for p in r.json() if p["id"] == place_id), None)
+    assert place, place_id
+    return place["media"]
