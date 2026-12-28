@@ -4,7 +4,7 @@ import LanguageDetector from "i18next-browser-languagedetector";
 import en from "./locales/en.json";
 import de from "./locales/de.json";
 
-// Same detection and storage key as the old UI: the language follows the user.
+// Same detection and storage key as the old UI, so saved choices carry over.
 i18n
   .use(LanguageDetector)
   .use(initReactI18next)

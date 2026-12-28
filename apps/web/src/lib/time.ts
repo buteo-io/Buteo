@@ -17,7 +17,7 @@ const dayBounds = (offset: number): Range => {
   return { from: toLocalInput(start), to: toLocalInput(end) };
 };
 
-// The same presets as the old UI's trip modal.
+// Trip date-range presets.
 export const presets = {
   today: () => dayBounds(0),
   yesterday: () => dayBounds(-1),
@@ -76,6 +76,6 @@ export function ago(iso: string, lang: string): string {
   return rtf.format(Math.round(s / 86400), "day");
 }
 
-/** A device counts as live when its last fix is under 2 h old (as in the old UI). */
+/** A device counts as live when its last fix is under 2 h old. */
 export const isLive = (iso: string | null | undefined) =>
   !!iso && Date.now() - Date.parse(iso) < 2 * 3600 * 1000;

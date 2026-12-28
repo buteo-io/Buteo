@@ -1,4 +1,4 @@
-// maplibre-gl map with the old UI's style and tile source. Declarative: the
+// maplibre-gl map with an OSM raster tile source. Declarative: the
 // track, pins and device follow the props; taps call back.
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -327,7 +327,7 @@ export function MapView(props: Props) {
           id: "dots",
           type: "circle",
           source: "dots",
-          // As in the old UI: a white rim turns a zoomed-out track white.
+          // A white rim turns a zoomed-out track white.
           paint: {
             "circle-radius": 2,
             "circle-color": ["get", "color"],

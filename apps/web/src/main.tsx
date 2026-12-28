@@ -10,7 +10,7 @@ import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/fraunces";
 import "./styles.css";
 
-// No service worker here: the old UI's worker owns scope "/".
+// No service worker: public/sw.js only removes the old UI's one.
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />

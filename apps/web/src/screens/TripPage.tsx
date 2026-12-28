@@ -96,7 +96,7 @@ export function useTripDetail(tripId: string | null) {
     if (!tripId || !span) return;
     let live = true;
     setPositions(null);
-    // Like the old UI: refresh the trip's Overnight spots whenever it is opened.
+    // Refresh the trip's Overnight spots whenever it is opened.
     api
       .detectTripOvernightSpots(tripId)
       .then((d) => {

@@ -122,7 +122,7 @@ export function ShareEdit({
             ? []
             : f.overnight_spot_ids,
     };
-    // Old UI rules: a new password replaces, blank keeps, switching off removes.
+    // A new password replaces, blank keeps, switching off removes.
     if (f.usePw && f.password) body.password = f.password;
     else if (!f.usePw && link?.has_password) body.password = "";
     setSaving(true);

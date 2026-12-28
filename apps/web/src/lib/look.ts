@@ -32,7 +32,7 @@ export function cover(id: string): string {
   return COVERS[h % COVERS.length];
 }
 
-// Track colours: the same buckets as the old UI.
+// Track colour modes and their buckets.
 export type ColorMode = "none" | "weekday" | "speed" | "altitude";
 // Sun Gold, a bit deeper so the track reads on light and dark maps.
 export const NEUTRAL = "#c98e2b";
