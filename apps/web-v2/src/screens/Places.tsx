@@ -4,6 +4,8 @@ import { useUi } from "../ui";
 import { useOvernightSpots } from "../hooks/useOvernightSpots";
 import { SubHeader } from "../components/bits";
 import { Icon } from "../components/Icon";
+import { Sheet } from "../components/Sheet";
+import { TripPicker } from "../components/TripPicker";
 import { NewPlaceFlow } from "../flows/NewPlaceFlow";
 import { catLook } from "../lib/look";
 import { navigate, query, useLocation } from "../lib/router";
@@ -12,13 +14,33 @@ export function Places() {
   const { t } = useTranslation();
   const { places, trips } = useData();
   const { open, fail } = useUi();
-  const tripId = query(useLocation()).get("trip");
+  // ?trip=<id> shows one Trip's Places, ?trip=none the Places without a Trip.
+  const tripFilter = query(useLocation()).get("trip");
+  const tripId = tripFilter && tripFilter !== "none" ? tripFilter : null;
   const spots = useOvernightSpots(tripId, fail);
-  const list = places.data.filter(
-    (p) => !tripId || p.trip_ids.includes(tripId),
-  );
-  const filter = (id: string | null) =>
-    navigate(id ? `/places?trip=${id}` : "/places", true);
+  const loose = places.data.filter((p) => p.trip_ids.length === 0);
+  const list =
+    tripFilter === "none"
+      ? loose
+      : places.data.filter((p) => !tripId || p.trip_ids.includes(tripId));
+  const tripName = (id: string) =>
+    trips.data.find((x) => x.id === id)?.name ?? "…";
+  const filter = (v: string | null) =>
+    navigate(v ? `/places?trip=${v}` : "/places", true);
+  const pickTrip = () =>
+    open((close) => (
+      <Sheet onClose={close}>
+        <h2>{t("places.pickTrip")}</h2>
+        <TripPicker
+          trips={trips.data}
+          selected={tripId ? [tripId] : []}
+          onChange={([id]) => {
+            close();
+            filter(id);
+          }}
+        />
+      </Sheet>
+    ));
 
   return (
     <section className="screen">
@@ -27,7 +49,10 @@ export function Places() {
           className="link"
           onClick={() =>
             open((c) => (
-              <NewPlaceFlow onClose={c} tripId={tripId ?? undefined} />
+              <NewPlaceFlow
+                onClose={c}
+                tripId={tripFilter === "none" ? null : (tripId ?? undefined)}
+              />
             ))
           }
         >
@@ -37,20 +62,25 @@ export function Places() {
       <h1 className="title mb">{t("places.title")}</h1>
       <div className="chips">
         <button
-          className={`chip ${tripId ? "" : "on"}`}
+          className={`chip ${tripFilter ? "" : "on"}`}
           onClick={() => filter(null)}
         >
-          {t("places.all")}
+          {t("places.all")} {places.data.length}
         </button>
-        {trips.data.map((x) => (
-          <button
-            key={x.id}
-            className={`chip ${tripId === x.id ? "on" : ""}`}
-            onClick={() => filter(x.id)}
-          >
-            {x.name}
-          </button>
-        ))}
+        <button
+          className={`chip ${tripFilter === "none" ? "on" : ""}`}
+          onClick={() => filter("none")}
+        >
+          {t("places.noTrips")} {loose.length}
+        </button>
+        <button
+          className={`chip pick ${tripId ? "on" : ""}`}
+          onClick={pickTrip}
+        >
+          <Icon name="trips" />{" "}
+          {tripId ? tripName(tripId) : t("places.tripFilter")}{" "}
+          <Icon name="down" />
+        </button>
       </div>
       <div className="group">
         {list.map((p) => {
@@ -68,7 +98,10 @@ export function Places() {
                 <b>{p.name}</b>
                 <span>
                   {t(`places.categories.${p.place_category}`)} ·{" "}
-                  {t("trip.photos", { count: p.media?.length ?? 0 })}
+                  {p.trip_ids.length
+                    ? p.trip_ids.map(tripName).join(", ")
+                    : t("places.noTrips")}{" "}
+                  · {t("trip.photos", { count: p.media?.length ?? 0 })}
                 </span>
               </span>
               <span className="chev">
@@ -79,7 +112,11 @@ export function Places() {
         })}
         {!places.loading && list.length === 0 && (
           <div className="row muted">
-            {tripId ? t("places.noneInTrip") : t("places.none")}
+            {tripFilter === "none"
+              ? t("places.noneLoose")
+              : tripId
+                ? t("places.noneInTrip")
+                : t("places.none")}
           </div>
         )}
       </div>

@@ -330,6 +330,10 @@
     "deleteTitle": "Delete {{name}}?",
     "deleteText": "The Place and its photos are removed from all trips.",
     "deleted": "Deleted “{{name}}”",
+    "tripFilter": "Trip…",
+    "pickTrip": "Places of a trip",
+    "noneLoose": "Every Place is in a trip.",
+    "addToTrip": "Add to a trip",
     "categories": {
       "POI": "POI",
       "Drinking Water": "Drinking Water",
@@ -351,7 +355,7 @@
     "namePh": "Lake view",
     "kind": "What kind?",
     "trips": "Which trips?",
-    "tripsSub": "A Place can belong to several trips.",
+    "tripsSub": "Optional – a Place can be in none, one or several trips.",
     "where": "Where is it?",
     "here": "Where the device is now",
     "pick": "Pick on the map",
@@ -514,6 +518,15 @@
     "concept": "Concept",
     "text": "An album of the trip, made by Buteo: days, highlights and map snippets you can share.",
     "missing": "Stories need an API that builds and stores them."
+  },
+  "picker": {
+    "noneYet": "Not in a trip yet – that’s fine.",
+    "search_one": "Search {{count}} trip",
+    "search_other": "Search {{count}} trips",
+    "searchLabel": "Search trips",
+    "list": "Trips",
+    "noMatch": "No trip matches.",
+    "remove": "Remove {{name}}"
   },
   "viewer": {
     "title": "Photo viewer",

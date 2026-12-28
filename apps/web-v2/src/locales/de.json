@@ -330,6 +330,10 @@
     "deleteTitle": "{{name}} löschen?",
     "deleteText": "Der Ort und seine Fotos werden aus allen Reisen entfernt.",
     "deleted": "„{{name}}“ gelöscht",
+    "tripFilter": "Reise…",
+    "pickTrip": "Orte einer Reise",
+    "noneLoose": "Jeder Ort ist in einer Reise.",
+    "addToTrip": "Zu einer Reise hinzufügen",
     "categories": {
       "POI": "POI",
       "Drinking Water": "Trinkwasser",
@@ -351,7 +355,7 @@
     "namePh": "Blick auf den See",
     "kind": "Welche Art?",
     "trips": "Welche Reisen?",
-    "tripsSub": "Ein Ort kann zu mehreren Reisen gehören.",
+    "tripsSub": "Optional – ein Ort kann in keiner, einer oder mehreren Reisen sein.",
     "where": "Wo ist er?",
     "here": "Wo das Gerät gerade ist",
     "pick": "Auf der Karte wählen",
@@ -514,6 +518,15 @@
     "concept": "Konzept",
     "text": "Ein Album der Reise, von Buteo gemacht: Tage, Höhepunkte und Kartenausschnitte zum Teilen.",
     "missing": "Stories brauchen eine API, die sie erstellt und speichert."
+  },
+  "picker": {
+    "noneYet": "Noch in keiner Reise – das ist in Ordnung.",
+    "search_one": "{{count}} Reise durchsuchen",
+    "search_other": "{{count}} Reisen durchsuchen",
+    "searchLabel": "Reisen durchsuchen",
+    "list": "Reisen",
+    "noMatch": "Keine Reise passt.",
+    "remove": "{{name}} entfernen"
   },
   "viewer": {
     "title": "Fotoansicht",

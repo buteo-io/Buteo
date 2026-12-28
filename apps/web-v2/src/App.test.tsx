@@ -1,7 +1,14 @@
 // Smoke tests: every main screen, the Login screen and the wizards render
 // against a fake API (fetch stub, real api.ts) and the main buttons work.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type {
   Media,
   OvernightSpot,
@@ -68,6 +75,14 @@ const place: Place = {
   trip_ids: ["t1"],
   media: [media],
 };
+const loose: Place = {
+  ...place,
+  id: "p2",
+  name: "Bench",
+  notes: null,
+  trip_ids: [],
+  media: [],
+};
 const spot: OvernightSpot = {
   id: "s1",
   trip_id: "t1",
@@ -109,6 +124,7 @@ const positions: Position[] = [0, 1, 2, 3].map((i) => ({
 let loggedIn = true;
 let morePlaces: Place[] = [];
 const calls: string[] = [];
+const sent: Record<string, unknown> = {};
 const unknown: string[] = [];
 
 function reply(method: string, path: string): [number, unknown] {
@@ -171,7 +187,8 @@ function reply(method: string, path: string): [number, unknown] {
       },
     ];
   if (/^\/trips\/t\d\/overnight-spots$/.test(p)) return [200, [spot]];
-  if (p === "/places") return [200, [place, ...morePlaces]];
+  if (p === "/places") return [200, [place, loose, ...morePlaces]];
+  if (p === "/places/p1" && method === "PATCH") return [200, place];
   if (p === "/places/p1/media" || p === "/overnight-spots/s1/media")
     return [200, p.startsWith("/places") ? [media] : []];
   if (p === "/share-links" && method === "GET") return [200, [link]];
@@ -185,6 +202,7 @@ beforeEach(async () => {
   loggedIn = true;
   morePlaces = [];
   calls.length = 0;
+  for (const k in sent) delete sent[k];
   unknown.length = 0;
   await i18n.changeLanguage("en");
   vi.stubGlobal(
@@ -193,6 +211,8 @@ beforeEach(async () => {
       const method = init?.method ?? "GET";
       const path = url.replace(/^\/api/, "");
       calls.push(`${method} ${path}`);
+      if (typeof init?.body === "string")
+        sent[`${method} ${path}`] = JSON.parse(init.body);
       const [status, body] = reply(method, path);
       return new Response(body === null ? null : JSON.stringify(body), {
         status,
@@ -389,6 +409,60 @@ describe("wizards", () => {
     await click(dialog().getByRole("button", { name: "Get started" }));
     await click(dialog().getByRole("button", { name: /A phone/ }));
     expect(dialog().getByText("API not ready yet.")).toBeInTheDocument();
+  });
+});
+
+describe("Places and the Trip picker", () => {
+  it.each([
+    [["Remove Norway"], []],
+    [["Remove Norway", "Alps"], ["t2"]],
+    [["Alps"], ["t1", "t2"]],
+  ])("Place edit %j saves trip_ids %j", async (taps, ids) => {
+    await show("/places/p1/edit");
+    for (const name of taps)
+      await click(
+        name.startsWith("Remove")
+          ? screen.getByRole("button", { name })
+          : screen.getByRole("checkbox", { name: new RegExp(name) }),
+      );
+    await click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(sent["PATCH /places/p1"]).toMatchObject({ trip_ids: ids }),
+    );
+  });
+
+  it("Places filter: Not in a trip, then one Trip", async () => {
+    await show("/places");
+    expect(screen.getByText("Lake")).toBeInTheDocument();
+    await click(screen.getByRole("button", { name: "Not in a trip 1" }));
+    expect(window.location.search).toBe("?trip=none");
+    expect(screen.getByText("Bench")).toBeInTheDocument();
+    expect(screen.queryByText("Lake")).toBeNull();
+    await click(screen.getByRole("button", { name: /Trip…/ }));
+    await click(dialog().getByRole("radio", { name: /Alps/ }));
+    expect(window.location.search).toBe("?trip=t2");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("No Places in this trip yet.")).toBeInTheDocument();
+  });
+
+  it("New Place from 'Not in a trip' starts without a Trip", async () => {
+    await show("/places?trip=none");
+    await click(screen.getByRole("button", { name: /New/ }));
+    fireEvent.change(dialog().getByPlaceholderText("Lake view"), {
+      target: { value: "View" },
+    });
+    await click(dialog().getByRole("button", { name: "Continue" }));
+    await click(dialog().getByRole("button", { name: /Camping/ }));
+    expect(
+      dialog().getByText("Not in a trip yet – that’s fine."),
+    ).toBeInTheDocument();
+  });
+
+  it("a Place without a Trip offers to add one", async () => {
+    await show("/places/p2");
+    expect(screen.getByText(/Not in a trip/)).toBeInTheDocument();
+    await click(screen.getByRole("button", { name: "Add to a trip" }));
+    expect(window.location.pathname).toMatch(/\/places\/p2\/edit$/);
   });
 });
 

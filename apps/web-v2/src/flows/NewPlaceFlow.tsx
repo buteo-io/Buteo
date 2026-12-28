@@ -3,10 +3,10 @@ import { useTranslation } from "react-i18next";
 import { api } from "../api";
 import { useCurrentTrip, useData } from "../data";
 import { useUi } from "../ui";
-import { Check, Choice, Flow, Step } from "../components/Flow";
+import { Choice, Flow, Step } from "../components/Flow";
+import { TripPicker } from "../components/TripPicker";
 import { Category, CATEGORIES, catLook } from "../lib/look";
 import { navigate } from "../lib/router";
-import { tripRange } from "../lib/time";
 
 type D = { name: string; category: Category; trips: string[] };
 
@@ -14,14 +14,15 @@ export function NewPlaceFlow({
   tripId,
   onClose,
 }: {
-  tripId?: string;
+  /** Pre-selected Trip; null starts without one, unset uses the current Trip. */
+  tripId?: string | null;
   onClose: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { trips, places, device, setMap } = useData();
   const { toast, fail } = useUi();
   const current = useCurrentTrip();
-  const initialTrip = tripId ?? current?.id;
+  const initialTrip = tripId === undefined ? current?.id : tripId;
 
   const create = async (d: D, lon: number, lat: number) => {
     const created = await places.create({
@@ -80,23 +81,12 @@ export function NewPlaceFlow({
       title: t("newPlace.trips"),
       sub: t("newPlace.tripsSub"),
       body: (
-        <div className="group">
-          {trips.data.map((x) => (
-            <Check
-              key={x.id}
-              on={d.trips.includes(x.id)}
-              onClick={() =>
-                set({
-                  trips: d.trips.includes(x.id)
-                    ? d.trips.filter((y) => y !== x.id)
-                    : [...d.trips, x.id],
-                })
-              }
-              label={x.name}
-              sub={tripRange(x, i18n.language) ?? t("trip.ongoing")}
-            />
-          ))}
-        </div>
+        <TripPicker
+          multi
+          trips={trips.data}
+          selected={d.trips}
+          onChange={(ids) => set({ trips: ids })}
+        />
       ),
       cta: t("flow.continue"),
     }),
