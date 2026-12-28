@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core import analytics
 from tracker_core.queries import iter_positions
 from tracker_core.store.models import Position, Trip, TripSummary
-from tracker_core.timeutil import align_tz, as_utc
+from tracker_core.timeutil import align_tz, as_utc, trip_end
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ async def fresh_summaries(db: AsyncSession, trips: Sequence[Trip]) -> dict[int, 
     if not trips:
         return {}
     now = align_tz(datetime.now(tz=UTC), trips[0].started_at)
-    ends = {t.id: t.ended_at or now for t in trips}
+    ends = {t.id: trip_end(t, now) for t in trips}
     fingerprints = await _fingerprints(db, trips, now)
     stored = {s.trip_id: s for s in (await db.scalars(select(TripSummary).where(TripSummary.trip_id.in_(ends)))).all()}
 
@@ -89,7 +89,7 @@ async def fresh_summaries(db: AsyncSession, trips: Sequence[Trip]) -> dict[int, 
 
 async def _fingerprints(db: AsyncSession, trips: Sequence[Trip], now: datetime) -> dict[int, str]:
     """One grouped query over all ``trips``, served by ``ix_positions_device_time_id``."""
-    end = func.coalesce(Trip.ended_at, literal(now, Trip.ended_at.type))
+    end = func.coalesce(Trip.ended_at, literal(now, Trip.ended_at.type))  # SQL twin of timeutil.trip_end
     rows = await db.execute(
         select(Trip.id, func.count(Position.id), func.max(Position.id))
         .select_from(Trip)

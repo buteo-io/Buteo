@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
-from tracker_core.timeutil import DAY_START, align_tz, as_utc, nights_spanned, solar_date, solar_offset
+from tracker_core.timeutil import DAY_START, align_tz, as_utc, nights_spanned, solar_date, solar_offset, trip_end
 
 PLUS_2 = timezone(timedelta(hours=2))
 
@@ -64,6 +65,26 @@ def test_align_tz(dt, reference, expected):
 )
 def test_solar_date(at, lon, expected):
     assert solar_date(at, lon) == expected
+
+
+ENDED_AT = datetime(2025, 6, 3, 8, 0)
+NOW_AWARE = datetime(2025, 6, 2, 12, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("started_at", "ended_at", "now", "expected"),
+    [
+        (NAIVE, ENDED_AT, NOW_AWARE, ENDED_AT),  # ended: now is ignored
+        (NAIVE, None, NOW_AWARE, datetime(2025, 6, 2, 12, 0)),  # ongoing, SQLite: now made naive UTC
+        (AWARE, None, NOW_AWARE, NOW_AWARE),  # ongoing, Postgres: now kept aware
+        (AWARE, None, datetime(2025, 6, 2, 12, 0), NOW_AWARE),  # naive now gets UTC
+    ],
+    ids=["ended", "ongoing_naive_trip", "ongoing_aware_trip", "naive_now"],
+)
+def test_trip_end(started_at, ended_at, now, expected):
+    result = trip_end(SimpleNamespace(started_at=started_at, ended_at=ended_at), now)
+    assert result == expected
+    assert result.tzinfo == expected.tzinfo
 
 
 def test_solar_offset():

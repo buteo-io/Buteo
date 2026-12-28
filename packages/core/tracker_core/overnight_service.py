@@ -22,7 +22,7 @@ from tracker_core.store.models import (
 
 from . import analytics
 from .queries import positions_in_window_capped
-from .timeutil import align_tz, as_utc, nights_spanned
+from .timeutil import as_utc, nights_spanned, trip_end
 
 logger = logging.getLogger(__name__)
 
@@ -136,8 +136,7 @@ async def detect_and_persist_overnights(
     Cooldown applies only to ongoing trips.
     """
     now = datetime.now(tz=UTC)
-    # SQLite returns naive datetimes: match the stored values' awareness before comparing.
-    scan_end = trip.ended_at if trip.ended_at is not None else align_tz(now, trip.started_at)
+    scan_end = trip_end(trip, now)
 
     latest_trip_position_time = await db.scalar(
         select(func.max(Position.time_id)).where(

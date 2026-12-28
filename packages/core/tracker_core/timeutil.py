@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from tracker_core.store.models import Trip
 
 # Days start at 04:00 local, so a photo after midnight stays on the evening's day.
 # Mirrored by DAY_START_H in apps/web/src/lib/days.ts.
@@ -31,6 +35,11 @@ def nights_spanned(start: datetime, end: datetime, lon: float) -> int:
         nights += 1
         cursor += timedelta(days=1)
     return nights
+
+
+def trip_end(trip: Trip, now: datetime) -> datetime:
+    """The Trip's end, or ``now`` while ongoing, with ``now`` matched to the stored awareness (SQLite: naive)."""
+    return trip.ended_at if trip.ended_at is not None else align_tz(now, trip.started_at)
 
 
 def as_utc(dt: datetime | None) -> datetime | None:
