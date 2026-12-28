@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -11,21 +10,11 @@ from sqlalchemy import select
 from tracker_core.store.models import ShareLink, Trip, User
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
-from . import test_public_share_media as _share_media
+from . import helpers
 from .conftest import Account
+from .helpers import _link
 
-account = _share_media.account  # tenant id without underscores, so share tokens resolve
-
-
-async def _link(authed: httpx.AsyncClient, account: Account) -> dict:
-    r = await authed.post(
-        "/trips",
-        json={"device_id": str(account.device_pid), "name": "T", "started_at": datetime.now(UTC).isoformat()},
-    )
-    assert r.status_code == 200, r.text
-    r = await authed.post("/share-links", json={"trip_id": r.json()["id"], "name": "L", "delay_hours": 0})
-    assert r.status_code == 201, r.text
-    return r.json()
+account = helpers.account  # pytest fixture; tenant id without underscores, so share tokens resolve
 
 
 async def _foreign_link_id(account: Account) -> str:

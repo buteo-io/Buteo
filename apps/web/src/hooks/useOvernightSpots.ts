@@ -8,7 +8,7 @@ export function useOvernightSpots(
   tripId: string | null,
   onError?: (msg: string) => void,
 ) {
-  const { data, reload } = useResource(
+  const { data, loading, reload } = useResource(
     tripId,
     () => api.tripOvernightSpots(tripId!),
     { initial: [] as OvernightSpot[], onError },
@@ -23,7 +23,10 @@ export function useOvernightSpots(
     [reload],
   );
 
-  return useMemo(() => ({ data, reload, update }), [data, reload, update]);
+  return useMemo(
+    () => ({ data, loading, reload, update }),
+    [data, loading, reload, update],
+  );
 }
 
 /** Overnight spots of every trip, in one request. Loads each time `enabled`

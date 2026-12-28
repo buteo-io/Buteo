@@ -14,7 +14,7 @@ from sqlalchemy import text
 from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
-from .test_share_link_migration import _cfg
+from .helpers import _cfg
 
 _INDEX_SQL = "SELECT sql FROM sqlite_master WHERE type='index' AND name='ux_trips_one_ongoing_per_device'"
 

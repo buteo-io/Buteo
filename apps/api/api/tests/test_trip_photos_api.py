@@ -10,7 +10,6 @@ Each request is all-or-nothing: a failure leaves no Place, media row or file beh
 from __future__ import annotations
 
 import hashlib
-import shutil
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,7 +26,7 @@ from tracker_core.store.models import Place, PlaceMedia
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account, place_media
-from .test_media_cleaning import _jpeg, _row
+from .helpers import MOV, _jpeg, _row, needs_ffmpeg
 
 pytestmark = pytest.mark.asyncio
 
@@ -278,10 +277,6 @@ async def test_rejects_photo_without_gps(authed, account, data_dir, lat, lon):
     assert r.status_code == 422
     assert await _counts(account) == (0, 0)
     assert list(data_dir.glob("uploads/*/*")) == []
-
-
-MOV = (Path(__file__).parent / "fixtures" / "iphone-location.mov").read_bytes()  # at LAT, LON
-needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
 
 
 async def _post_video(authed: httpx.AsyncClient, trip_id: str, content: bytes) -> httpx.Response:

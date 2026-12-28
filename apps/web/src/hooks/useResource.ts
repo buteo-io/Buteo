@@ -22,6 +22,9 @@ export function useResource<T>(
   const [empty] = useState(() => initial);
   const [data, setData] = useState<T>(empty);
   const [loading, setLoading] = useState(false);
+  // The key whose request last finished: until it matches `key`, we are loading,
+  // even on the first render after a key change (before the effect runs).
+  const [settled, setSettled] = useState<{ key: unknown } | null>(null);
   const latest = useRef({ key, fetcher, onError });
   useEffect(() => {
     latest.current = { key, fetcher, onError };
@@ -42,7 +45,10 @@ export function useResource<T>(
     } catch (e: unknown) {
       if (reqId === req.current) latest.current.onError?.(errorMessage(e));
     } finally {
-      if (reqId === req.current) setLoading(false);
+      if (reqId === req.current) {
+        setLoading(false);
+        setSettled({ key });
+      }
     }
   }, []);
 
@@ -53,5 +59,6 @@ export function useResource<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, reload]);
 
-  return { data, loading, reload, setData };
+  const unsettled = key !== null && !(settled && Object.is(settled.key, key));
+  return { data, loading: loading || unsettled, reload, setData };
 }

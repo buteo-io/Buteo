@@ -100,13 +100,12 @@ describe("request shape", () => {
 
   it("GPX export returns a blob and surfaces API errors", async () => {
     const f = stubFetch(() => new Response("<gpx/>"));
-    const blob = await api.exportTripGpx("t1", true);
+    const blob = await api.exportTripGpx("t1");
     expect(blob.size).toBe(6);
-    expect(f).toHaveBeenCalledWith(
-      "/api/trips/t1/export.gpx?include_metadata=true",
-      { credentials: "include" },
-    );
+    expect(f).toHaveBeenCalledWith("/api/trips/t1/export.gpx", {
+      credentials: "include",
+    });
     stubFetch(() => Response.json({ detail: "nope" }, { status: 404 }));
-    await expect(api.exportTripGpx("t1", false)).rejects.toThrow("nope");
+    await expect(api.exportTripGpx("t1")).rejects.toThrow("nope");
   });
 });

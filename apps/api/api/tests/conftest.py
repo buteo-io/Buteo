@@ -36,6 +36,9 @@ from tracker_core.store.models import Device, Entity, User
 from tracker_core.store.security import hash_password
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
+# helpers.py is no test module, so pytest would not rewrite its asserts otherwise.
+pytest.register_assert_rewrite("tests.helpers")
+
 # Tests fire many requests in tight loops — flip both per-IP limiters off
 # so we test behavior rather than rate-limit timing.
 _auth_module.limiter.enabled = False

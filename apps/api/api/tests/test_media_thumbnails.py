@@ -13,9 +13,17 @@ from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.models import PlaceMedia
 
 from .conftest import Account
-from .test_media_cleaning import _assert_clean_jpeg, _jpeg, _place, _row, _spot, _upload
-from .test_media_store import OGG
-from .test_public_share_media import _provision_no_underscores, _purge_custom
+from .helpers import (
+    OGG,
+    _assert_clean_jpeg,
+    _jpeg,
+    _place,
+    _provision_no_underscores,
+    _purge_custom,
+    _row,
+    _spot,
+    _upload,
+)
 
 pytestmark = pytest.mark.asyncio
 

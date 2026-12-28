@@ -25,7 +25,9 @@ export function OvernightPage({ tripId, id }: { tripId: string; id: string }) {
     return (
       <section className="screen">
         <BackButton to={`/trips/${tripId}`} />
-        <p className="lead mt">{t("common.loading")}</p>
+        <p className="lead mt">
+          {spots.loading ? t("common.loading") : t("spot.notFound")}
+        </p>
       </section>
     );
   }

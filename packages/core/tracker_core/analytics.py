@@ -178,9 +178,7 @@ def simplify_track(
     return out
 
 
-def to_gpx(
-    positions: Iterable[Position], name: str = "track", include_metadata: bool = True
-) -> Generator[str, None, None]:
+def to_gpx(positions: Iterable[Position], name: str = "track") -> Generator[str, None, None]:
     """Serialise positions to a GPX 1.1 ``<trk>`` document containing only location and time."""
     yield '<?xml version="1.0" encoding="UTF-8"?>\n'
     yield '<gpx version="1.1" creator="gps-tracker" xmlns="http://www.topografix.com/GPX/1/1">\n'

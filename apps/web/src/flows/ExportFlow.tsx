@@ -1,4 +1,4 @@
-// Export GPX: a trip (with or without details) or any date range of a device.
+// Export GPX: a trip or any date range of a device.
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
 import { useData } from "../data";
@@ -6,7 +6,7 @@ import { Choice, Flow, Step } from "../components/Flow";
 import { Icon } from "../components/Icon";
 import { presets, tripRange } from "../lib/time";
 
-type D = { what: string; from: string; to: string; meta: boolean };
+type D = { what: string; from: string; to: string };
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -86,31 +86,6 @@ export function ExportFlow({
       cta: t("flow.continue"),
       disabled: !device || !d.from || !d.to || d.to <= d.from,
     }),
-    ({ d, next }) => ({
-      // The device export has no metadata switch: it always includes details.
-      skip: d.what === "range",
-      title: t("export.details"),
-      sub: t("export.detailsSub"),
-      body: (
-        <>
-          <Choice
-            rec
-            on={d.meta}
-            onClick={() => next({ meta: true })}
-            title={t("export.withDetails")}
-            small={t("export.withDetailsSub")}
-            icon="info"
-          />
-          <Choice
-            on={!d.meta}
-            onClick={() => next({ meta: false })}
-            title={t("export.justLine")}
-            small={t("export.justLineSub")}
-            icon="map"
-          />
-        </>
-      ),
-    }),
     ({ d }) => ({
       final: true,
       body: (
@@ -145,7 +120,7 @@ export function ExportFlow({
         } else {
           const trip = trips.data.find((x) => x.id === d.what);
           download(
-            await api.exportTripGpx(d.what, d.meta),
+            await api.exportTripGpx(d.what),
             `${trip?.name ?? "trip"}_export.gpx`,
           );
         }
@@ -160,7 +135,6 @@ export function ExportFlow({
         what: tripId ?? trips.data[0]?.id ?? "range",
         from: last7.from,
         to: last7.to,
-        meta: true,
       }}
       onClose={onClose}
     />

@@ -6,17 +6,9 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-import tracker_core
 from alembic import command
-from alembic.config import Config
 
-
-def _cfg(db_path: Path) -> Config:
-    root = Path(tracker_core.__file__).resolve().parent
-    cfg = Config(str(root / "alembic.ini"))
-    cfg.set_main_option("script_location", str(root / "alembic" / "core_alembic"))
-    cfg.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{db_path}")
-    return cfg
+from .helpers import _cfg
 
 
 def _insert_raw_and_read_blur(db_path: Path, public_id: str) -> int:

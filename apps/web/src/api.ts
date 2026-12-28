@@ -332,10 +332,8 @@ export const api = {
     http<OvernightSpotDetect>(`/trips/${id}/overnight-spots/detect`, {
       method: "POST",
     }),
-  exportTripGpx: async (tripId: string, includeMetadata: boolean) => {
-    const r = await raw(
-      `/trips/${tripId}/export.gpx${qs({ include_metadata: includeMetadata ? "true" : "false" })}`,
-    );
+  exportTripGpx: async (tripId: string) => {
+    const r = await raw(`/trips/${tripId}/export.gpx`);
     return await r.blob();
   },
   exportDeviceGpx: async (deviceId: string, from: string, to: string) => {

@@ -9,12 +9,11 @@ import httpx
 import pytest
 from alembic import command
 
-from . import test_public_share_media as _share_media
+from . import helpers
 from .conftest import Account
-from .test_share_link_migration import _cfg
-from .test_share_links_api import _link
+from .helpers import _cfg, _link
 
-account = _share_media.account  # tenant id without underscores, so share tokens resolve
+account = helpers.account  # pytest fixture; tenant id without underscores, so share tokens resolve
 
 
 async def _set_account_language(authed: httpx.AsyncClient, language: str | None) -> None:

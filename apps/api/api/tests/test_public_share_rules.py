@@ -18,10 +18,10 @@ from sqlalchemy import select
 from tracker_core.store.models import OvernightSpot, OvernightSpotMedia, Place, PlaceMedia, Position, Trip
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
-from . import test_public_share_media as _share_media
+from . import helpers
 from .conftest import Account, place_media
 
-account = _share_media.account  # tenant id without underscores
+account = helpers.account  # pytest fixture; tenant id without underscores, so share tokens resolve
 
 
 def _png(n: int) -> bytes:

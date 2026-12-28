@@ -407,7 +407,8 @@
     "foundAuto": "Found automatically: the van stood still here overnight.",
     "details": "Details",
     "lastStay": "Last night here began",
-    "createdAt": "Found on"
+    "createdAt": "Found on",
+    "notFound": "This Overnight spot doesn't exist (any more)."
   },
   "map": {
     "legend": "Legend",
@@ -513,12 +514,6 @@
     "range": "A date range",
     "rangeSub": "Any days of {{name}}, trip or not",
     "which": "Which days?",
-    "details": "Include details?",
-    "detailsSub": "Details are altitude, speed and satellites for every point.",
-    "withDetails": "With details",
-    "withDetailsSub": "Best for other apps",
-    "justLine": "Just the line",
-    "justLineSub": "Smaller file",
     "ready": "Your GPX is ready",
     "download": "Download GPX"
   },
@@ -538,7 +533,6 @@
     "cli": "Until then, the server admin registers devices on the command line:"
   },
   "me": {
-    "title": "You",
     "you": "You",
     "devices": "What records your trips",
     "plugins": "Plugins",
