@@ -85,8 +85,15 @@ function Shell() {
     }
   }
   const onMap = path.startsWith("/map");
-  // Me, Places, Settings… belong to neither tab.
-  const onTrips = path === "/" || path.startsWith("/trips");
+  const onTrips =
+    path === "/" ||
+    path.startsWith("/trips") ||
+    path.startsWith("/share-links");
+  const onMe = /^\/(me|devices|plugins|places|settings|alarms)(\/|$)/.test(
+    path,
+  );
+  // The trip page has its own bottom action bar instead.
+  const tripPage = !!match("/trips/:id", path);
   return (
     <>
       <main className="view">
@@ -96,29 +103,38 @@ function Shell() {
           </section>
         )}
       </main>
-      <nav className="tabbar">
-        <button
-          className={`tab ${onTrips ? "on" : ""}`}
-          onClick={() => navigate("/")}
-        >
-          <Icon name="trips" />
-          <span>{t("nav.trips")}</span>
-        </button>
-        <button
-          className="tab-plus"
-          aria-label={t("plus.title")}
-          onClick={() => open((close) => <PlusSheet close={close} />)}
-        >
-          <Icon name="plus" />
-        </button>
-        <button
-          className={`tab ${onMap ? "on" : ""}`}
-          onClick={() => navigate("/map")}
-        >
-          <Icon name="map" />
-          <span>{t("nav.map")}</span>
-        </button>
-      </nav>
+      {!tripPage && (
+        <nav className="tabbar">
+          <button
+            className={`tab ${onTrips ? "on" : ""}`}
+            onClick={() => navigate("/")}
+          >
+            <Icon name="trips" />
+            <span>{t("nav.trips")}</span>
+          </button>
+          <button
+            className={`tab ${onMap ? "on" : ""}`}
+            onClick={() => navigate("/map")}
+          >
+            <Icon name="map" />
+            <span>{t("nav.map")}</span>
+          </button>
+          <button
+            className="tab-plus"
+            aria-label={t("plus.title")}
+            onClick={() => open((close) => <PlusSheet close={close} />)}
+          >
+            <Icon name="plus" />
+          </button>
+          <button
+            className={`tab ${onMe ? "on" : ""}`}
+            onClick={() => navigate("/me")}
+          >
+            <Icon name="user" />
+            <span>{t("nav.me")}</span>
+          </button>
+        </nav>
+      )}
       <Layers />
     </>
   );

@@ -1,6 +1,6 @@
 {
   "apiNotReady": "API not ready yet.",
-  "nav": { "trips": "Trips", "map": "Map" },
+  "nav": { "trips": "Trips", "map": "Map", "me": "Me" },
   "common": {
     "back": "Back",
     "cancel": "Cancel",
@@ -81,7 +81,9 @@
     "editSub": "Name, dates, device",
     "placesIn": "Places in this trip",
     "placesInSub": "Places and Overnight spots",
-    "moreOptions": "More options",
+    "recordedWith": "Recorded with {{name}}",
+    "dayByDay": "Day by day",
+    "actions": "Trip actions",
     "delete": "Delete trip",
     "deleteSub": "Track and photos stay on the server",
     "deleteTitle": "Delete {{name}}?",
@@ -90,7 +92,7 @@
     "notFound": "This trip doesn't exist (any more).",
     "setOff": "Set off",
     "withDevice": "Recorded by {{name}}",
-    "drove": "Drove {{km}} km",
+    "travelled": "Travelled {{km}} km",
     "onTheRoad": "About {{h}} h on the road",
     "sleptHere_one": "Slept here · {{count}} night",
     "sleptHere_other": "Slept here · {{count}} nights",

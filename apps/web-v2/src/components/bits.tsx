@@ -67,6 +67,23 @@ export function AvatarButton() {
   );
 }
 
+/** Photo count tile; the only way into the Trip's photos. */
+export function PhotosTile({
+  tripId,
+  count,
+}: {
+  tripId: string;
+  count?: number | null;
+}) {
+  const { t } = useTranslation();
+  return (
+    <button onClick={() => navigate(`/trips/${tripId}/photos`)}>
+      <b>{count ?? "–"}</b>
+      <span>{t("trip.photosLabel")} ›</span>
+    </button>
+  );
+}
+
 /** Header of a sub screen: back on the left, optional action on the right. */
 export function SubHeader({
   to,

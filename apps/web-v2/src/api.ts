@@ -178,6 +178,18 @@ export type Trip = {
   ended_at: string | null;
   /** A photo of the trip's Places or Overnight spots; may point at a deleted one. */
   cover_media_id?: string | null;
+  /** Only on GET /trips; null there if computing it failed. */
+  summary?: TripSummary | null;
+};
+
+export type TripSummary = {
+  distance_km: number;
+  moving_s: number;
+  /** Media of the Trip's Places and Overnight spots. */
+  photos: number;
+  /** null = Overnight spot detection never ran for this Trip. */
+  overnight_spots: number | null;
+  nights: number | null;
 };
 
 export type TripStats = {
