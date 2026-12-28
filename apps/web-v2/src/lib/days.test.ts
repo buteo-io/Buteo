@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OvernightSpot, Place, Position } from "../api";
-import { buildDays, trackStats } from "./days";
+import { buildDays, trackStats, dayNumber } from "./days";
 
 // Local wall-clock time, so the tests pass in any time zone.
 const at = (d: number, h: number, m = 0) =>
@@ -190,6 +190,43 @@ describe("buildDays", () => {
       now: at(23, 12),
     });
     expect(days.map((d) => d.n)).toEqual([1, 4]);
+  });
+
+  it("starts day 1 on the start date, even before 04:00", () => {
+    // A trip set to start "on the 14th" is stored as midnight: in UTC+1
+    // that is 01:00 local, which the 04:00 rule alone put on the 13th.
+    const days = buildDays({
+      positions: [pos(at(14, 2), 47.0), pos(at(14, 10), 47.1)],
+      spots: [],
+      places: [],
+      startedAt: at(14, 1),
+      endedAt: at(14, 18),
+      now: at(23, 12),
+    });
+    expect(days.map((d) => [d.n, d.date.getDate()])).toEqual([[1, 14]]);
+    expect(dayNumber(at(14, 1), at(15, 1))).toBe(1);
+    expect(dayNumber(at(14, 1), at(15, 9))).toBe(2);
+  });
+
+  it("gives each day its section of the track, from where the day began", () => {
+    const track = [
+      pos(at(20, 9), 47.0),
+      pos(at(20, 10), 47.1),
+      pos(at(21, 9), 47.1),
+      pos(at(21, 10), 47.3),
+    ];
+    const days = buildDays({
+      positions: track,
+      spots: [],
+      places: [],
+      startedAt: at(20, 8),
+      endedAt: at(21, 18),
+      now: at(23, 12),
+    });
+    expect(days.map((d) => d.track)).toEqual([
+      track.slice(0, 2),
+      track.slice(1),
+    ]);
   });
 
   it("skips GPS jumps and long gaps when counting km", () => {

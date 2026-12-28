@@ -12,7 +12,9 @@ import type {
 } from "./api";
 
 vi.mock("./components/MapView", () => ({
-  MapView: () => <div data-testid="map" />,
+  MapView: (p: { fitKey?: string }) => (
+    <div data-testid="map" data-fit={p.fitKey} />
+  ),
 }));
 
 import i18n from "./i18n";
@@ -281,6 +283,16 @@ describe("screens", () => {
     for (let k = 0; k < 3; k++)
       await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(screen.getByText("Open trip page")).toBeInTheDocument();
+  });
+
+  it("map opens a trip from the Full screen link", async () => {
+    await show("/map?back=1&trip=t1&day=1");
+    for (let k = 0; k < 3; k++)
+      await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(screen.getByRole("button", { name: "Trip" })).toHaveClass("on");
+    expect(screen.getByTestId("map").dataset.fit).toMatch(/^day:t1:1:/);
+    // Used once, so Back to the map keeps what the user picked since.
+    expect(window.location.search).toBe("?back=1");
   });
 
   it("settings switch the language", async () => {

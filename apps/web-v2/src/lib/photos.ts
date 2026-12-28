@@ -4,7 +4,7 @@
 
 import type { TFunction } from "i18next";
 import type { Media } from "../api";
-import { dayOf } from "./days";
+import { dayOf, startDay } from "./days";
 import { fmtDay } from "./time";
 
 /** Where photos hang: a Place or an Overnight spot. */
@@ -58,14 +58,19 @@ export function photoDays(
   trip?: { started_at: string; ended_at: string | null },
 ): PhotoDay[] {
   const days = new Map<number, Map<PhotoSource, Media[]>>();
+  const first = trip && startDay(trip.started_at).getTime();
   for (const s of sources)
     for (const m of s.media ?? []) {
-      const k = (trip ? dayOf(shotTime(m)) : photoDate(m)).getTime();
+      // Same day as the timeline: 04:00 cut, but never before Day 1.
+      const k = trip
+        ? Date.parse(shotTime(m)) >= Date.parse(trip.started_at)
+          ? Math.max(dayOf(shotTime(m)).getTime(), first!)
+          : dayOf(shotTime(m)).getTime()
+        : photoDate(m).getTime();
       const day = days.get(k) ?? new Map<PhotoSource, Media[]>();
       days.set(k, day);
       day.set(s, [...(day.get(s) ?? []), m]);
     }
-  const first = trip && dayOf(trip.started_at).getTime();
   const last = trip?.ended_at ? dayOf(trip.ended_at).getTime() : Infinity;
   return [...days]
     .sort(([a], [b]) => a - b)

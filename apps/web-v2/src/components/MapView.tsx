@@ -1,6 +1,7 @@
 // maplibre-gl map with the old UI's style and tile source. Declarative: the
 // track, pins and device follow the props; taps call back.
 import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import type { Feature, LineString, Point } from "geojson";
 import maplibregl, {
   GeoJSONSource,
@@ -37,6 +38,8 @@ type Pin = { lon: number; lat: number };
 type Props = {
   positions?: Position[];
   color?: ColorMode;
+  /** A section of `positions` drawn in the accent colour over a grey track. */
+  highlight?: Position[];
   places?: Pick<Place, "id" | "name" | "lon" | "lat" | "place_category">[];
   spots?: Pick<OvernightSpot, "id" | "lon" | "lat" | "nights_count">[];
   device?: Position | null;
@@ -50,17 +53,22 @@ type Props = {
   onSpot?: (id: string) => void;
   onMapClick?: (lon: number, lat: number) => void;
   interactive?: boolean;
+  /** A small map inside a page: + / − / fit buttons, two-finger pan on touch. */
+  inline?: boolean;
   className?: string;
 };
 
-function features(positions: Position[], mode: ColorMode) {
+// The full track under a highlighted section.
+const MUTED = "#9a968e";
+
+function trackLines(positions: Position[], colorOf: (p: Position) => string) {
   // Consecutive same-colour segments share one LineString: one feature per
   // segment makes MapLibre drop the track at low zoom (see the old Map.tsx).
   const lines: Feature<LineString, { color: string }>[] = [];
   let coords: [number, number][] = [];
   let color = "";
   positions.forEach((p, i) => {
-    const c = colorOf(mode, p);
+    const c = colorOf(p);
     const pt: [number, number] = [p.lon, p.lat];
     if (i > 0 && c !== color) {
       if (coords.length > 1)
@@ -80,17 +88,31 @@ function features(positions: Position[], mode: ColorMode) {
       geometry: { type: "LineString", coordinates: coords },
       properties: { color },
     });
-  const dots: Feature<Point, { color: string; idx: number }>[] = positions.map(
-    (p, idx) => ({
-      type: "Feature",
-      geometry: { type: "Point", coordinates: [p.lon, p.lat] },
-      properties: { color: colorOf(mode, p), idx },
-    }),
+  return lines;
+}
+
+/** Frame `pts`, keeping `pad` px free (top, right, bottom, left). */
+function fitTo(map: maplibregl.Map, pts: Pin[], pad: number[]) {
+  // Padding passed to flyTo sticks to the map and fitBounds would add its
+  // own on top, so the map keeps one padding and the moves pass none.
+  const [top, right, bottom, left] = pad;
+  map.setPadding({ top, right, bottom, left });
+  if (pts.length === 1)
+    return map.flyTo({
+      center: [pts[0].lon, pts[0].lat],
+      zoom: 14,
+      duration: 600,
+    });
+  const b = new maplibregl.LngLatBounds(
+    [pts[0].lon, pts[0].lat],
+    [pts[0].lon, pts[0].lat],
   );
-  return { lines, dots };
+  pts.forEach((p) => b.extend([p.lon, p.lat]));
+  map.fitBounds(b, { maxZoom: 14, duration: 600 });
 }
 
 export function MapView(props: Props) {
+  const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const ready = useRef<Promise<maplibregl.Map> | null>(null);
@@ -107,6 +129,23 @@ export function MapView(props: Props) {
     device: null,
   });
 
+  /** Space to keep free around fitted points. */
+  const padding = () => {
+    const map = mapRef.current!;
+    // Inline: room for the controls on the right.
+    if (live.current.inline) return [30, 66, 30, 30];
+    // Below the top bar and the (expanded) attribution; a full sheet leaves
+    // no room, so keep at least 160 px of map to fit into.
+    const bottom = Math.max(
+      40,
+      Math.min(
+        (live.current.bottomInset ?? 0) + 40,
+        map.getContainer().clientHeight - 140 - 160,
+      ),
+    );
+    return [140, 40, bottom, 40];
+  };
+
   useEffect(() => {
     if (!box.current) return;
     const map = new maplibregl.Map({
@@ -116,7 +155,29 @@ export function MapView(props: Props) {
       zoom: 4,
       attributionControl: false,
       interactive: props.interactive !== false,
+      // One finger keeps scrolling the page; two move the map.
+      cooperativeGestures:
+        !!props.inline && matchMedia("(pointer: coarse)").matches,
+      locale: {
+        "CooperativeGesturesHandler.MobileHelpText": t("stepmap.twoFingers"),
+        "NavigationControl.ZoomIn": t("stepmap.zoomIn"),
+        "NavigationControl.ZoomOut": t("stepmap.zoomOut"),
+      },
     });
+    if (props.inline) {
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+      const fit = document.createElement("div");
+      fit.className = "maplibregl-ctrl maplibregl-ctrl-group";
+      fit.innerHTML = `<button type="button" class="map-fit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>`;
+      const btn = fit.querySelector("button")!;
+      btn.title = t("stepmap.fit");
+      btn.setAttribute("aria-label", t("stepmap.fit"));
+      btn.addEventListener("click", () => {
+        const pts = live.current.fit;
+        if (pts?.length) fitTo(map, pts, padding());
+      });
+      map.addControl({ onAdd: () => fit, onRemove: () => fit.remove() });
+    }
     map.addControl(
       new maplibregl.AttributionControl({
         compact: true,
@@ -127,7 +188,12 @@ export function MapView(props: Props) {
     mapRef.current = map;
     ready.current = new Promise((resolve) =>
       map.on("load", () => {
-        for (const id of ["track", "dots"])
+        // Inline maps start with the attribution folded into its ⓘ button.
+        if (props.inline)
+          box.current
+            ?.querySelector(".maplibregl-compact-show")
+            ?.classList.remove("maplibregl-compact-show");
+        for (const id of ["track", "dots", "day"])
           map.addSource(id, {
             type: "geojson",
             data: { type: "FeatureCollection", features: [] },
@@ -154,6 +220,21 @@ export function MapView(props: Props) {
             "circle-stroke-width": 1,
             "circle-stroke-color": ["get", "color"],
           },
+        });
+        // The highlighted day: thick, on a casing so it reads on green tiles.
+        map.addLayer({
+          id: "day-casing",
+          type: "line",
+          source: "day",
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: { "line-width": 10 },
+        });
+        map.addLayer({
+          id: "day",
+          type: "line",
+          source: "day",
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: { "line-width": 6 },
         });
         pluginRegistry.triggerMapLoad(map);
         resolve(map);
@@ -188,21 +269,60 @@ export function MapView(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const { positions, color = "none", places, spots, device, fitKey } = props;
+  const {
+    positions,
+    color = "none",
+    highlight,
+    places,
+    spots,
+    device,
+    fitKey,
+  } = props;
 
   useEffect(() => {
     void ready.current?.then((map) => {
-      const { lines, dots } = features(positions ?? [], color);
+      const pts = positions ?? [];
+      const track = trackLines(
+        pts,
+        highlight ? () => MUTED : (p) => colorOf(color, p),
+      );
+      // Grey dots would cover the highlighted section.
+      const dots: Feature<Point, { color: string; idx: number }>[] = highlight
+        ? []
+        : pts.map((p, idx) => ({
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [p.lon, p.lat] },
+            properties: { color: colorOf(color, p), idx },
+          }));
+      if (highlight) {
+        // Read at draw time: the colours differ between light and dark.
+        const css = getComputedStyle(box.current ?? document.body);
+        map.setPaintProperty(
+          "day",
+          "line-color",
+          css.getPropertyValue("--hi").trim(),
+        );
+        map.setPaintProperty(
+          "day-casing",
+          "line-color",
+          css.getPropertyValue("--bg").trim(),
+        );
+      }
+      map.setPaintProperty("track", "line-width", highlight ? 3 : 4);
+      (map.getSource("day") as GeoJSONSource).setData({
+        type: "FeatureCollection",
+        features: highlight ? trackLines(highlight, () => "") : [],
+      });
       (map.getSource("track") as GeoJSONSource).setData({
         type: "FeatureCollection",
-        features: lines,
+        features: track,
       });
       (map.getSource("dots") as GeoJSONSource).setData({
         type: "FeatureCollection",
         features: dots,
       });
     });
-  }, [positions, color]);
+  }, [positions, color, highlight]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -270,36 +390,7 @@ export function MapView(props: Props) {
   useEffect(() => {
     const pts = live.current.fit;
     if (!fitKey || !pts?.length) return;
-    void ready.current?.then((map) => {
-      // Padding passed to flyTo sticks to the map and fitBounds would add its
-      // own on top, so the map keeps one padding and the moves pass none.
-      map.setPadding({
-        // Below the top bar and the (expanded) attribution.
-        top: 140,
-        left: 40,
-        right: 40,
-        // A full sheet leaves no room: keep at least 160 px of map to fit into.
-        bottom: Math.max(
-          40,
-          Math.min(
-            (live.current.bottomInset ?? 0) + 40,
-            map.getContainer().clientHeight - 140 - 160,
-          ),
-        ),
-      });
-      if (pts.length === 1)
-        return map.flyTo({
-          center: [pts[0].lon, pts[0].lat],
-          zoom: 14,
-          duration: 600,
-        });
-      const b = new maplibregl.LngLatBounds(
-        [pts[0].lon, pts[0].lat],
-        [pts[0].lon, pts[0].lat],
-      );
-      pts.forEach((p) => b.extend([p.lon, p.lat]));
-      map.fitBounds(b, { maxZoom: 14, duration: 600 });
-    });
+    void ready.current?.then((map) => fitTo(map, pts, padding()));
   }, [fitKey]);
 
   return <div ref={box} className={props.className ?? "map"} />;

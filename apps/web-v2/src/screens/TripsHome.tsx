@@ -8,7 +8,7 @@ import { AddPhotosFlow } from "../flows/AddPhotosFlow";
 import { TripFlow } from "../flows/TripFlow";
 import { cover } from "../lib/look";
 import { navigate } from "../lib/router";
-import { dayOf } from "../lib/days";
+import { dayNumber } from "../lib/days";
 import { ago, isLive, tripRange } from "../lib/time";
 
 /** Photos of a trip known without extra requests: its Places' media. */
@@ -21,10 +21,7 @@ export function useTripMedia(tripId: string) {
 
 /** Days of a trip with the same 04:00 cut as the trip page's timeline. */
 export function tripDays(t: Trip): number {
-  const a = dayOf(t.started_at);
-  const b = dayOf(t.ended_at ?? new Date().toISOString());
-  // Round: DST days are 23 or 25 hours long.
-  return Math.round((b.getTime() - a.getTime()) / 864e5) + 1;
+  return dayNumber(t.started_at, t.ended_at ?? new Date().toISOString());
 }
 
 export function TripsHome() {

@@ -1,5 +1,6 @@
 import {
   Fragment,
+  ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -7,7 +8,15 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { api, Media, Position, Trip } from "../api";
+import {
+  api,
+  Device,
+  Media,
+  OvernightSpot,
+  Place,
+  Position,
+  Trip,
+} from "../api";
 import { useData } from "../data";
 import { useUi } from "../ui";
 import { useOvernightSpots } from "../hooks/useOvernightSpots";
@@ -19,7 +28,8 @@ import {
   PhotoStrip,
   ScreenPhotos,
 } from "../components/bits";
-import { Icon, IconName } from "../components/Icon";
+import { Icon } from "../components/Icon";
+import { MapView } from "../components/MapView";
 import { Sheet } from "../components/Sheet";
 import { AddPhotosFlow } from "../flows/AddPhotosFlow";
 import { ExportFlow } from "../flows/ExportFlow";
@@ -138,7 +148,7 @@ export function useTripDetail(tripId: string | null) {
 
 export function TripPage({ id }: { id: string }) {
   const { t, i18n } = useTranslation();
-  const { trips, devices, setMap } = useData();
+  const { trips, devices } = useData();
   const { open } = useUi();
   const endTrip = useEndTrip();
   const { trip, positions, spots, days } = useTripDetail(id);
@@ -159,10 +169,6 @@ export function TripPage({ id }: { id: string }) {
   );
   const screen = useRef<HTMLElement>(null);
   useScrollMemory(screen, !!trip && positions !== null);
-  const openMap = useCallback(() => {
-    setMap({ mode: "trip", tripId: id, sel: null });
-    navigate("/map?back=1");
-  }, [id, setMap]);
 
   if (!trip) {
     return (
@@ -247,7 +253,13 @@ export function TripPage({ id }: { id: string }) {
               <p className="muted pad-v">{t("common.loading")}</p>
             ) : (
               <ScreenPhotos shots={shots}>
-                <Timeline trip={trip} days={days} onDrive={openMap} />
+                <Timeline
+                  trip={trip}
+                  days={days}
+                  positions={positions}
+                  device={dev}
+                  owner
+                />
               </ScreenPhotos>
             )}
           </div>
@@ -277,7 +289,10 @@ export function TripPage({ id }: { id: string }) {
             <Icon name="share" />
             <span>{t("trip.share")}</span>
           </button>
-          <button className="ab" onClick={openMap}>
+          <button
+            className="ab"
+            onClick={() => navigate(`/map?back=1&trip=${trip.id}`)}
+          >
             <Icon name="map" />
             <span>{t("nav.map")}</span>
           </button>
@@ -292,22 +307,29 @@ export function TripPage({ id }: { id: string }) {
 }
 
 function Row({
-  icon,
+  dot,
+  dotColor,
   title,
   sub,
   onClick,
   cls = "",
+  controls,
+  expanded,
 }: {
-  icon: IconName;
+  dot: ReactNode;
+  dotColor?: string;
   title: string;
   sub?: string;
   onClick?: () => void;
   cls?: string;
+  /** Id of the step map this row opens. */
+  controls?: string;
+  expanded?: boolean;
 }) {
   const inner = (
     <>
-      <span className="dot">
-        <Icon name={icon} />
+      <span className="dot" style={{ background: dotColor }}>
+        {dot}
       </span>
       <span className="txt">
         <b>{title}</b>
@@ -315,13 +337,18 @@ function Row({
       </span>
       {onClick && (
         <span className="go">
-          <Icon name="chev" />
+          <Icon name={controls ? "down" : "chev"} />
         </span>
       )}
     </>
   );
   return onClick ? (
-    <button className={`ti ${cls}`} onClick={onClick}>
+    <button
+      className={`ti ${cls} ${expanded ? "open" : ""}`}
+      onClick={onClick}
+      aria-controls={controls}
+      aria-expanded={controls ? !!expanded : undefined}
+    >
       {inner}
     </button>
   ) : (
@@ -329,20 +356,90 @@ function Row({
   );
 }
 
+/** A Trip's days. Tapping a drive, Place or Overnight spot opens that day's
+ *  section of the track on a map right below the row, one at a time.
+ *  `owner` adds what only the owner may see or do: the device, "Here now",
+ *  exact Overnight spots and the buttons under the map. */
 export function Timeline({
   trip,
   days,
-  onDrive,
+  positions,
+  device,
+  owner = false,
 }: {
-  trip: Trip;
+  trip: Pick<Trip, "id" | "ended_at">;
   days: Day[];
-  onDrive: () => void;
+  /** The whole track, drawn grey under the day's section. */
+  positions: Position[];
+  device?: Device;
+  owner?: boolean;
 }) {
   const { t, i18n } = useTranslation();
-  const { devices } = useData();
-  const dev = devices.find((d) => d.id === trip.device_id);
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const lastN = days[days.length - 1]?.n;
   let prev = 0;
+
+  /** A row that opens a step map, plus the map below it. */
+  const step = (
+    key: string,
+    day: Day,
+    row: Omit<Parameters<typeof Row>[0], "onClick" | "controls" | "expanded">,
+    { place, spot }: { place?: Place; spot?: OvernightSpot } = {},
+  ) => {
+    const id = `stepmap-${key}`;
+    const open = openKey === key;
+    // shortcut: others see no Overnight spot at all, the Share link ticket adds its blurred area.
+    const pin = place ?? (owner ? spot : undefined);
+    const openPlace = () => navigate(`/places/${place!.id}`);
+    const openSpot = () => navigate(`/trips/${trip.id}/spots/${spot!.id}`);
+    return (
+      <>
+        <Row
+          {...row}
+          controls={id}
+          expanded={open}
+          onClick={() => setOpenKey(open ? null : key)}
+        />
+        <StepMap id={id} open={open}>
+          <MapView
+            inline
+            className="sm-map"
+            positions={positions}
+            highlight={day.track}
+            places={place ? [place] : undefined}
+            spots={owner && spot ? [spot] : undefined}
+            fit={pin ? [...day.track, pin] : day.track}
+            fitKey={key}
+            onPlace={owner ? openPlace : undefined}
+            onSpot={owner ? openSpot : undefined}
+          />
+          {owner && (
+            <div className="sm-acts">
+              <button
+                className="btn sm soft"
+                onClick={() =>
+                  navigate(`/map?back=1&trip=${trip.id}&day=${day.n}`)
+                }
+              >
+                <Icon name="map" /> {t("stepmap.fullScreen")}
+              </button>
+              {place && (
+                <button className="btn sm soft" onClick={openPlace}>
+                  <Icon name="pin" /> {t("stepmap.openPlace")}
+                </button>
+              )}
+              {spot && (
+                <button className="btn sm soft" onClick={openSpot}>
+                  <Icon name="moon" /> {t("stepmap.openSpot")}
+                </button>
+              )}
+            </div>
+          )}
+        </StepMap>
+      </>
+    );
+  };
+
   return (
     <>
       {days.map((day) => {
@@ -365,72 +462,70 @@ export function Timeline({
               </div>
               {day.n === 1 && (
                 <Row
-                  icon="flag"
+                  dot={<Icon name="flag" />}
                   title={t("trip.setOff")}
                   sub={
-                    dev ? t("trip.withDevice", { name: dev.name }) : undefined
+                    device
+                      ? t("trip.withDevice", { name: device.name })
+                      : undefined
                   }
                 />
               )}
-              {day.km >= 0.5 && (
-                <Row
-                  icon="van"
-                  title={t("trip.travelled", { km: Math.round(day.km) })}
-                  sub={t("trip.onTheRoad", {
+              {day.km >= 0.5 &&
+                step(`drive-${day.n}`, day, {
+                  dot: <Icon name="van" />,
+                  title: t("trip.travelled", { km: Math.round(day.km) }),
+                  sub: t("trip.onTheRoad", {
                     h: Math.max(1, Math.round(day.movingS / 3600)),
-                  })}
-                  onClick={onDrive}
-                />
-              )}
+                  }),
+                })}
               {day.places.map((p) => {
                 const look = catLook(p.place_category);
                 return (
                   <Fragment key={p.id}>
-                    <button
-                      className="ti place"
-                      onClick={() => navigate(`/places/${p.id}`)}
-                    >
-                      <span className="dot" style={{ background: look.color }}>
-                        {look.icon}
-                      </span>
-                      <span className="txt">
-                        <b>{p.name}</b>
-                        <span>
-                          {t(`places.categories.${p.place_category}`)}
-                          {p.notes ? ` · ${p.notes}` : ""}
-                        </span>
-                      </span>
-                      <span className="go">
-                        <Icon name="chev" />
-                      </span>
-                    </button>
+                    {step(
+                      `place-${p.id}`,
+                      day,
+                      {
+                        cls: "place",
+                        dot: look.icon,
+                        dotColor: look.color,
+                        title: p.name,
+                        sub: `${t(`places.categories.${p.place_category}`)}${p.notes ? ` · ${p.notes}` : ""}`,
+                      },
+                      { place: p },
+                    )}
                     <Photos media={p.media} caption={p.name} />
                   </Fragment>
                 );
               })}
               {day.spots.map((s) => (
                 <Fragment key={s.id}>
-                  <Row
-                    cls="night"
-                    icon="moon"
-                    title={t("trip.sleptHere", { count: s.nights_count })}
-                    sub={s.name}
-                    onClick={() => navigate(`/trips/${trip.id}/spots/${s.id}`)}
-                  />
+                  {step(
+                    `spot-${s.id}`,
+                    day,
+                    {
+                      cls: "night",
+                      dot: <Icon name="moon" />,
+                      title: t("trip.sleptHere", { count: s.nights_count }),
+                      sub: s.name,
+                    },
+                    { spot: s },
+                  )}
                   <Photos media={s.media} caption={s.name} />
                 </Fragment>
               ))}
-              {!trip.ended_at && day.n === lastN && (
+              {owner && !trip.ended_at && day.n === lastN && (
                 <Row
                   cls="now"
-                  icon="locate"
+                  dot={<Icon name="locate" />}
                   title={t("trip.hereNow")}
                   sub={
-                    dev?.last_seen_at
-                      ? ago(dev.last_seen_at, i18n.language)
+                    device?.last_seen_at
+                      ? ago(device.last_seen_at, i18n.language)
                       : undefined
                   }
-                  onClick={onDrive}
+                  onClick={() => navigate(`/map?back=1&trip=${trip.id}`)}
                 />
               )}
             </section>
@@ -444,6 +539,36 @@ export function Timeline({
         </div>
       )}
     </>
+  );
+}
+
+const reducedMotion = () =>
+  matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Folds open under its row; the map inside lives only while it shows. */
+function StepMap({
+  id,
+  open,
+  children,
+}: {
+  id: string;
+  open: boolean;
+  children: ReactNode;
+}) {
+  const [mounted, setMounted] = useState(open);
+  // Mount with the open class; unmount once the fold has closed.
+  if (open && !mounted) setMounted(true);
+  if (!open && mounted && reducedMotion()) setMounted(false);
+  return (
+    <div
+      id={id}
+      className={`stepmap ${open ? "open" : ""}`}
+      onTransitionEnd={(e) =>
+        e.target === e.currentTarget && !open && setMounted(false)
+      }
+    >
+      <div>{mounted && children}</div>
+    </div>
   );
 }
 
