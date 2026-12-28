@@ -12,6 +12,8 @@ export type Day = {
   date: Date;
   km: number;
   movingS: number;
+  /** The day's section of the track. */
+  track: Position[];
   places: Place[];
   spots: OvernightSpot[];
 };
@@ -54,6 +56,21 @@ export function dayOf(iso: string): Date {
   return d;
 }
 
+/** Local midnight of the trip's start date: Day 1 is the date the trip page
+ *  shows as its start, even when it started before 04:00. */
+export function startDay(startedAt: string): Date {
+  const d = new Date(startedAt);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/** Which day of the trip `iso` is on, 1 = the start date. */
+export function dayNumber(startedAt: string, iso: string): number {
+  const ms = dayOf(iso).getTime() - startDay(startedAt).getTime();
+  // Round: DST days are 23 or 25 hours long.
+  return Math.max(1, Math.round(ms / 864e5) + 1);
+}
+
 type Segment = { km: number; s: number; valid: boolean };
 
 function segment(a: Position, b: Position): Segment {
@@ -87,15 +104,14 @@ export function buildDays({
   endedAt,
   now,
 }: Input): Day[] {
-  const first = dayOf(startedAt);
   const byN = new Map<number, Day>();
   const day = (iso: string): Day => {
-    const date = dayOf(iso);
-    // Round: DST days are 23 or 25 hours long.
-    const n = Math.round((date.getTime() - first.getTime()) / 864e5) + 1;
+    const n = dayNumber(startedAt, iso);
     let d = byN.get(n);
     if (!d) {
-      d = { n, date, km: 0, movingS: 0, places: [], spots: [] };
+      const date = startDay(startedAt);
+      date.setDate(date.getDate() + n - 1);
+      d = { n, date, km: 0, movingS: 0, track: [], places: [], spots: [] };
       byN.set(n, d);
     }
     return d;
@@ -105,6 +121,9 @@ export function buildDays({
   if (!endedAt) day(now);
   positions.forEach((p, i) => {
     const d = day(p.time_id);
+    // From the previous day's last point: the drive that begins the day.
+    if (!d.track.length && i > 0) d.track.push(positions[i - 1]);
+    d.track.push(p);
     if (i === 0) return;
     const seg = segment(positions[i - 1], p);
     if (!seg.valid) return;

@@ -399,6 +399,15 @@
     "showPanel": "Show panel",
     "pickHint": "Tap the map where the Place is."
   },
+  "stepmap": {
+    "fullScreen": "Full screen",
+    "openPlace": "Open Place",
+    "openSpot": "Open Overnight spot",
+    "fit": "Show the whole day",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "twoFingers": "Use two fingers to move the map"
+  },
   "color": {
     "title": "Track colour",
     "sub": "Colour the line to read the trip at a glance.",

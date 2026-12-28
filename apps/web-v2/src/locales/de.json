@@ -399,6 +399,15 @@
     "showPanel": "Leiste zeigen",
     "pickHint": "Tippe auf die Karte, wo der Ort ist."
   },
+  "stepmap": {
+    "fullScreen": "Vollbild",
+    "openPlace": "Ort öffnen",
+    "openSpot": "Übernachtungsplatz öffnen",
+    "fit": "Ganzen Tag zeigen",
+    "zoomIn": "Vergrößern",
+    "zoomOut": "Verkleinern",
+    "twoFingers": "Karte mit zwei Fingern bewegen"
+  },
   "color": {
     "title": "Track-Farbe",
     "sub": "Färbe die Linie, um die Reise auf einen Blick zu lesen.",

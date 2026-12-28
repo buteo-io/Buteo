@@ -15,7 +15,7 @@ import { MapView } from "../components/MapView";
 import { Sheet } from "../components/Sheet";
 import { AddDeviceFlow } from "../flows/AddDeviceFlow";
 import { TripFlow } from "../flows/TripFlow";
-import { Day, dayOf, trackStats } from "../lib/days";
+import { Day, trackStats } from "../lib/days";
 import { catLook, ColorMode, cover, legend } from "../lib/look";
 import { navigate, query, useLocation } from "../lib/router";
 import {
@@ -41,12 +41,18 @@ export function MapTab() {
   const { t } = useTranslation();
   const { map, setMap, device, trips, places } = useData();
   const { open, fail } = useUi();
-  const showBack = query(useLocation()).get("back") === "1";
+  // `?trip=<id>&day=<n>` opens a Trip, optionally framed on one of its days.
+  const q = query(useLocation());
+  const showBack = q.get("back") === "1";
+  const urlTrip = q.get("trip");
+  const urlDay = Number(q.get("day")) || null;
   const [snap, setSnap] = useState<Snap>("half");
   // Per snap, so a fit started by a snap change already sees the new height.
   const [insets, setInsets] = useState(() => snapHeights(700));
   const [latest, setLatest] = useState<Position | null>(null);
-  const [dayFocus, setDayFocus] = useState<Day | null>(null);
+  const [focus, setFocus] = useState<{ tripId: string; n: number } | null>(
+    null,
+  );
   // Bumped by every tap that should move the map, even onto the same target.
   const [follow, setFollow] = useState(0);
   const current = useCurrentTrip();
@@ -57,8 +63,18 @@ export function MapTab() {
       ? (map.tripId ?? current?.id ?? trips.data[0]?.id ?? null)
       : null;
   const detail = useTripDetail(tripId);
+  useEffect(() => {
+    if (!urlTrip) return;
+    setMap({ mode: "trip", tripId: urlTrip, sel: null });
+    setFocus(urlDay ? { tripId: urlTrip, n: urlDay } : null);
+    // Once: Back to this entry keeps what the user picked since.
+    navigate(showBack ? "/map?back=1" : "/map", true);
+  }, [urlTrip, urlDay, showBack, setMap]);
   // A focused day belongs to one trip and mode.
-  useEffect(() => setDayFocus(null), [tripId, map.mode]);
+  const dayFocus =
+    map.mode === "trip" && focus && focus.tripId === tripId
+      ? (detail.days.find((d) => d.n === focus.n) ?? null)
+      : null;
   const fromIso = new Date(map.range.from).toISOString();
   const toIso = new Date(map.range.to).toISOString();
   const history = useHistory(device?.id ?? null, fromIso, toIso, fail);
@@ -108,12 +124,11 @@ export function MapTab() {
     string,
   ] => {
     if (sel) return [[sel], `sel:${sel.id}:${follow}`];
-    if (dayFocus && detail.positions) {
-      const pts = detail.positions.filter(
-        (p) => dayOf(p.time_id).getTime() === dayFocus.date.getTime(),
-      );
+    if (dayFocus) {
       return [
-        pts.length ? pts : [...dayFocus.spots, ...dayFocus.places],
+        dayFocus.track.length
+          ? dayFocus.track
+          : [...dayFocus.spots, ...dayFocus.places],
         `day:${tripId}:${dayFocus.n}:${follow}`,
       ];
     }
@@ -131,7 +146,6 @@ export function MapTab() {
   }, [
     sel,
     dayFocus,
-    detail.positions,
     map.mode,
     latest,
     device?.id,
@@ -143,7 +157,7 @@ export function MapTab() {
   ]);
 
   const setMode = (mode: MapState["mode"]) => {
-    setDayFocus(null);
+    setFocus(null);
     setMap({
       mode,
       sel: null,
@@ -264,7 +278,10 @@ export function MapTab() {
             tripId={tripId}
             days={detail.days}
             loading={detail.positions === null}
-            onDay={(d) => (setDayFocus(d), setFollow((n) => n + 1))}
+            onDay={(d) => (
+              setFocus(tripId ? { tripId, n: d.n } : null),
+              setFollow((n) => n + 1)
+            )}
           />
         )}
       </BottomSheet>
