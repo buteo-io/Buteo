@@ -2,7 +2,6 @@
 import { createContext, ReactNode, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { api, Media } from "../api";
-import { useData } from "../data";
 import { back, navigate } from "../lib/router";
 import { photoDate, shotCaption } from "../lib/photos";
 import { useUi } from "../ui";
@@ -50,20 +49,6 @@ export function BackButton({
       aria-label={t("common.back")}
     >
       <Icon name="back" />
-    </button>
-  );
-}
-
-export function AvatarButton() {
-  const { t } = useTranslation();
-  const { me } = useData();
-  return (
-    <button
-      className="avatar"
-      onClick={() => navigate("/me")}
-      aria-label={t("me.title")}
-    >
-      {me.email[0]?.toUpperCase()}
     </button>
   );
 }

@@ -11,6 +11,7 @@ import maplibregl, {
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { OvernightSpot, Place, Position } from "../api";
 import { catLook, ColorMode, colorOf } from "../lib/look";
+import { isLive } from "../lib/time";
 import { pluginRegistry } from "../plugins/registry";
 
 // Licensing notes as in apps/web/src/components/Map.tsx: the OSM and GeoNames
@@ -43,16 +44,22 @@ type Props = {
   places?: Pick<Place, "id" | "name" | "lon" | "lat" | "place_category">[];
   spots?: Pick<OvernightSpot, "id" | "lon" | "lat" | "nights_count">[];
   device?: Position | null;
+  /** Where several devices are right now, drawn like `device`. */
+  devices?: Position[];
   /** Points to frame; the map refits whenever `fitKey` changes. */
   fit?: Pin[];
   fitKey?: string;
   /** Pixels hidden by the bottom sheet, kept free when fitting. */
   bottomInset?: number;
+  /** Pixels hidden by a side panel on the left, kept free when fitting. */
+  leftInset?: number;
   onPosition?: (p: Position) => void;
   onPlace?: (id: string) => void;
   onSpot?: (id: string) => void;
   onMapClick?: (lon: number, lat: number) => void;
   interactive?: boolean;
+  /** Group nearby Places and Overnight spots into counted bubbles. */
+  cluster?: boolean;
   /** A small map inside a page: + / − / fit buttons, two-finger pan on touch. */
   inline?: boolean;
   className?: string;
@@ -91,8 +98,9 @@ function trackLines(positions: Position[], colorOf: (p: Position) => string) {
   return lines;
 }
 
-/** Frame `pts`, keeping `pad` px free (top, right, bottom, left). */
-function fitTo(map: maplibregl.Map, pts: Pin[], pad: number[]) {
+/** Frame `pts`, keeping `pad` px free (top, right, bottom, left); a single
+ *  point zooms to at least `zoom`, never out. */
+function fitTo(map: maplibregl.Map, pts: Pin[], pad: number[], zoom = 14) {
   // Padding passed to flyTo sticks to the map and fitBounds would add its
   // own on top, so the map keeps one padding and the moves pass none.
   const [top, right, bottom, left] = pad;
@@ -100,7 +108,7 @@ function fitTo(map: maplibregl.Map, pts: Pin[], pad: number[]) {
   if (pts.length === 1)
     return map.flyTo({
       center: [pts[0].lon, pts[0].lat],
-      zoom: 14,
+      zoom: Math.max(map.getZoom(), zoom),
       duration: 600,
     });
   const b = new maplibregl.LngLatBounds(
@@ -123,11 +131,93 @@ export function MapView(props: Props) {
     places: Marker[];
     spots: Marker[];
     device: Marker | null;
+    devices: Marker[];
+    /** Clustered pins and bubbles on screen, by key. */
+    pins: Map<string, Marker>;
   }>({
     places: [],
     spots: [],
     device: null,
+    devices: [],
+    pins: new Map(),
   });
+
+  const placeMarker = (pl: NonNullable<Props["places"]>[number]) => {
+    const look = catLook(pl.place_category);
+    const el = document.createElement("button");
+    el.className = "pin-place";
+    el.style.background = look.color;
+    el.textContent = look.icon;
+    el.title = pl.name;
+    el.setAttribute("aria-label", pl.name);
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      live.current.onPlace?.(pl.id);
+    });
+    return new maplibregl.Marker({ element: el, anchor: "bottom" });
+  };
+  const spotMarker = (s: NonNullable<Props["spots"]>[number]) => {
+    const el = document.createElement("button");
+    el.className = "pin-spot";
+    el.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><em>${Number(s.nights_count)}</em>`;
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      live.current.onSpot?.(s.id);
+    });
+    return new maplibregl.Marker({ element: el });
+  };
+  const clusterMarker = (id: number, count: number) => {
+    const el = document.createElement("button");
+    el.className = "pin-cluster";
+    el.textContent = String(count);
+    el.setAttribute("aria-label", `${count} · ${t("stepmap.zoomIn")}`);
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const map = mapRef.current;
+      const src = map?.getSource("pins") as GeoJSONSource | undefined;
+      void src?.getClusterExpansionZoom(id).then((zoom) =>
+        map?.easeTo({
+          center: markers.current.pins.get(`c${id}`)?.getLngLat(),
+          zoom,
+        }),
+      );
+    });
+    return new maplibregl.Marker({ element: el });
+  };
+
+  /** Clustering: one DOM marker per bubble or lone pin in view (as in
+   *  MapLibre's HTML cluster example), so lone pins keep their look. */
+  const syncPins = (map: maplibregl.Map) => {
+    const shown = markers.current.pins;
+    if (!live.current.cluster && !shown.size) return;
+    // Until new data is clustered the source still serves the old set.
+    if (!map.isSourceLoaded("pins")) return;
+    const keep = new Set<string>();
+    for (const f of map.querySourceFeatures("pins")) {
+      const p = f.properties;
+      const key = p.cluster ? `c${p.cluster_id}` : `${p.kind}:${p.id}`;
+      if (keep.has(key)) continue;
+      keep.add(key);
+      if (shown.has(key)) continue;
+      let m: Marker | undefined;
+      if (p.cluster) m = clusterMarker(p.cluster_id, p.point_count);
+      else if (p.kind === "place") {
+        const pl = live.current.places?.find((x) => x.id === p.id);
+        if (pl) m = placeMarker(pl);
+      } else {
+        const sp = live.current.spots?.find((x) => x.id === p.id);
+        if (sp) m = spotMarker(sp);
+      }
+      if (!m) continue;
+      const [lon, lat] = (f.geometry as Point).coordinates;
+      shown.set(key, m.setLngLat([lon, lat]).addTo(map));
+    }
+    shown.forEach((m, key) => {
+      if (keep.has(key)) return;
+      m.remove();
+      shown.delete(key);
+    });
+  };
 
   /** Space to keep free around fitted points. */
   const padding = () => {
@@ -143,7 +233,7 @@ export function MapView(props: Props) {
         map.getContainer().clientHeight - 140 - 160,
       ),
     );
-    return [140, 40, bottom, 40];
+    return [140, 40, bottom, (live.current.leftInset ?? 0) + 40];
   };
 
   useEffect(() => {
@@ -188,8 +278,9 @@ export function MapView(props: Props) {
     mapRef.current = map;
     ready.current = new Promise((resolve) =>
       map.on("load", () => {
-        // Inline maps start with the attribution folded into its ⓘ button.
-        if (props.inline)
+        // Small maps (inline, phones) start with the attribution folded
+        // into its ⓘ button; wider ones keep it open.
+        if (props.inline || matchMedia("(max-width: 767px)").matches)
           box.current
             ?.querySelector(".maplibregl-compact-show")
             ?.classList.remove("maplibregl-compact-show");
@@ -236,6 +327,22 @@ export function MapView(props: Props) {
           layout: { "line-join": "round", "line-cap": "round" },
           paint: { "line-width": 6 },
         });
+        map.addSource("pins", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+          cluster: true,
+          // From zoom 12 (a list entry's fly-to) every pin stands alone.
+          clusterMaxZoom: 11,
+          clusterRadius: 48,
+        });
+        // Invisible: it only makes the source load; DOM markers draw it.
+        map.addLayer({
+          id: "pins",
+          type: "circle",
+          source: "pins",
+          paint: { "circle-radius": 0, "circle-opacity": 0 },
+        });
+        map.on("render", () => syncPins(map));
         pluginRegistry.triggerMapLoad(map);
         resolve(map);
       }),
@@ -276,7 +383,9 @@ export function MapView(props: Props) {
     places,
     spots,
     device,
+    devices,
     fitKey,
+    cluster = false,
   } = props;
 
   useEffect(() => {
@@ -328,41 +437,45 @@ export function MapView(props: Props) {
     const map = mapRef.current;
     if (!map) return;
     markers.current.places.forEach((m) => m.remove());
-    markers.current.places = (places ?? []).map((pl) => {
-      const look = catLook(pl.place_category);
-      const el = document.createElement("button");
-      el.className = "pin-place";
-      el.style.background = look.color;
-      el.textContent = look.icon;
-      el.title = pl.name;
-      el.setAttribute("aria-label", pl.name);
-      el.addEventListener("click", (e) => {
-        e.stopPropagation();
-        live.current.onPlace?.(pl.id);
-      });
-      return new maplibregl.Marker({ element: el, anchor: "bottom" })
-        .setLngLat([pl.lon, pl.lat])
-        .addTo(map);
-    });
-  }, [places]);
+    markers.current.places = cluster
+      ? []
+      : (places ?? []).map((pl) =>
+          placeMarker(pl).setLngLat([pl.lon, pl.lat]).addTo(map),
+        );
+  }, [places, cluster]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     markers.current.spots.forEach((m) => m.remove());
-    markers.current.spots = (spots ?? []).map((s) => {
-      const el = document.createElement("button");
-      el.className = "pin-spot";
-      el.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><em>${Number(s.nights_count)}</em>`;
-      el.addEventListener("click", (e) => {
-        e.stopPropagation();
-        live.current.onSpot?.(s.id);
+    markers.current.spots = cluster
+      ? []
+      : (spots ?? []).map((s) =>
+          spotMarker(s).setLngLat([s.lon, s.lat]).addTo(map),
+        );
+  }, [spots, cluster]);
+
+  useEffect(() => {
+    void ready.current?.then((map) => {
+      const pin = (kind: string, p: Pin & { id: string }) => ({
+        type: "Feature" as const,
+        geometry: { type: "Point" as const, coordinates: [p.lon, p.lat] },
+        properties: { kind, id: p.id },
       });
-      return new maplibregl.Marker({ element: el })
-        .setLngLat([s.lon, s.lat])
-        .addTo(map);
+      // Cluster ids are only stable for one data set.
+      markers.current.pins.forEach((m) => m.remove());
+      markers.current.pins.clear();
+      (map.getSource("pins") as GeoJSONSource).setData({
+        type: "FeatureCollection",
+        features: cluster
+          ? [
+              ...(places ?? []).map((p) => pin("place", p)),
+              ...(spots ?? []).map((s) => pin("spot", s)),
+            ]
+          : [],
+      });
     });
-  }, [spots]);
+  }, [places, spots, cluster]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -388,9 +501,25 @@ export function MapView(props: Props) {
   }, [device]);
 
   useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    markers.current.devices.forEach((m) => m.remove());
+    markers.current.devices = (devices ?? []).map((d) => {
+      const el = document.createElement("div");
+      el.className = "pin-device";
+      el.classList.toggle("stale", !isLive(d.time_id));
+      return new maplibregl.Marker({ element: el })
+        .setLngLat([d.lon, d.lat])
+        .addTo(map);
+    });
+  }, [devices]);
+
+  useEffect(() => {
     const pts = live.current.fit;
     if (!fitKey || !pts?.length) return;
-    void ready.current?.then((map) => fitTo(map, pts, padding()));
+    void ready.current?.then((map) =>
+      fitTo(map, pts, padding(), live.current.inline ? 14 : 12),
+    );
   }, [fitKey]);
 
   return <div ref={box} className={props.className ?? "map"} />;

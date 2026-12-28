@@ -18,9 +18,29 @@ import type {
   Trip,
 } from "./api";
 
+type Pin = { id?: string | number; lon: number; lat: number };
 vi.mock("./components/MapView", () => ({
-  MapView: (p: { fitKey?: string }) => (
-    <div data-testid="map" data-fit={p.fitKey} />
+  MapView: (p: {
+    fitKey?: string;
+    fit?: Pin[];
+    leftInset?: number;
+    places?: Pin[];
+    spots?: Pin[];
+    devices?: Pin[];
+    positions?: Pin[];
+    cluster?: boolean;
+  }) => (
+    <div
+      data-testid="map"
+      data-fit={p.fitKey}
+      data-target={p.fit?.length === 1 ? `${p.fit[0].lon},${p.fit[0].lat}` : ""}
+      data-left={p.leftInset}
+      data-places={p.places?.map((x) => x.id).join(",")}
+      data-spots={p.spots?.map((x) => x.id).join(",")}
+      data-devices={p.devices?.length ?? 0}
+      data-track={p.positions?.length ?? 0}
+      data-cluster={String(!!p.cluster)}
+    />
   ),
 }));
 // Every picked photo is geotagged, with a Capture time.
@@ -103,6 +123,15 @@ const spot: OvernightSpot = {
   nights_count: 2,
   last_stay_at: hoursAgo(30),
   media: [],
+};
+const otherSpot: OvernightSpot = {
+  ...spot,
+  id: "s2",
+  trip_id: "t2",
+  name: "Pine camp",
+  lon: 11,
+  lat: 47,
+  nights_count: 1,
 };
 const link: ShareLink = {
   id: "l1",
@@ -197,6 +226,7 @@ function reply(method: string, path: string): [number, unknown] {
       },
     ];
   if (/^\/trips\/t\d\/overnight-spots$/.test(p)) return [200, [spot]];
+  if (p === "/overnight-spots") return [200, [spot, otherSpot]];
   if (p === "/places") return [200, [place, loose, ...morePlaces]];
   if (p === "/places/p1" && method === "PATCH") return [200, place];
   if (p === "/places/p1/media" || p === "/overnight-spots/s1/media")
@@ -339,8 +369,81 @@ describe("screens", () => {
       await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(screen.getByRole("button", { name: "Trip" })).toHaveClass("on");
     expect(screen.getByTestId("map").dataset.fit).toMatch(/^day:t1:1:/);
+    expect(screen.getByTestId("map").dataset.cluster).toBe("false");
     // Used once, so Back to the map keeps what the user picked since.
     expect(window.location.search).toBe("?back=1");
+  });
+
+  describe("map overview", () => {
+    const map = () => screen.getByTestId("map").dataset;
+    const settle = async () => {
+      for (let k = 0; k < 3; k++)
+        await act(() => new Promise((r) => setTimeout(r, 0)));
+    };
+
+    it("opens on every Place, Overnight spot and device", async () => {
+      await show("/map");
+      expect(calls).toContain("GET /overnight-spots");
+      expect(map().places).toBe("p1,p2");
+      expect(map().spots).toBe("s1,s2");
+      expect(map().devices).toBe("1");
+      expect(map().track).toBe("0");
+      expect(map().cluster).toBe("true");
+      expect(screen.getByRole("button", { name: "All" })).toHaveClass("on");
+      expect(screen.getByText("2 Places · 2 Overnight spots")).toBeVisible();
+    });
+
+    it("filters toggle the layers", async () => {
+      await show("/map");
+      await click(screen.getByRole("button", { name: "Places" }));
+      expect(map().places).toBe("");
+      expect(map().spots).toBe("s1,s2");
+      await click(screen.getByRole("button", { name: "Overnight spots" }));
+      expect(map().spots).toBe("");
+      expect(screen.getByRole("button", { name: "Tracks" })).toBeDisabled();
+    });
+
+    it("a Trip filter shows its pins and only then its track", async () => {
+      await show("/map");
+      await click(screen.getByRole("button", { name: /All trips/ }));
+      await click(dialog().getByRole("radio", { name: /Norway/ }));
+      await settle();
+      expect(map().places).toBe("p1");
+      expect(map().spots).toBe("s1");
+      expect(map().track).toBe("4");
+      const tracks = screen.getByRole("button", { name: "Tracks" });
+      expect(tracks).toHaveAttribute("aria-pressed", "true");
+      await click(tracks);
+      expect(map().track).toBe("0");
+    });
+
+    it("an entry flies there, clear of the side panel on wide screens", async () => {
+      const mm = vi.spyOn(window, "matchMedia").mockImplementation(
+        (q: string) =>
+          ({
+            matches: q === "(min-width: 768px)",
+            addEventListener: () => {},
+            removeEventListener: () => {},
+          }) as unknown as MediaQueryList,
+      );
+      try {
+        await show("/map");
+        await click(screen.getByRole("button", { name: /Pine camp/ }));
+        expect(map().target).toBe("11,47");
+        expect(map().left).toBe("436");
+        expect(screen.getByText(/Alps · /)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Open" })).toBeVisible();
+      } finally {
+        mm.mockRestore();
+      }
+    });
+
+    it("phones keep the full width", async () => {
+      await show("/map");
+      await click(screen.getByRole("button", { name: /Lake/ }));
+      expect(map().target).toBe("10,60");
+      expect(map().left).toBe("0");
+    });
   });
 
   it("settings switch the language", async () => {

@@ -315,6 +315,8 @@ export const api = {
     }),
   tripOvernightSpots: (id: string) =>
     http<OvernightSpot[]>(`/trips/${id}/overnight-spots`),
+  /** Every Overnight spot of every Trip, most recent stay first. */
+  overnightSpots: () => http<OvernightSpot[]>("/overnight-spots"),
   detectTripOvernightSpots: (id: string) =>
     http<OvernightSpotDetect>(`/trips/${id}/overnight-spots/detect`, {
       method: "POST",
