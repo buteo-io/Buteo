@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, OvernightSpot } from "../api";
-import { errorMessage } from "../utils/format";
+import { errorMessage } from "../lib/format";
 
 /** Overnight spots of one trip, refetched whenever `tripId` changes (empty
  *  while null). `onError` receives load failures; mutations throw. */

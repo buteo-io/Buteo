@@ -37,11 +37,6 @@ function upload<T>(
   );
 }
 
-// Hard ceiling enforced by the backend on analytics + export endpoints
-// (see backend/api/queries.py MAX_ANALYTICS_POINTS). Re-exported so panels
-// can mention it in helper text without having to know the magic number.
-export const MAX_ANALYTICS_POINTS = 200_000;
-
 // FastAPI errors come in two shapes:
 //   - HTTPException:  {"detail": "string"}
 //   - Pydantic 422:   {"detail": [{loc, msg, type, ...}, ...]}
@@ -138,6 +133,9 @@ export type TripPhotoResult = {
   media_id: string;
 };
 
+/** `trip_id`: the Trip the photo went on; null without one and for duplicates. */
+export type PhotoResult = TripPhotoResult & { trip_id: string | null };
+
 export type Media = {
   id: string;
   filename_original: string;
@@ -145,6 +143,8 @@ export type Media = {
   mime_type: string;
   size_bytes: number;
   created_at: string;
+  /** Capture time (UTC); owner-only, null when unknown. */
+  taken_at: string | null;
 };
 
 export type OvernightSpot = {
@@ -155,7 +155,7 @@ export type OvernightSpot = {
   lon: number;
   lat: number;
   nights_count: number;
-  last_stay_at?: string;
+  last_stay_at: string;
   created_at?: string;
   // media attached to this overnight spot
   media?: Media[];
@@ -176,6 +176,20 @@ export type Trip = {
   started_at: string;
   // null = ongoing trip (effective end is "now" until closed via /end)
   ended_at: string | null;
+  /** A photo of the trip's Places or Overnight spots; may point at a deleted one. */
+  cover_media_id?: string | null;
+  /** Only on GET /trips; null there if computing it failed. */
+  summary?: TripSummary | null;
+};
+
+export type TripSummary = {
+  distance_km: number;
+  moving_s: number;
+  /** Media of the Trip's Places and Overnight spots. */
+  photos: number;
+  /** null = Overnight spot detection never ran for this Trip. */
+  overnight_spots: number | null;
+  nights: number | null;
 };
 
 export type TripStats = {
@@ -200,11 +214,19 @@ export type ShareLink = {
   blur_meters: number;
   is_active: boolean;
   has_password?: boolean;
+  /** Share every Place and Overnight spot of the Trip, including new ones; the id lists are then ignored. */
+  include_all: boolean;
   place_ids: string[];
   overnight_spot_ids: string[];
   created_at: string;
   updated_at: string;
 };
+
+/** `password`: set or change it; "" removes it; omitted keeps it. */
+export type ShareLinkBody = Omit<
+  ShareLink,
+  "id" | "created_at" | "updated_at" | "has_password"
+> & { password?: string };
 
 export type ShareLinkSecret = ShareLink & {
   token: string;
@@ -264,6 +286,24 @@ export const api = {
       { "Accept-Language": lang },
       meta,
     ),
+  // `trip`: "auto" puts the photo on the Trip spanning its Capture time, else on no Trip.
+  uploadPhoto: (
+    file: File,
+    lang: string,
+    trip: "auto" | "none",
+    meta?: PhotoMeta,
+  ) =>
+    upload<PhotoResult>(
+      "/photos",
+      file,
+      { "Accept-Language": lang },
+      { ...meta, trip },
+    ),
+  knownHashesAll: (hashes: string[], captures: (PhotoMeta & ExifTime)[]) =>
+    http<{ known: string[] }>("/media/known-hashes", {
+      method: "POST",
+      body: JSON.stringify({ hashes, captures }),
+    }),
   knownHashes: (
     tripId: string,
     hashes: string[],
@@ -275,6 +315,8 @@ export const api = {
     }),
   tripOvernightSpots: (id: string) =>
     http<OvernightSpot[]>(`/trips/${id}/overnight-spots`),
+  /** Every Overnight spot of every Trip, most recent stay first. */
+  overnightSpots: () => http<OvernightSpot[]>("/overnight-spots"),
   detectTripOvernightSpots: (id: string) =>
     http<OvernightSpotDetect>(`/trips/${id}/overnight-spots/detect`, {
       method: "POST",
@@ -283,6 +325,10 @@ export const api = {
     const r = await raw(
       `/trips/${tripId}/export.gpx${qs({ include_metadata: includeMetadata ? "true" : "false" })}`,
     );
+    return await r.blob();
+  },
+  exportDeviceGpx: async (deviceId: string, from: string, to: string) => {
+    const r = await raw(`/devices/${deviceId}/export.gpx${qs({ from, to })}`);
     return await r.blob();
   },
 
@@ -297,7 +343,6 @@ export const api = {
   deletePlace: (id: string) =>
     http<void>(`/places/${id}`, { method: "DELETE" }),
 
-  placeMedia: (placeId: string) => http<Media[]>(`/places/${placeId}/media`),
   uploadPlaceMedia: (placeId: string, file: File) =>
     upload<Media>(`/places/${placeId}/media`, file),
   deletePlaceMedia: (placeId: string, mediaId: string) =>
@@ -314,8 +359,6 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  overnightSpotMedia: (spotId: string) =>
-    http<Media[]>(`/overnight-spots/${spotId}/media`),
   uploadOvernightSpotMedia: (spotId: string, file: File) =>
     upload<Media>(`/overnight-spots/${spotId}/media`, file),
   deleteOvernightSpotMedia: (spotId: string, mediaId: string) =>
@@ -324,17 +367,12 @@ export const api = {
     }),
 
   shareLinks: () => http<ShareLink[]>("/share-links"),
-  createShareLink: (
-    body: Omit<ShareLink, "id" | "created_at" | "updated_at">,
-  ) =>
+  createShareLink: (body: ShareLinkBody) =>
     http<ShareLinkSecret>("/share-links", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateShareLink: (
-    id: string,
-    body: Partial<Omit<ShareLink, "id" | "created_at" | "updated_at">>,
-  ) =>
+  updateShareLink: (id: string, body: Partial<ShareLinkBody>) =>
     http<ShareLink>(`/share-links/${id}`, {
       method: "PATCH",
       body: JSON.stringify(body),
@@ -343,4 +381,45 @@ export const api = {
     http<ShareLinkSecret>(`/share-links/${id}/rotate`, { method: "POST" }),
   deleteShareLink: (id: string) =>
     http<void>(`/share-links/${id}`, { method: "DELETE" }),
+
+  // What a Share link's visitor sees. Throws "PASSWORD_REQUIRED" until unlocked.
+  publicShare: (token: string) => http<PublicShare>(`/share/${token}`),
+  unlockShare: (token: string, password: string) =>
+    http<{ ok: boolean }>(`/share/${token}/verify`, {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    }),
+  shareMedia: (token: string, mediaId: string) =>
+    `/api/share/${token}/media/${mediaId}`,
+  shareMediaThumb: (token: string, mediaId: string) =>
+    `/api/share/${token}/media/${mediaId}/thumb`,
+  // The owner's view of the same page: any state, no password.
+  shareLinkPreview: (id: string) =>
+    http<PublicShare>(`/share-links/${id}/preview`),
+};
+
+/** `taken_on`: local day (from 04:00, like the timeline) of the Capture time (upload time if unknown), YYYY-MM-DD. */
+export type PublicMedia = Pick<Media, "id" | "media_type" | "mime_type"> & {
+  taken_on: string;
+};
+export type PublicPlace = Omit<Place, "trip_ids" | "media"> & {
+  media: PublicMedia[];
+};
+export type PublicSpot = Pick<
+  OvernightSpot,
+  "id" | "name" | "notes" | "lon" | "lat" | "nights_count"
+> & { media: PublicMedia[] };
+export type PublicShare = {
+  trip_name: string;
+  trip_description: string | null;
+  started_at: string;
+  /** End of what the link shows: the Trip's end, or now minus the delay. */
+  ended_at: string | null;
+  blur_meters: number;
+  delay_hours: number;
+  /** More track can still appear through this link: the end trails now minus the delay. */
+  ongoing: boolean;
+  positions: { time_id: string; lon: number; lat: number }[];
+  places: PublicPlace[];
+  overnight_spots: PublicSpot[];
 };

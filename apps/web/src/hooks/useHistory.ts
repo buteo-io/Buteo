@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, Position } from "../api";
-import { errorMessage } from "../utils/format";
+import { errorMessage } from "../lib/format";
 
 /** Track shown in history mode: either a device's positions in [from, to]
  *  (`reload`) or a trip's positions (`loadTrip`). Does not fetch on its own;

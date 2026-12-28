@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, Place, Media } from "../api";
-import { errorMessage } from "../utils/format";
+import { errorMessage } from "../lib/format";
 
 /** The user's places. Loads on mount; `onError` receives load failures
  *  (mutations throw to the caller instead). */

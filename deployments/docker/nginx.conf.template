@@ -27,15 +27,15 @@ server {
         proxy_set_header X-Forwarded-Host $host;
     }
 
-    # New UI (apps/web-v2): its client-side routes get its own shell.
-    location = /v2 {
-        # Relative, so the redirect keeps the client's scheme and port.
+    # The UI used to live under /v2/: keep handed-out Share links and bookmarks
+    # working. Relative redirect, so the client's scheme and port stay. Uses the
+    # raw $request_uri (not decoded $uri) so /v2/%5Cevil.com can't become an
+    # open redirect.
+    location ~ ^/v2(?:/|$) {
         absolute_redirect off;
-        return 301 /v2/;
-    }
-
-    location /v2/ {
-        try_files $uri $uri/ /v2/index.html;
+        if ($request_uri ~ ^/v2/*(.*)$) {
+            return 301 /$1;
+        }
     }
 
     location / {

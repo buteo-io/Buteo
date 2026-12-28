@@ -41,7 +41,7 @@ from .schemas import UTCModel, media_order
 LINK_NOT_FOUND = "Share link not found or inactive"
 MAX_SHARE_POINTS = 20_000
 _UNLOCK_TTL = timedelta(days=7)
-# Days start at 04:00 local, so a photo after midnight stays on the evening's day. Mirrors DAY_START_H in web-v2.
+# Days start at 04:00 local, so a photo after midnight stays on the evening's day. Mirrors DAY_START_H in apps/web.
 DAY_START = timedelta(hours=4)
 
 

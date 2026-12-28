@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, Trip, TripStats } from "../api";
-import { errorMessage } from "../utils/format";
+import { errorMessage } from "../lib/format";
 
 type TripBody = Omit<Trip, "id">;
 

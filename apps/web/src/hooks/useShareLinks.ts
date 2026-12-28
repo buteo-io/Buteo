@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ShareLink } from "../api";
-import { errorMessage } from "../utils/format";
+import { errorMessage } from "../lib/format";
 
 /** Share links of the current user. Loads on mount; `onError` receives load
  *  failures (mutations throw to the caller instead). */

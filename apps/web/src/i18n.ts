@@ -1,23 +1,17 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
-
 import en from "./locales/en.json";
-
 import de from "./locales/de.json";
 
+// Same detection and storage key as the old UI, so saved choices carry over.
 i18n
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
-    resources: {
-      en: { translation: en },
-      de: { translation: de },
-    },
+    resources: { en: { translation: en }, de: { translation: de } },
     fallbackLng: "en",
-    interpolation: {
-      escapeValue: false,
-    },
+    interpolation: { escapeValue: false },
     detection: {
       order: ["localStorage", "navigator"],
       caches: ["localStorage"],
@@ -25,12 +19,3 @@ i18n
   });
 
 export default i18n;
-
-export function tPlaceCategory(category: string | null | undefined): string {
-  if (!category) return "";
-  return i18n.t(`places.categories.${category}`, { defaultValue: category });
-}
-
-export function tPopupLabel(key: string): string {
-  return i18n.t(`popup.${key}`);
-}

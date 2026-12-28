@@ -30,32 +30,14 @@ export default tseslint.config(
     },
   },
   {
-    files: ["*.cjs"],
-    languageOptions: {
-      globals: {
-        __dirname: "readonly",
-        console: "readonly",
-        require: "readonly",
-        module: "readonly",
-        exports: "readonly",
-      },
-    },
-    rules: {
-      "@typescript-eslint/no-require-imports": "off",
-      "no-undef": "off",
-    },
+    // Screens keep their small hooks next to the component that uses them;
+    // fast refresh falls back to a full reload for those files in dev.
+    files: ["src/screens/**", "src/flows/**", "src/components/**"],
+    rules: { "react-refresh/only-export-components": "off" },
   },
   {
     files: ["public/sw.js"],
-    languageOptions: {
-      globals: {
-        caches: "readonly",
-        fetch: "readonly",
-        Response: "readonly",
-        self: "readonly",
-        URL: "readonly",
-      },
-    },
+    languageOptions: { globals: { caches: "readonly", self: "readonly" } },
   },
   {
     ignores: ["dist/", "node_modules/"],
