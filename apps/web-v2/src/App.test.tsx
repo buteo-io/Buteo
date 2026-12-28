@@ -23,6 +23,16 @@ vi.mock("./components/MapView", () => ({
     <div data-testid="map" data-fit={p.fitKey} />
   ),
 }));
+// Every picked photo is geotagged, with a Capture time.
+vi.mock("exifr", () => ({
+  default: {
+    parse: async () => ({
+      latitude: 60,
+      longitude: 10,
+      DateTimeOriginal: "2026:01:14 15:30:00",
+    }),
+  },
+}));
 
 import i18n from "./i18n";
 import { AuthProvider } from "./auth";
@@ -191,6 +201,20 @@ function reply(method: string, path: string): [number, unknown] {
   if (p === "/places/p1" && method === "PATCH") return [200, place];
   if (p === "/places/p1/media" || p === "/overnight-spots/s1/media")
     return [200, p.startsWith("/places") ? [media] : []];
+  if (
+    method === "POST" &&
+    (p === "/media/known-hashes" ||
+      /^\/trips\/t\d\/media\/known-hashes$/.test(p))
+  )
+    return [200, { known: [] }];
+  if (
+    method === "POST" &&
+    (p === "/photos" || /^\/trips\/t\d\/photos$/.test(p))
+  )
+    return [
+      200,
+      { status: "created", place_id: "p9", media_id: "m9", trip_id: null },
+    ];
   if (p === "/share-links" && method === "GET") return [200, [link]];
   if (p === "/share-links" && method === "POST")
     return [201, { ...link, id: "l2", token: "tok" }];
@@ -213,6 +237,10 @@ beforeEach(async () => {
       calls.push(`${method} ${path}`);
       if (typeof init?.body === "string")
         sent[`${method} ${path}`] = JSON.parse(init.body);
+      if (init?.body instanceof FormData)
+        sent[`${method} ${path}`] = Object.fromEntries(
+          [...init.body].filter(([, v]) => typeof v === "string"),
+        );
       const [status, body] = reply(method, path);
       return new Response(body === null ? null : JSON.stringify(body), {
         status,
@@ -345,10 +373,15 @@ describe("wizards", () => {
     expect(dialog().getByText("When was it?")).toBeInTheDocument();
   });
 
-  it("add photos starts at the picker", async () => {
+  it("add photos from + asks where they go, Sort by date first", async () => {
     await show("/");
     await plus();
     await click(dialog().getByText("Add photos"));
+    expect(dialog().getByText("Where should they go?")).toBeInTheDocument();
+    expect(
+      dialog().getByRole("button", { name: /Sort by date/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await click(dialog().getByRole("button", { name: "Choose photos" }));
     expect(dialog().getByText("Pick photos and videos")).toBeInTheDocument();
   });
 
@@ -409,6 +442,94 @@ describe("wizards", () => {
     await click(dialog().getByRole("button", { name: "Get started" }));
     await click(dialog().getByRole("button", { name: /A phone/ }));
     expect(dialog().getByText("API not ready yet.")).toBeInTheDocument();
+  });
+});
+
+describe("Add photos", () => {
+  const plus = () => click(screen.getByRole("button", { name: "Add" }));
+  const fromPlus = async () => {
+    await show("/");
+    await plus();
+    await click(dialog().getByText("Add photos"));
+  };
+  // Picks one photo and uploads it.
+  const addOne = async () => {
+    const photo = Object.assign(
+      new File(["x"], "a.jpg", { type: "image/jpeg" }),
+      // jsdom's File lacks arrayBuffer(), which browsers have.
+      { arrayBuffer: async () => new TextEncoder().encode("x").buffer },
+    );
+    vi.spyOn(HTMLInputElement.prototype, "click").mockImplementationOnce(
+      function (this: HTMLInputElement) {
+        Object.defineProperty(this, "files", { value: [photo] });
+        this.onchange?.(new Event("change"));
+      },
+    );
+    // Picking, EXIF, hashing and the requests resolve over many ticks.
+    const tap = async (el: Element) => {
+      await act(async () => void fireEvent.click(el));
+      for (let k = 0; k < 20; k++)
+        await act(() => new Promise((r) => setTimeout(r, 1)));
+    };
+    await tap(dialog().getByText("Pick photos and videos"));
+    await tap(dialog().getByRole("button", { name: "Add 1 photo" }));
+    expect(dialog().getByText("Added 1 photo")).toBeInTheDocument();
+  };
+  const posts = () =>
+    calls.filter((c) => c.startsWith("POST ") && /photos|hashes/.test(c));
+
+  it("Sort by date sends trip=auto and checks all photos", async () => {
+    await fromPlus();
+    await click(dialog().getByRole("button", { name: "Choose photos" }));
+    await addOne();
+    expect(posts()).toEqual(["POST /media/known-hashes", "POST /photos"]);
+    expect(sent["POST /photos"]).toMatchObject({ trip: "auto" });
+    expect(dialog().getByRole("button", { name: "Done" })).toBeInTheDocument();
+  });
+
+  it("No trip sends trip=none", async () => {
+    await fromPlus();
+    await click(
+      dialog().getByRole("button", { name: /No trip – just Places/ }),
+    );
+    await click(dialog().getByRole("button", { name: "Choose photos" }));
+    await addOne();
+    expect(posts()).toEqual(["POST /media/known-hashes", "POST /photos"]);
+    expect(sent["POST /photos"]).toMatchObject({ trip: "none" });
+  });
+
+  it("Into one trip uses the Trip picker and that Trip's endpoints", async () => {
+    await fromPlus();
+    await click(dialog().getByRole("button", { name: /Into one trip/ }));
+    // Starts at the ongoing Trip.
+    expect(dialog().getByText("Currently: Norway")).toBeInTheDocument();
+    await click(dialog().getByRole("radio", { name: /Alps/ }));
+    await click(dialog().getByRole("button", { name: "Choose photos" }));
+    expect(dialog().getByText("Adding to Alps.")).toBeInTheDocument();
+    await addOne();
+    expect(posts()).toEqual([
+      "POST /trips/t2/media/known-hashes",
+      "POST /trips/t2/photos",
+    ]);
+    expect(sent["POST /trips/t2/photos"]).not.toHaveProperty("trip");
+  });
+
+  it.each([
+    ["the trip page", "/trips/t1", "Trip actions"],
+    ["the home Now card", "/", null],
+  ])("from %s goes straight to that Trip, no choice", async (_, at, bar) => {
+    await show(at);
+    const area = bar
+      ? within(screen.getByRole("toolbar", { name: bar }))
+      : screen;
+    await click(area.getByRole("button", { name: "Add photos" }));
+    expect(dialog().queryByText("Where should they go?")).toBeNull();
+    expect(dialog().getByText("Adding to Norway.")).toBeInTheDocument();
+    await addOne();
+    expect(posts()).toEqual([
+      "POST /trips/t1/media/known-hashes",
+      "POST /trips/t1/photos",
+    ]);
   });
 });
 

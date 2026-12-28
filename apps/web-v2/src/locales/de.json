@@ -30,7 +30,7 @@
     "toTrip": "Zu {{name}}",
     "what": "Was möchtest du tun?",
     "addPhotos": "Fotos hinzufügen",
-    "addPhotosSub": "Sie finden ihren Platz auf der Reise",
+    "addPhotosSub": "Sie landen auf der richtigen Reise und am richtigen Ort",
     "newPlace": "Neuer Ort",
     "newPlaceSub": "Wasser, Parkplatz, ein Ausblick zum Merken",
     "share": "Mit der Familie teilen",
@@ -154,7 +154,18 @@
     "custom": "Eigener Zeitraum"
   },
   "photos": {
-    "whichTrip": "Welche Reise?",
+    "where": "Wohin sollen sie?",
+    "mode": {
+      "auto": "Nach Datum sortieren",
+      "autoSub": "Fotos aus den Tagen einer Reise kommen in diese Reise, die anderen werden Orte ohne Reise.",
+      "autoLead": "Nach Aufnahmezeit sortiert: Fotos aus einer Reise kommen in sie, die anderen werden Orte ohne Reise.",
+      "trip": "In eine Reise",
+      "tripSub": "Reise wählen",
+      "tripNow": "Gerade: {{name}}",
+      "none": "Keine Reise – nur Orte",
+      "noneSub": "Tagesausflüge, ein Ort in der Nähe, alles außerhalb einer Reise.",
+      "noneLead": "In keine Reise – sie kommen zu einem Ort ohne Reise in der Nähe oder starten einen neuen."
+    },
     "choose": "Fotos auswählen",
     "addingTo": "Zu {{name}}.",
     "pick": "Fotos und Videos wählen",
@@ -184,7 +195,9 @@
     "added_one": "{{count}} Foto hinzugefügt",
     "added_other": "{{count}} Fotos hinzugefügt",
     "summary": "zu {{name}}. Zu Orten: {{attached}} · neue Orte: {{created}} · schon da: {{duplicate}}.",
-    "seeTrip": "Zur Reise"
+    "summaryNoTrip": "Zu Orten: {{attached}} · neue Orte: {{created}} · schon da: {{duplicate}}.",
+    "seeTrip": "Zur Reise",
+    "done": "Fertig"
   },
   "media": {
     "uploading": "Lade {{n}} von {{m}} hoch…",
