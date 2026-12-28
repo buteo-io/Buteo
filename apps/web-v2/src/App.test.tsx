@@ -105,6 +105,7 @@ const positions: Position[] = [0, 1, 2, 3].map((i) => ({
 }));
 
 let loggedIn = true;
+let morePlaces: Place[] = [];
 const calls: string[] = [];
 const unknown: string[] = [];
 
@@ -168,7 +169,7 @@ function reply(method: string, path: string): [number, unknown] {
       },
     ];
   if (/^\/trips\/t\d\/overnight-spots$/.test(p)) return [200, [spot]];
-  if (p === "/places") return [200, [place]];
+  if (p === "/places") return [200, [place, ...morePlaces]];
   if (p === "/places/p1/media" || p === "/overnight-spots/s1/media")
     return [200, p.startsWith("/places") ? [media] : []];
   if (p === "/share-links" && method === "GET") return [200, [link]];
@@ -180,6 +181,7 @@ function reply(method: string, path: string): [number, unknown] {
 
 beforeEach(async () => {
   loggedIn = true;
+  morePlaces = [];
   calls.length = 0;
   unknown.length = 0;
   await i18n.changeLanguage("en");
@@ -243,6 +245,11 @@ describe("screens", () => {
     ["/trips/t1/story", "API not ready yet."],
     ["/trips/t1/spots/s1", "Quiet bay"],
     ["/trips/t1/spots/s1/edit", "Notes"],
+    ["/trips/t1/photos", "Lake"],
+    [
+      "/photos",
+      "All trips, newest first. Tap any photo to see it full screen.",
+    ],
     ["/places", "Lake"],
     ["/places/p1", "Nice"],
     ["/places/p1/edit", "Edit Place"],
@@ -387,7 +394,7 @@ describe("navigation and look", () => {
     expect(screen.getByText("ana@example.com")).toBeInTheDocument();
   });
 
-  it.each(["/me", "/places", "/settings", "/devices/d1"])(
+  it.each(["/me", "/places", "/photos", "/settings", "/devices/d1"])(
     "%s highlights the Me tab",
     async (p) => {
       await show(p);
@@ -443,5 +450,41 @@ describe("navigation and look", () => {
     expect(screen.getAllByText(/^\d+ km zurückgelegt$/).length).toBeGreaterThan(
       0,
     );
+  });
+
+  it("Me → All photos: by Trip and day, then Not in a trip", async () => {
+    morePlaces = [
+      {
+        ...place,
+        id: "p2",
+        name: "Old quarry",
+        trip_ids: [],
+        media: [{ ...media, id: "m2", taken_at: null }],
+      },
+    ];
+    await show("/me");
+    await click(screen.getByRole("button", { name: "All photos" }));
+    expect(path()).toBe("/photos");
+    const trip = screen.getByRole("button", { name: /^Norway/ });
+    const loose = screen.getByText("Not in a trip");
+    expect(
+      trip.compareDocumentPosition(loose) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getAllByText(/^Day \d+$/)).toHaveLength(1);
+    // The viewer walks through both, the loose one without Day N.
+    const [cap, photo] = screen.getAllByRole("button", { name: "Lake" });
+    expect(cap).toHaveClass("pd-cap");
+    await click(photo);
+    expect(dialog().getByText("1 / 2")).toBeInTheDocument();
+    expect(dialog().getByText(/^Lake · Day \d+, /)).toBeInTheDocument();
+    await act(() => void fireEvent.keyDown(window, { key: "ArrowRight" }));
+    expect(dialog().getByText(/^Old quarry · \D/)).toBeInTheDocument();
+  });
+
+  it("trip page: a timeline photo opens the viewer with Day N", async () => {
+    await show("/trips/t1");
+    await click(screen.getByRole("button", { name: "Lake" }));
+    expect(dialog().getByText("1 / 1")).toBeInTheDocument();
+    expect(dialog().getByText(/^Lake · Day \d+, /)).toBeInTheDocument();
   });
 });

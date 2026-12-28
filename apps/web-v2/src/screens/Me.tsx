@@ -123,6 +123,11 @@ export function MeScreen() {
           onClick={() => navigate("/places")}
         />
         <Row
+          icon="photo"
+          label={t("allPhotos.title")}
+          onClick={() => navigate("/photos")}
+        />
+        <Row
           icon="download"
           label={t("export.title")}
           onClick={() => open((c) => <ExportFlow onClose={c} />)}

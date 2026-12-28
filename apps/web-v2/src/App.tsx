@@ -16,6 +16,7 @@ import { ShareEdit } from "./screens/ShareEdit";
 import { Places } from "./screens/Places";
 import { PlacePage } from "./screens/PlacePage";
 import { PlaceEdit } from "./screens/PlaceEdit";
+import { AllPhotos, TripPhotos } from "./screens/Photos";
 import { OvernightPage } from "./screens/OvernightPage";
 import { OvernightEdit } from "./screens/OvernightEdit";
 import { MapTab } from "./screens/MapTab";
@@ -35,6 +36,7 @@ const ROUTES: Route[] = [
   ["/trips/:id/share", (p) => <ShareLinks tripId={p.id} />],
   ["/trips/:id/share/new", (p) => <ShareEdit tripId={p.id} />],
   ["/trips/:id/story", (p) => <Story tripId={p.id} />],
+  ["/trips/:id/photos", (p) => <TripPhotos id={p.id} />],
   [
     "/trips/:tripId/spots/:id",
     (p) => <OvernightPage tripId={p.tripId} id={p.id} />,
@@ -44,6 +46,7 @@ const ROUTES: Route[] = [
     (p) => <OvernightEdit tripId={p.tripId} id={p.id} />,
   ],
   ["/share-links/:id/edit", (p) => <ShareEdit linkId={p.id} />],
+  ["/photos", () => <AllPhotos />],
   ["/places", () => <Places />],
   ["/places/:id", (p) => <PlacePage id={p.id} />],
   ["/places/:id/edit", (p) => <PlaceEdit id={p.id} />],
@@ -89,9 +92,8 @@ function Shell() {
     path === "/" ||
     path.startsWith("/trips") ||
     path.startsWith("/share-links");
-  const onMe = /^\/(me|devices|plugins|places|settings|alarms)(\/|$)/.test(
-    path,
-  );
+  const onMe =
+    /^\/(me|devices|plugins|places|photos|settings|alarms)(\/|$)/.test(path);
   // Phones: the trip page has its own bottom action bar instead.
   const immersive = !!match("/trips/:id", path);
   return (

@@ -505,5 +505,16 @@
     "concept": "Konzept",
     "text": "Ein Album der Reise, von Buteo gemacht: Tage, Höhepunkte und Kartenausschnitte zum Teilen.",
     "missing": "Stories brauchen eine API, die sie erstellt und speichert."
+  },
+  "viewer": {
+    "title": "Fotoansicht",
+    "photoN": "Foto {{n}}",
+    "more": "{{name}}, {{n}} weitere"
+  },
+  "allPhotos": {
+    "title": "Alle Fotos",
+    "lead": "Alle Reisen, neueste zuerst. Tippe auf ein Foto für die Vollbildansicht.",
+    "none": "Noch keine Fotos.",
+    "notInTrip": "Keiner Reise zugeordnet"
   }
 }
