@@ -21,7 +21,7 @@ from tracker_core.store.models import (
     Trip,
     User,
 )
-from tracker_core.store.security import hash_password, hash_share_token, share_token_tenant
+from tracker_core.store.security import hash_password, hash_share_token, issue_token, share_token_tenant
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 from tracker_core.timeutil import as_utc, solar_date
 
@@ -210,6 +210,12 @@ async def test_past_share_end_clamps_window(account: Account):
 )
 def test_share_token_tenant(token: str, tenant: str | None):
     assert share_token_tenant(token) == tenant
+
+
+def test_issue_token_round_trips_tenant():
+    a, b = issue_token("tntabc"), issue_token("tntabc")
+    assert share_token_tenant(a) == share_token_tenant(b) == "tntabc"
+    assert a != b
 
 
 @pytest.mark.asyncio

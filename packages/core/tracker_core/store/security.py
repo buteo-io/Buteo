@@ -13,6 +13,7 @@ JWT claims used:
 from __future__ import annotations
 
 import hashlib
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -152,3 +153,8 @@ def share_token_tenant(token: str) -> str | None:
     """
     tenant_id, sep, _ = token.partition("_")
     return tenant_id if sep and tenant_id else None
+
+
+def issue_token(tenant_id: str) -> str:
+    """Return a new clear-text share token for ``tenant_id``; :func:`share_token_tenant` reads it back."""
+    return f"{tenant_id}_{secrets.token_urlsafe(32)}"
