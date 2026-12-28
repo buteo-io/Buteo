@@ -356,23 +356,69 @@ function Row({
   );
 }
 
+type ShownMedia = Pick<Media, "id" | "media_type">;
+type ShownPlace = Pick<
+  Place,
+  "id" | "name" | "notes" | "lon" | "lat" | "place_category"
+> & { media?: ShownMedia[] };
+type ShownSpot = Pick<
+  OvernightSpot,
+  "id" | "name" | "lon" | "lat" | "nights_count"
+> & { media?: ShownMedia[] };
+
+/** Points that frame `pts` with `c` in the middle, so a step's Place or
+ *  Overnight spot never sits at the map's edge. */
+export function around(
+  c: { lon: number; lat: number },
+  pts: { lon: number; lat: number }[],
+) {
+  // A loop, not Math.max(...): dense days exceed the argument limit.
+  let dLat = 0;
+  let dLon = 0;
+  for (const p of pts) {
+    dLat = Math.max(dLat, Math.abs(p.lat - c.lat));
+    dLon = Math.max(dLon, Math.abs(p.lon - c.lon));
+  }
+  if (!dLat && !dLon) return [c];
+  return [
+    { lon: c.lon - dLon, lat: Math.max(-90, c.lat - dLat) },
+    { lon: c.lon + dLon, lat: Math.min(90, c.lat + dLat) },
+  ];
+}
+
+/** An Overnight spot as others see it: a rough area, never a pin; a radius
+ *  of at least 300 m even on an unblurred Share link. */
+export const spotArea = (s: { lon: number; lat: number }, meters: number) => ({
+  lon: s.lon,
+  lat: s.lat,
+  meters: Math.max(meters, 300),
+});
+
 /** A Trip's days. Tapping a drive, Place or Overnight spot opens that day's
  *  section of the track on a map right below the row, one at a time.
  *  `owner` adds what only the owner may see or do: the device, "Here now",
- *  exact Overnight spots and the buttons under the map. */
+ *  exact Overnight spots and the buttons under the map; others see an
+ *  Overnight spot as a rough area of `areaMeters`. */
 export function Timeline({
   trip,
   days,
   positions,
   device,
   owner = false,
+  areaMeters = 0,
+  thumb,
+  full,
 }: {
   trip: Pick<Trip, "id" | "ended_at">;
-  days: Day[];
+  days: Day<ShownPlace, ShownSpot>[];
   /** The whole track, drawn grey under the day's section. */
   positions: Position[];
   device?: Device;
   owner?: boolean;
+  areaMeters?: number;
+  /** Photo URLs, if not the owner's. */
+  thumb?: (id: string) => string;
+  full?: (id: string) => string;
 }) {
   const { t, i18n } = useTranslation();
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -382,14 +428,13 @@ export function Timeline({
   /** A row that opens a step map, plus the map below it. */
   const step = (
     key: string,
-    day: Day,
+    day: Day<ShownPlace, ShownSpot>,
     row: Omit<Parameters<typeof Row>[0], "onClick" | "controls" | "expanded">,
-    { place, spot }: { place?: Place; spot?: OvernightSpot } = {},
+    { place, spot }: { place?: ShownPlace; spot?: ShownSpot } = {},
   ) => {
     const id = `stepmap-${key}`;
     const open = openKey === key;
-    // shortcut: others see no Overnight spot at all, the Share link ticket adds its blurred area.
-    const pin = place ?? (owner ? spot : undefined);
+    const pin = place ?? spot;
     const openPlace = () => navigate(`/places/${place!.id}`);
     const openSpot = () => navigate(`/trips/${trip.id}/spots/${spot!.id}`);
     return (
@@ -408,7 +453,8 @@ export function Timeline({
             highlight={day.track}
             places={place ? [place] : undefined}
             spots={owner && spot ? [spot] : undefined}
-            fit={pin ? [...day.track, pin] : day.track}
+            areas={!owner && spot ? [spotArea(spot, areaMeters)] : undefined}
+            fit={pin && open ? around(pin, day.track) : day.track}
             fitKey={key}
             onPlace={owner ? openPlace : undefined}
             onSpot={owner ? openSpot : undefined}
@@ -484,7 +530,7 @@ export function Timeline({
                 return (
                   <Fragment key={p.id}>
                     {step(
-                      `place-${p.id}`,
+                      `place-${day.n}-${p.id}`,
                       day,
                       {
                         cls: "place",
@@ -495,24 +541,36 @@ export function Timeline({
                       },
                       { place: p },
                     )}
-                    <Photos media={p.media} caption={p.name} />
+                    <Photos
+                      media={p.media}
+                      caption={p.name}
+                      thumb={thumb}
+                      full={full}
+                    />
                   </Fragment>
                 );
               })}
               {day.spots.map((s) => (
                 <Fragment key={s.id}>
                   {step(
-                    `spot-${s.id}`,
+                    `spot-${day.n}-${s.id}`,
                     day,
                     {
                       cls: "night",
                       dot: <Icon name="moon" />,
                       title: t("trip.sleptHere", { count: s.nights_count }),
-                      sub: s.name,
+                      sub: owner
+                        ? s.name
+                        : t("sharePage.areaOnly", { name: s.name }),
                     },
                     { spot: s },
                   )}
-                  <Photos media={s.media} caption={s.name} />
+                  <Photos
+                    media={s.media}
+                    caption={s.name}
+                    thumb={thumb}
+                    full={full}
+                  />
                 </Fragment>
               ))}
               {owner && !trip.ended_at && day.n === lastN && (
@@ -573,11 +631,19 @@ function StepMap({
 }
 
 /** A Place's or Overnight spot's photos, right under its row. */
-function Photos({ media, caption }: { media?: Media[]; caption: string }) {
+function Photos({
+  media,
+  ...strip
+}: {
+  media?: ShownMedia[];
+  caption: string;
+  thumb?: (id: string) => string;
+  full?: (id: string) => string;
+}) {
   if (!media?.length) return null;
   return (
     <div className="strip-indent">
-      <PhotoStrip media={media} caption={caption} />
+      <PhotoStrip media={media} {...strip} />
     </div>
   );
 }

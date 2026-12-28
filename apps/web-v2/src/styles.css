@@ -2247,61 +2247,6 @@ textarea.inp {
   background: rgba(255, 255, 255, 0.14);
   color: #fff;
 }
-.pub {
-  background: var(--bg);
-  overflow-y: auto;
-  transform: translateY(100%);
-  transition: transform 0.4s cubic-bezier(0.2, 0.9, 0.25, 1);
-  scrollbar-width: none;
-}
-.pub.open {
-  transform: none;
-}
-.pub-bar {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: calc(var(--top) + 4px) 16px 10px;
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-}
-.pub-tag {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 6px 12px;
-  border-radius: var(--r-sm);
-  background: var(--text);
-  color: var(--bg);
-}
-.note-bar {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 14px 16px;
-  border-radius: var(--r-sm);
-  background: var(--accent-soft);
-  color: var(--text);
-  font-size: 13px;
-  margin: 18px 0;
-}
-.note-bar .ic {
-  color: var(--accent);
-}
-.mapsnip {
-  position: relative;
-  height: 220px;
-  border-radius: var(--r);
-  overflow: hidden;
-}
-.mapsnip svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
 .concept {
   display: inline-block;
   font-size: 11px;
@@ -2608,16 +2553,6 @@ textarea.inp {
 .night-hero {
   background: linear-gradient(160deg, #273848, #0f171e 70%);
 }
-.pub-hero {
-  height: 260px;
-  background: linear-gradient(
-    160deg,
-    #f0c987,
-    #d9a441 30%,
-    #6b7f6f 65%,
-    #284c3e
-  );
-}
 .thumb {
   overflow: hidden;
   display: grid;
@@ -2666,10 +2601,6 @@ textarea.inp {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
-}
-.mapsnip .map {
-  position: absolute;
-  inset: 0;
 }
 .welcome {
   padding: 30px 0 0;
@@ -3035,11 +2966,6 @@ select.inp.sel {
   }
   .flow-layer > * {
     width: min(100%, 680px);
-  }
-  .pub > * {
-    max-width: var(--col);
-    margin-left: auto;
-    margin-right: auto;
   }
   .toast {
     bottom: 28px;
@@ -3446,6 +3372,189 @@ select.inp.sel {
 @media (min-width: 1100px) {
   .photo-grid {
     grid-template-columns: repeat(6, 1fr);
+  }
+}
+
+/* Share link page */
+.share {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: var(--bg);
+  scrollbar-width: none;
+}
+.share-banner {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  padding: calc(var(--top) + 4px) 20px 10px;
+  background: color-mix(in srgb, var(--accent-soft) 60%, var(--bg));
+  border-bottom: 1px solid var(--line);
+}
+.share-banner > .ic {
+  flex: none;
+  color: var(--accent);
+}
+.share-banner .grow,
+.share-tog .grow {
+  flex: 1;
+  min-width: 0;
+}
+.share-banner b,
+.share-tog b {
+  display: block;
+}
+.share-banner .grow > span,
+.share-tog .grow > span {
+  display: block;
+  font-size: calc(var(--fs) * 0.8);
+  color: var(--text2);
+}
+.share-banner .btn {
+  flex: none;
+  width: auto;
+}
+.share-wrap {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: calc(var(--top) + 6px) 20px 60px;
+}
+.share-banner + .share-wrap {
+  padding-top: 16px;
+}
+.share-cover {
+  height: 220px;
+  min-height: 0;
+  border-radius: var(--r);
+}
+.share-cover h1 {
+  font-size: calc(var(--fs) * 2.2);
+}
+.share-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+  color: var(--text2);
+  font-size: calc(var(--fs) * 0.85);
+}
+.share-hint .ic {
+  flex: none;
+  color: var(--accent);
+}
+.share-tog {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 16px;
+  border-radius: var(--r-sm);
+  background: var(--bg2);
+  text-align: left;
+}
+.share-tog > .ic:first-child {
+  color: var(--accent);
+}
+.share-tog-l {
+  font-weight: 700;
+  color: var(--accent);
+}
+.share-tog > .ic:last-child {
+  transform: rotate(180deg);
+  transition: transform 0.3s;
+}
+.share.nomap .share-tog > .ic:last-child {
+  transform: none;
+}
+/* Folds without measuring heights, like the step maps. */
+.share-map {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.3s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.share-map > div {
+  overflow: hidden;
+  min-height: 0;
+}
+.share.nomap .share-map {
+  grid-template-rows: 0fr;
+}
+.share-map-m {
+  position: relative;
+  height: 300px;
+  margin-top: 10px;
+  border-radius: var(--r);
+  background: var(--map-water);
+}
+.share .tl {
+  padding: 8px 0 0;
+}
+.share-body .big-sec {
+  margin-bottom: 0;
+}
+.share-foot {
+  margin-top: 40px;
+  text-align: center;
+}
+.share-gate {
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 15vh 20px 40px;
+  text-align: center;
+}
+@media (min-width: 768px) {
+  .share-cover {
+    height: 300px;
+  }
+  .share-map-m {
+    height: 380px;
+  }
+}
+/* Laptops: the map is a sticky column; hidden, the timeline is centred. */
+@media (min-width: 1000px) {
+  .share-wrap {
+    display: grid;
+    grid-template-columns: minmax(0, 760px) minmax(380px, 1fr);
+    align-items: start;
+    column-gap: 40px;
+    padding: 24px 40px 60px;
+  }
+  .share.nomap .share-wrap {
+    grid-template-columns: minmax(0, 760px);
+    justify-content: center;
+  }
+  .share-head {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .share-body {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .share-map {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    position: sticky;
+    top: 24px;
+  }
+  .share.nomap .share-map {
+    display: none;
+  }
+  .share-map-m {
+    height: calc(100dvh - 48px);
+    margin-top: 0;
+  }
+  .share-banner + .share-wrap .share-map {
+    top: 96px;
+  }
+  .share-banner + .share-wrap .share-map-m {
+    height: calc(100dvh - 120px);
   }
 }
 

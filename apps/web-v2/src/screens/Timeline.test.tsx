@@ -9,18 +9,22 @@ vi.mock("../components/MapView", () => ({
     highlight?: Position[];
     places?: Place[];
     spots?: OvernightSpot[];
+    areas?: { meters: number }[];
+    fit?: { lat: number; lon: number }[];
   }) => (
     <div
       data-testid="map"
       data-highlight={p.highlight?.map((x) => x.id).join(",")}
       data-places={p.places?.map((x) => x.id).join(",")}
       data-spots={p.spots?.map((x) => x.id).join(",")}
+      data-areas={p.areas?.map((x) => x.meters).join(",")}
+      data-fit={p.fit?.map((x) => `${x.lat},${x.lon}`).join(" ")}
     />
   ),
 }));
 
 import "../i18n";
-import { Timeline } from "./TripPage";
+import { around, Timeline } from "./TripPage";
 
 const pos = (id: number): Position => ({
   id,
@@ -66,13 +70,14 @@ const days = [
   day(2, track.slice(1), { places: [place], spots: [spot] }),
 ];
 
-const renderTimeline = (owner: boolean) =>
+const renderTimeline = (owner: boolean, areaMeters?: number) =>
   render(
     <Timeline
       trip={{ id: "t1", ended_at: null }}
       days={days}
       positions={track}
       owner={owner}
+      areaMeters={areaMeters}
     />,
   );
 const rows = () =>
@@ -122,8 +127,9 @@ describe("Timeline step maps", () => {
     fireEvent.click(screen.getByRole("button", { name: /Lake/ }));
     expect(screen.getByTestId("map")).toHaveAttribute("data-places", "p1");
     fireEvent.click(screen.getByRole("button", { name: /Slept/ }));
-    fireEvent.transitionEnd(document.getElementById("stepmap-place-p1")!);
+    fireEvent.transitionEnd(document.getElementById("stepmap-place-2-p1")!);
     expect(screen.getByTestId("map")).toHaveAttribute("data-spots", "s1");
+    expect(screen.getByTestId("map")).not.toHaveAttribute("data-areas");
   });
 
   it("gives the owner Full screen and Open buttons", () => {
@@ -138,14 +144,51 @@ describe("Timeline step maps", () => {
     );
   });
 
-  it("shows no buttons, no Here now and no exact Overnight spot to others", () => {
-    renderTimeline(false);
+  it("shows no buttons, no Here now and the Overnight spot as an area to others", () => {
+    renderTimeline(false, 500);
     expect(screen.queryByRole("button", { name: /Here now/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Slept/ }));
     expect(screen.getByTestId("map")).not.toHaveAttribute("data-spots");
+    expect(screen.getByTestId("map")).toHaveAttribute("data-areas", "500");
     expect(screen.queryByRole("button", { name: "Full screen" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Open Overnight spot" }),
     ).toBeNull();
+  });
+
+  it("frames a Place step with the Place in the middle", () => {
+    renderTimeline(true);
+    fireEvent.click(screen.getByRole("button", { name: /Lake/ }));
+    // Day 2 runs 47.2–47.4; the Place at 47.3 sits in the middle.
+    const fit = screen
+      .getByTestId("map")
+      .getAttribute("data-fit")!
+      .split(" ")
+      .map((x) => x.split(",").map(Number));
+    expect((fit[0][0] + fit[1][0]) / 2).toBeCloseTo(place.lat);
+    expect((fit[0][1] + fit[1][1]) / 2).toBeCloseTo(place.lon);
+    expect(fit[1][0] - fit[0][0]).toBeCloseTo(0.2);
+  });
+
+  it("frames an Overnight spot step around the spot", () => {
+    renderTimeline(false);
+    fireEvent.click(screen.getByRole("button", { name: /Slept/ }));
+    const fit = screen
+      .getByTestId("map")
+      .getAttribute("data-fit")!
+      .split(" ")
+      .map((x) => x.split(",").map(Number));
+    expect((fit[0][0] + fit[1][0]) / 2).toBeCloseTo(spot.lat);
+  });
+
+  it("frames an item without a track, or on its only point, as itself", () => {
+    expect(around(spot, [])).toEqual([spot]);
+    expect(around(spot, [spot])).toEqual([spot]);
+  });
+
+  it("gives an unblurred spot a minimum area", () => {
+    renderTimeline(false, 0);
+    fireEvent.click(screen.getByRole("button", { name: /Slept/ }));
+    expect(screen.getByTestId("map")).toHaveAttribute("data-areas", "300");
   });
 });

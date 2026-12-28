@@ -374,7 +374,7 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     await waitFor(() =>
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-        `${window.location.origin}/share/tok2`,
+        `${window.location.origin}/v2/share/tok2`,
       ),
     );
     await waitFor(() => expect(apiMock.shareLinks).toHaveBeenCalledTimes(2));

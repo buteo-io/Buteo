@@ -57,6 +57,7 @@ vi.mock("exifr", () => ({
 import i18n from "./i18n";
 import { AuthProvider } from "./auth";
 import { Root } from "./App";
+import { shareUrl } from "./screens/ShareLinks";
 import { navigate } from "./lib/router";
 
 const hoursAgo = (h: number) =>
@@ -248,6 +249,21 @@ function reply(method: string, path: string): [number, unknown] {
   if (p === "/share-links" && method === "GET") return [200, [link]];
   if (p === "/share-links" && method === "POST")
     return [201, { ...link, id: "l2", token: "tok" }];
+  if (p === "/share-links/l1/preview")
+    return [
+      200,
+      {
+        trip_name: "Norway",
+        trip_description: null,
+        started_at: trips[0].started_at,
+        ended_at: hoursAgo(24),
+        blur_meters: 2000,
+        delay_hours: 24,
+        positions: [],
+        places: [],
+        overnight_spots: [],
+      },
+    ];
   unknown.push(`${method} ${path}`);
   return [404, { detail: "not in the fake API" }];
 }
@@ -517,6 +533,31 @@ describe("wizards", () => {
       await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(dialog().getByText("Done – your link is ready")).toBeInTheDocument();
     expect(calls).toContain("POST /share-links");
+  });
+
+  it("share link Preview shows the link's page from the preview endpoint", async () => {
+    await show("/trips/t1/share");
+    await click(screen.getAllByRole("button", { name: /Preview/ })[1]);
+    for (let k = 0; k < 3; k++)
+      await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(calls).toContain("GET /share-links/l1/preview");
+    expect(
+      dialog().getByText("Preview: what people with this link see"),
+    ).toBeInTheDocument();
+    expect(dialog().getByRole("heading", { name: "Norway" })).toBeVisible();
+  });
+
+  it("copied links point at the new Share link page", () => {
+    expect(shareUrl("tok")).toBe(`${window.location.origin}/v2/share/tok`);
+  });
+
+  it("a new share link shares everything by default", async () => {
+    await show("/trips/t1/share/new");
+    expect(
+      screen.getByRole("checkbox", {
+        name: /Everything in this trip, including new Places/,
+      }),
+    ).toBeChecked();
   });
 
   it("share link 'everything' hides the per-item selection", async () => {

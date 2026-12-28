@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { OvernightSpot, Place, Position } from "../api";
-import { buildDays, trackStats, dayNumber } from "./days";
+import type { OvernightSpot, Place, Position, PublicShare } from "../api";
+import {
+  buildDays,
+  dayNumber,
+  heldBack,
+  shareDays,
+  shareLive,
+  sharePositions,
+  trackStats,
+} from "./days";
 
 // Local wall-clock time, so the tests pass in any time zone.
 const at = (d: number, h: number, m = 0) =>
@@ -253,5 +261,136 @@ describe("buildDays", () => {
       now: at(23, 12),
     });
     expect(day.movingS).toBe(3600);
+  });
+});
+
+describe("shareDays", () => {
+  const media = (id: string, taken_on: string) => ({
+    id,
+    media_type: "image" as const,
+    mime_type: "image/jpeg",
+    taken_on,
+  });
+  const share = (over: Partial<PublicShare> = {}): PublicShare => ({
+    trip_name: "T",
+    trip_description: null,
+    started_at: at(1, 9),
+    ended_at: at(3, 20),
+    blur_meters: 0,
+    delay_hours: 0,
+    positions: [
+      { time_id: at(1, 10), lat: 50, lon: 10 },
+      { time_id: at(2, 10), lat: 51, lon: 10 },
+      { time_id: at(3, 10), lat: 52, lon: 10 },
+    ],
+    places: [],
+    overnight_spots: [],
+    ...over,
+  });
+  const days = (s: PublicShare) => shareDays(s, sharePositions(s));
+
+  it("puts photos on the day they were taken, a Place on each of its days", () => {
+    const s = share({
+      places: [
+        {
+          id: "p",
+          name: "Lake",
+          notes: null,
+          lat: 52,
+          lon: 10,
+          place_category: "POI",
+          media: [media("a", "2026-12-01"), media("b", "2026-12-03")],
+        },
+      ],
+      overnight_spots: [
+        {
+          id: "s",
+          name: "Bay",
+          notes: null,
+          lat: 51,
+          lon: 10,
+          nights_count: 1,
+          media: [media("c", "2026-12-02")],
+        },
+      ],
+    });
+    const d = days(s);
+    expect(d.map((x) => x.n)).toEqual([1, 2, 3]);
+    expect(d[0].places.map((p) => p.media.map((m) => m.id))).toEqual([["a"]]);
+    expect(d[2].places.map((p) => p.media.map((m) => m.id))).toEqual([["b"]]);
+    expect(d[1].places).toEqual([]);
+    expect(d[1].spots.map((x) => x.id)).toEqual(["s"]);
+  });
+
+  it("puts one without photos on the day the track passed it", () => {
+    const s = share({
+      overnight_spots: [
+        {
+          id: "s",
+          name: "Bay",
+          notes: null,
+          lat: 51,
+          lon: 10,
+          nights_count: 2,
+          media: [],
+        },
+      ],
+    });
+    expect(days(s)[1].spots.map((x) => x.id)).toEqual(["s"]);
+  });
+  it("puts a night without photos on the day the van arrived", () => {
+    // Parked at lat 51 from Day 2 evening until Day 3 morning.
+    const s = share({
+      positions: [
+        { time_id: at(1, 10), lat: 50, lon: 10 },
+        // The morning point is the closest one: it would say Day 3.
+        { time_id: at(2, 18), lat: 51.0006, lon: 10 },
+        { time_id: at(2, 23), lat: 51.0004, lon: 10 },
+        { time_id: at(3, 8), lat: 51, lon: 10 },
+        { time_id: at(3, 12), lat: 52, lon: 10 },
+      ],
+      overnight_spots: [
+        {
+          id: "s",
+          name: "Bay",
+          notes: null,
+          lat: 51,
+          lon: 10,
+          nights_count: 1,
+          media: [],
+        },
+      ],
+    });
+    const d = days(s);
+    expect(d.find((x) => x.spots.length)?.n).toBe(2);
+  });
+});
+
+describe("heldBack", () => {
+  const s = (ended: string, delay = 24) => ({
+    started_at: at(1, 9),
+    ended_at: ended,
+    delay_hours: delay,
+  });
+
+  it("names the next day and when the delay lets it show", () => {
+    // Now Dec 3, 15:00; the window ends 24 h earlier, on Day 2.
+    const now = Date.parse(at(3, 15));
+    expect(heldBack(s(at(2, 15)), now)).toEqual({
+      n: 3,
+      at: Date.parse(at(4, 4)),
+    });
+    expect(shareLive(s(at(2, 15)), now)).toBe(true);
+  });
+
+  it("holds nothing back for a Trip that ended before the delay", () => {
+    expect(heldBack(s(at(2, 15)), Date.parse(at(5, 15)))).toBeNull();
+    expect(shareLive(s(at(2, 15)), Date.parse(at(5, 15)))).toBe(false);
+  });
+
+  it("holds nothing back without a delay or before the next day began", () => {
+    expect(heldBack(s(at(3, 15), 0), Date.parse(at(3, 15)))).toBeNull();
+    // Window ends Dec 3 02:00 (Day 2), now 03:00 — Day 3 starts at 04:00.
+    expect(heldBack(s(at(3, 2), 1), Date.parse(at(3, 3)))).toBeNull();
   });
 });

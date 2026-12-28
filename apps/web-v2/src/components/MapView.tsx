@@ -35,6 +35,27 @@ const STYLE = {
 } as StyleSpecification;
 
 type Pin = { lon: number; lat: number };
+export type Area = Pin & { meters: number };
+
+/** An area as a point; `px0`: its radius in pixels at zoom 0 (512 px world). */
+const areaPoint = ({ lon, lat, meters }: Area): Feature<Point> => ({
+  type: "Feature",
+  geometry: { type: "Point", coordinates: [lon, lat] },
+  properties: {
+    px0: meters / ((40075016.686 * Math.cos((lat * Math.PI) / 180)) / 512),
+  },
+});
+// Its true size, but never under 24 px, so it still shows zoomed out.
+const AREA_RADIUS = [
+  "interpolate",
+  ["exponential", 2],
+  ["zoom"],
+  ...Array.from({ length: 23 }, (_, z) => [
+    z,
+    // Small when zoomed out so the route stays visible; readable up close.
+    ["max", z < 8 ? 8 : z < 11 ? 14 : 24, ["*", ["get", "px0"], 2 ** z]],
+  ]).flat(),
+] as unknown as maplibregl.ExpressionSpecification;
 
 type Props = {
   positions?: Position[];
@@ -44,6 +65,8 @@ type Props = {
   places?: Pick<Place, "id" | "name" | "lon" | "lat" | "place_category">[];
   spots?: Pick<OvernightSpot, "id" | "lon" | "lat" | "nights_count">[];
   device?: Position | null;
+  /** Rough areas instead of pins, e.g. Overnight spots on a Share link. */
+  areas?: Area[];
   /** Where several devices are right now, drawn like `device`. */
   devices?: Position[];
   /** Points to frame; the map refits whenever `fitKey` changes. */
@@ -284,7 +307,7 @@ export function MapView(props: Props) {
           box.current
             ?.querySelector(".maplibregl-compact-show")
             ?.classList.remove("maplibregl-compact-show");
-        for (const id of ["track", "dots", "day"])
+        for (const id of ["track", "dots", "day", "areas"])
           map.addSource(id, {
             type: "geojson",
             data: { type: "FeatureCollection", features: [] },
@@ -326,6 +349,17 @@ export function MapView(props: Props) {
           source: "day",
           layout: { "line-join": "round", "line-cap": "round" },
           paint: { "line-width": 6 },
+        });
+        // Areas on top, so the track can't hide them; coloured when drawn.
+        map.addLayer({
+          id: "areas",
+          type: "circle",
+          source: "areas",
+          paint: {
+            "circle-radius": AREA_RADIUS,
+            "circle-opacity": 0.3,
+            "circle-stroke-width": 3,
+          },
         });
         map.addSource("pins", {
           type: "geojson",
@@ -383,6 +417,7 @@ export function MapView(props: Props) {
     places,
     spots,
     device,
+    areas,
     devices,
     fitKey,
     cluster = false,
@@ -476,6 +511,20 @@ export function MapView(props: Props) {
       });
     });
   }, [places, spots, cluster]);
+
+  useEffect(() => {
+    void ready.current?.then((map) => {
+      // Like the timeline's night dot: night fill, its ink as the rim.
+      const css = getComputedStyle(box.current ?? document.body);
+      const v = (name: string) => css.getPropertyValue(name).trim();
+      map.setPaintProperty("areas", "circle-color", v("--night"));
+      map.setPaintProperty("areas", "circle-stroke-color", v("--night-ink"));
+      (map.getSource("areas") as GeoJSONSource).setData({
+        type: "FeatureCollection",
+        features: (areas ?? []).map(areaPoint),
+      });
+    });
+  }, [areas]);
 
   useEffect(() => {
     const map = mapRef.current;
