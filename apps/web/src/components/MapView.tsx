@@ -155,6 +155,8 @@ export function MapView(props: Props) {
     spots: Marker[];
     device: Marker | null;
     devices: Marker[];
+    /** The moon at the centre of each rough area. */
+    areas: Marker[];
     /** Clustered pins and bubbles on screen, by key. */
     pins: Map<string, Marker>;
   }>({
@@ -162,6 +164,7 @@ export function MapView(props: Props) {
     spots: [],
     device: null,
     devices: [],
+    areas: [],
     pins: new Map(),
   });
 
@@ -187,6 +190,13 @@ export function MapView(props: Props) {
       e.stopPropagation();
       live.current.onSpot?.(s.id);
     });
+    return new maplibregl.Marker({ element: el });
+  };
+  // Same moon as a pin, centred in a rough area instead of sitting on top.
+  const areaMarker = () => {
+    const el = document.createElement("div");
+    el.className = "pin-area-moon";
+    el.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>`;
     return new maplibregl.Marker({ element: el });
   };
   const clusterMarker = (id: number, count: number) => {
@@ -523,7 +533,12 @@ export function MapView(props: Props) {
         type: "FeatureCollection",
         features: (areas ?? []).map(areaPoint),
       });
+      markers.current.areas.forEach((m) => m.remove());
+      markers.current.areas = (areas ?? []).map((a) =>
+        areaMarker().setLngLat([a.lon, a.lat]).addTo(map),
+      );
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [areas]);
 
   useEffect(() => {

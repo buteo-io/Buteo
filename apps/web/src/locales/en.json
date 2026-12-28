@@ -339,7 +339,6 @@
     "routeSub": "Nights shown as an area",
     "hide": "Hide",
     "show": "Show",
-    "areaOnly": "{{name}} · area shown, not the exact spot",
     "inHours": "Day {{n}} appears here in {{h}} h",
     "tomorrow": "Day {{n}} appears here tomorrow",
     "onDay": "Day {{n}} appears here on {{date}}",
