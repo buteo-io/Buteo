@@ -2,121 +2,22 @@
 
 from __future__ import annotations
 
-import contextlib
 import io
 import uuid
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
 from PIL import Image
-from sqlalchemy import delete, select
-from tracker_core.store.identity_db import (
-    GPSDevice,
-    IdentitySessionLocal,
-    Tenant,
-    init_identity_db,
-)
-from tracker_core.store.models import Device, Entity, OvernightSpot, OvernightSpotMedia, User
-from tracker_core.store.security import hash_password
+from sqlalchemy import select
+from tracker_core.store.models import OvernightSpot, OvernightSpotMedia
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
-from .conftest import Account, _unique_imei
+from . import helpers
+from .conftest import Account
 
-
-async def _provision_no_underscores(
-    email: str,
-    password: str = "pw1234abcd!!",
-) -> Account:
-    """Create a user + device pair with no underscores in tenant_id."""
-    await init_identity_db()
-    tenant_id = f"tenant{uuid.uuid4().hex}"
-
-    from pathlib import Path
-
-    from tracker_core.internal.appctx.config import AppConfig
-
-    if AppConfig.database_type.strip().lower() == "sqlite" and AppConfig.data_dir:
-        db_file = Path(AppConfig.data_dir) / f"tnt{tenant_id}.db"
-        if db_file.exists():
-            with contextlib.suppress(OSError):
-                db_file.unlink()
-
-    async with IdentitySessionLocal() as id_s:
-        await id_s.execute(delete(Tenant).where(Tenant.tenant_id == tenant_id))
-        await id_s.commit()
-
-        tenant = Tenant(
-            tenant_id=tenant_id,
-            email=email,
-            password_hash=hash_password(password),
-            database_type="sqlite",
-            database_name=f"test_tenant_{tenant_id}.db",
-            features=["can_write"],
-        )
-        id_s.add(tenant)
-        await id_s.commit()
-
-    imei = _unique_imei()
-    async with tenant_db_manager.get_tenant_session(tenant_id) as s:
-        u = User(email=email)
-        s.add(u)
-        await s.flush()
-        ent = Entity(user_id=u.id, type="vehicle", name="Campervan")
-        s.add(ent)
-        await s.flush()
-        d = Device(entity_id=ent.id, imei=imei, name=f"Camper-{imei[-4:]}")
-        s.add(d)
-        await s.commit()
-        await s.refresh(u)
-        await s.refresh(d)
-
-    async with IdentitySessionLocal() as id_s:
-        gps_device = GPSDevice(
-            imei=imei,
-            tenant_id=tenant_id,
-        )
-        id_s.add(gps_device)
-        await id_s.commit()
-
-    return Account(
-        email=email,
-        password=password,
-        user_id=u.id,
-        device_imei=imei,
-        device_id=d.id,
-        device_pid=d.public_id,
-        tenant_id=tenant_id,
-    )
-
-
-async def _purge_custom(tenant_id: str) -> None:
-    await tenant_db_manager.clear_cache()
-    async with IdentitySessionLocal() as id_s:
-        await id_s.execute(delete(Tenant).where(Tenant.tenant_id == tenant_id))
-        await id_s.commit()
-
-    from pathlib import Path
-
-    from tracker_core.internal.appctx.config import AppConfig
-
-    if AppConfig.database_type.strip().lower() == "sqlite" and AppConfig.data_dir:
-        db_file = Path(AppConfig.data_dir) / f"tnt{tenant_id}.db"
-        if db_file.exists():
-            with contextlib.suppress(OSError):
-                db_file.unlink()
-
-
-@pytest.fixture
-async def account() -> AsyncIterator[Account]:
-    """Custom test account with no underscores in tenant_id."""
-    acc = await _provision_no_underscores("alice-media@test.example")
-    try:
-        yield acc
-    finally:
-        await _purge_custom(acc.tenant_id)
+account = helpers.account  # pytest fixture; tenant id without underscores, so share tokens resolve
 
 
 @pytest.mark.asyncio

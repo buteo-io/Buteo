@@ -21,8 +21,7 @@ from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.models import PlaceMedia
 
 from .conftest import Account
-from .test_media_cleaning import _jpeg, _place, _row, _upload
-from .test_public_share_media import _provision_no_underscores, _purge_custom
+from .helpers import _jpeg, _place, _provision_no_underscores, _purge_custom, _row, _upload
 
 FIXTURE = Path(__file__).parent / "fixtures" / "cities500-sample.txt"
 POIS_FIXTURE = Path(__file__).parent / "fixtures" / "allCountries-sample.txt"

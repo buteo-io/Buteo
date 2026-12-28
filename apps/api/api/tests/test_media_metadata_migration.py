@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 
-from .test_share_link_migration import _cfg
+from .helpers import _cfg
 
 TABLES = {"place_media": "place_id", "overnight_spot_media": "overnight_spot_id"}
 

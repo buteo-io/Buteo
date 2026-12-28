@@ -7,7 +7,7 @@ from pathlib import Path
 
 from alembic import command
 
-from .test_share_link_migration import _cfg
+from .helpers import _cfg
 
 
 def test_trip_summaries_up_and_down(tmp_path: Path) -> None:

@@ -10,26 +10,33 @@ from __future__ import annotations
 
 import io
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
-import pillow_heif
 import pytest
 from PIL import Image
-from PIL.TiffImagePlugin import IFDRational
-from sqlalchemy import select
-from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.models import (
-    OvernightSpot,
     OvernightSpotMedia,
     PlaceMedia,
-    Trip,
 )
-from tracker_core.store.tenant_db_manager import tenant_db_manager
 
+from . import helpers
 from .conftest import Account, place_media
-from .test_public_share_media import _provision_no_underscores, _purge_custom
+from .helpers import (
+    _assert_clean_jpeg,
+    _exif,
+    _heic,
+    _jpeg,
+    _place,
+    _provision_no_underscores,
+    _purge_custom,
+    _row,
+    _spot,
+    _upload,
+)
+
+data_dir = helpers.data_dir  # pytest fixture
 
 pytestmark = pytest.mark.asyncio
 
@@ -44,144 +51,11 @@ async def account() -> AsyncIterator[Account]:
         await _purge_custom(acc.tenant_id)
 
 
-@pytest.fixture
-def data_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(AppConfig, "data_dir", str(tmp_path))
-    return tmp_path
-
-
-def _dms(value: float) -> tuple[IFDRational, IFDRational, IFDRational]:
-    degrees = int(value)
-    minutes = int((value - degrees) * 60)
-    seconds = ((value - degrees) * 60 - minutes) * 60
-    return (
-        IFDRational(degrees, 1),
-        IFDRational(minutes, 1),
-        IFDRational(round(seconds * 10000), 10000),
-    )
-
-
-def _exif(
-    *,
-    orientation: int | None = 6,
-    lat: float | None = 52.5,
-    lon: float | None = 13.4,
-    date_time_original: str | None = "2026:01:14 15:30:00",
-    offset_time_original: str | None = "+02:00",
-    sub_sec_time_original: str | None = None,
-) -> Image.Exif:
-    exif = Image.Exif()
-    if orientation is not None:
-        exif[0x0112] = orientation
-    if lat is not None and lon is not None:
-        exif[0x8825] = {
-            1: "N" if lat >= 0 else "S",
-            2: _dms(abs(lat)),
-            3: "E" if lon >= 0 else "W",
-            4: _dms(abs(lon)),
-        }
-    exif_ifd = {}
-    if date_time_original is not None:
-        exif_ifd[0x9003] = date_time_original
-    if offset_time_original is not None:
-        exif_ifd[0x9011] = offset_time_original
-    if sub_sec_time_original is not None:
-        exif_ifd[0x9291] = sub_sec_time_original
-    if exif_ifd:
-        exif[0x8769] = exif_ifd
-    return exif
-
-
-XMP_WITH_GPS = (
-    b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
-    b'<rdf:Description xmlns:exif="http://ns.adobe.com/exif/1.0/" exif:GPSLatitude="52,30.0N"/>'
-    b"</rdf:RDF></x:xmpmeta>"
-)
-
-
-def _jpeg(width: int = 4000, height: int = 3000, **exif_kwargs) -> bytes:
-    buf = io.BytesIO()
-    Image.new("RGB", (width, height), (200, 40, 40)).save(
-        buf,
-        format="JPEG",
-        exif=_exif(**exif_kwargs),
-        xmp=XMP_WITH_GPS,
-    )
-    return buf.getvalue()
-
-
-def _heic() -> bytes:
-    buf = io.BytesIO()
-    pillow_heif.from_pillow(Image.new("RGB", (800, 600), (10, 200, 10))).save(
-        buf,
-        format="HEIF",
-        exif=_exif().tobytes(),
-    )
-    return buf.getvalue()
-
-
 def _image(fmt: str) -> bytes:
     """PNG (with alpha) or WebP carrying EXIF GPS."""
     buf = io.BytesIO()
     Image.new("RGBA", (300, 200), (0, 0, 255, 128)).save(buf, format=fmt, exif=_exif(orientation=None))
     return buf.getvalue()
-
-
-def _assert_clean_jpeg(content: bytes) -> Image.Image:
-    out = Image.open(io.BytesIO(content))
-    assert out.format == "JPEG"
-    assert dict(out.getexif()) == {}
-    assert not {"exif", "xmp", "XML:com.adobe.xmp"} & out.info.keys()
-    assert b"GPS" not in content
-    return out
-
-
-async def _place(authed: httpx.AsyncClient) -> str:
-    r = await authed.post(
-        "/places",
-        json={"name": "Cenote", "lon": 13.0, "lat": 52.0, "place_category": "POI"},
-    )
-    assert r.status_code == 200, r.text
-    return r.json()["id"]
-
-
-async def _spot(authed: httpx.AsyncClient, account: Account) -> tuple[str, str]:
-    start = datetime.now(UTC) - timedelta(days=5)
-    r = await authed.post(
-        "/trips",
-        json={
-            "device_id": str(account.device_pid),
-            "name": "t",
-            "started_at": start.isoformat(),
-        },
-    )
-    assert r.status_code == 200, r.text
-    trip_id = r.json()["id"]
-    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
-        trip = (await s.execute(select(Trip).where(Trip.public_id == trip_id))).scalar_one()
-        spot = OvernightSpot(
-            user_id=account.user_id,
-            trip_id=trip.id,
-            name="Camp",
-            lon=13.0,
-            lat=52.0,
-            nights_count=1,
-            last_stay_at=datetime.now(UTC) - timedelta(hours=96),
-        )
-        s.add(spot)
-        await s.commit()
-        return trip_id, spot.public_id
-
-
-async def _row(account: Account, model, media_id: str):
-    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
-        return (await s.execute(select(model).where(model.public_id == media_id))).scalar_one()
-
-
-async def _upload(authed: httpx.AsyncClient, url: str, content: bytes, mime: str, name: str = "a.jpg") -> dict:
-    r = await authed.post(url, files={"file": (name, content, mime)})
-    assert r.status_code == 200, r.text
-    return r.json()
 
 
 @pytest.mark.parametrize("kind", ["place", "spot"])

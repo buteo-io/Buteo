@@ -7,8 +7,6 @@ ISO 6709 location atom, an Apple creation date and other QuickTime tags.
 from __future__ import annotations
 
 import hashlib
-import json
-import shutil
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,29 +15,14 @@ import httpx
 import pytest
 from tracker_core.store.models import PlaceMedia
 
+from . import helpers
 from .conftest import Account, place_media
-from .test_media_cleaning import _place, _row, _upload, account, data_dir  # noqa: F401
+from .helpers import MOV, STRUCTURAL_TAGS, _place, _probe_tags, _row, _upload, needs_ffmpeg
+
+account = helpers.account  # pytest fixture; tenant id without underscores, so share tokens resolve
+data_dir = helpers.data_dir  # pytest fixture
 
 pytestmark = pytest.mark.asyncio
-
-MOV = (Path(__file__).parent / "fixtures" / "iphone-location.mov").read_bytes()
-needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
-
-# Container/handler fields ffmpeg reports for any MOV; they carry no capture metadata.
-STRUCTURAL_TAGS = {"major_brand", "minor_version", "compatible_brands", "handler_name", "vendor_id"}
-
-
-def _probe_tags(path: Path) -> set[str]:
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", str(path)],
-        check=True,
-        capture_output=True,
-    ).stdout
-    info = json.loads(out)
-    tags = set(info["format"].get("tags", {}))
-    for stream in info["streams"]:
-        tags |= set(stream.get("tags", {}))
-    return tags
 
 
 def _stream_hashes(path: Path) -> bytes:
@@ -57,8 +40,8 @@ def _stored_files(root: Path) -> list[Path]:
 @needs_ffmpeg
 async def test_iphone_mov_is_stored_without_metadata_and_not_reencoded(
     authed: httpx.AsyncClient,
-    account: Account,  # noqa: F811
-    data_dir: Path,  # noqa: F811
+    account: Account,
+    data_dir: Path,
     tmp_path: Path,
 ):
     original = tmp_path / "original.mov"
@@ -90,7 +73,7 @@ async def test_iphone_mov_is_stored_without_metadata_and_not_reencoded(
 @needs_ffmpeg
 async def test_pre_2000_creation_time_is_not_taken_as_capture_time(
     authed: httpx.AsyncClient,
-    account: Account,  # noqa: F811
+    account: Account,
     tmp_path: Path,
 ):
     """A bogus tool-default date would make the video visible through a Share link at once."""
@@ -107,7 +90,7 @@ async def test_pre_2000_creation_time_is_not_taken_as_capture_time(
 
 
 @needs_ffmpeg
-async def test_same_video_twice_in_same_table_is_rejected(authed: httpx.AsyncClient, data_dir: Path):  # noqa: F811
+async def test_same_video_twice_in_same_table_is_rejected(authed: httpx.AsyncClient, data_dir: Path):
     await _upload(authed, f"/places/{await _place(authed)}/media", MOV, "video/quicktime", "a.mov")
     r = await authed.post(
         f"/places/{await _place(authed)}/media",
@@ -120,7 +103,7 @@ async def test_same_video_twice_in_same_table_is_rejected(authed: httpx.AsyncCli
 @needs_ffmpeg
 async def test_unreadable_video_is_rejected_and_nothing_is_stored(
     authed: httpx.AsyncClient,
-    data_dir: Path,  # noqa: F811
+    data_dir: Path,
 ):
     pid = await _place(authed)
     broken = b"\x00\x00\x00\x14ftypqt  " + b"\x00" * 64
@@ -132,7 +115,7 @@ async def test_unreadable_video_is_rejected_and_nothing_is_stored(
 
 async def test_video_upload_without_ffmpeg_fails_clearly_and_stores_nothing(
     authed: httpx.AsyncClient,
-    data_dir: Path,  # noqa: F811
+    data_dir: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):

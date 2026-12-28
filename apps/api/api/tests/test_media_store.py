@@ -26,13 +26,13 @@ from tracker_core.store.models import (
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account, place_media
+from .helpers import OGG
 
 pytestmark = pytest.mark.asyncio
 
 _buf = io.BytesIO()
 Image.new("RGB", (1, 1)).save(_buf, format="PNG")
 PNG = _buf.getvalue()
-OGG = b"OggS" + b"\x00" * 32  # audio is stored as uploaded
 
 
 def _upload(content: bytes, mime: str, name: str = "x.png") -> UploadFile:

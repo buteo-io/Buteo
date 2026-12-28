@@ -32,10 +32,11 @@ from tracker_core.store.security import (
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 from tracker_core.timeutil import as_utc, solar_date
 
-from . import test_public_share_media as _share_media
+from . import helpers
 from .conftest import Account
+from .helpers import _provision_no_underscores, _purge_custom
 
-account = _share_media.account  # tenant id without underscores, so share tokens parse
+account = helpers.account  # pytest fixture; tenant id without underscores, so share tokens resolve
 
 TOKEN = "tnttest_secret"
 
@@ -227,7 +228,7 @@ def test_issue_token_round_trips_tenant():
 
 @pytest.mark.asyncio
 async def test_share_db_routes_token_to_its_tenant(account: Account):
-    other = await _share_media._provision_no_underscores("bob-share-view@test.example")
+    other = await _provision_no_underscores("bob-share-view@test.example")
     try:
         for acc in (account, other):
             async with IdentitySessionLocal() as id_s:
@@ -236,7 +237,7 @@ async def test_share_db_routes_token_to_its_tenant(account: Account):
                 assert await session.scalar(select(User.email)) == acc.email
                 await gen.aclose()
     finally:
-        await _share_media._purge_custom(other.tenant_id)
+        await _purge_custom(other.tenant_id)
 
 
 @pytest.mark.asyncio
