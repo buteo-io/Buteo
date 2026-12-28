@@ -171,104 +171,106 @@ export function TripPage({ id }: { id: string }) {
     open((close) => <TripMore trip={trip} close={close} />);
 
   return (
-    <>
-      <section className="screen flush trip-page" ref={screen}>
-        <div className="cover hero" style={{ background: cover(trip.id) }}>
-          <CoverPhoto trip={trip} media={media} />
-          <div className="bar">
-            <BackButton glass />
-          </div>
-          <div className="in">
-            <small>
-              {trip.ended_at ? (
-                t("trip.days", { count: lastDay })
-              ) : (
-                <>
-                  <span className="pulse" />
-                  {t("trip.dayLive", { n: lastDay })}
-                </>
-              )}
-            </small>
-            <h1>{trip.name}</h1>
-            <p>
-              {tripRange(trip, i18n.language) ??
-                t("trip.since", {
-                  date: fmtDay(trip.started_at, i18n.language),
-                })}
-            </p>
-          </div>
+    <section className="screen flush trip-page" ref={screen}>
+      <div className="cover hero" style={{ background: cover(trip.id) }}>
+        <CoverPhoto trip={trip} media={media} />
+        <div className="bar">
+          <BackButton glass />
         </div>
-        <div className="pad">
-          <div className="bstats">
-            <div>
-              <b>{s ? Math.round(s.distance_km) : "–"}</b>
-              <span>km</span>
-            </div>
-            <div>
-              <b>{lastDay}</b>
-              <span>{t("trip.daysLabel")}</span>
-            </div>
-            <div>
-              <b>{nights ?? "–"}</b>
-              <span>{t("trip.nightsLabel")}</span>
-            </div>
-            <PhotosTile
-              tripId={trip.id}
-              count={media.length + spotMedia.length}
-            />
-          </div>
-          {trip.description && <p className="desc">{trip.description}</p>}
-          {dev && (
-            <p className="recorded">
-              <Icon name="tracker" />
-              {t("trip.recordedWith", { name: dev.name })}
-            </p>
-          )}
-          <h2 className="big-sec">{t("trip.dayByDay")}</h2>
+        <div className="in">
+          <small>
+            {trip.ended_at ? (
+              t("trip.days", { count: lastDay })
+            ) : (
+              <>
+                <span className="pulse" />
+                {t("trip.dayLive", { n: lastDay })}
+              </>
+            )}
+          </small>
+          <h1>{trip.name}</h1>
+          <p>
+            {tripRange(trip, i18n.language) ??
+              t("trip.since", {
+                date: fmtDay(trip.started_at, i18n.language),
+              })}
+          </p>
         </div>
-        <div className="tl">
-          {positions === null ? (
-            <p className="muted pad-v">{t("common.loading")}</p>
-          ) : (
-            <Timeline trip={trip} days={days} onDrive={openMap} />
-          )}
-        </div>
-        {!trip.ended_at && (
-          <div className="pad mt2">
-            <button className="huge soft" onClick={() => endTrip(trip)}>
-              <Icon name="stop" /> {t("trip.end")}
-            </button>
-          </div>
-        )}
-      </section>
-      {/* Outside the scrolling section, so it stays put like the tab bar. */}
-      <div className="abar" role="toolbar" aria-label={t("trip.actions")}>
-        <button
-          className="ab main"
-          onClick={() =>
-            open((c) => <AddPhotosFlow tripId={trip.id} onClose={c} />)
-          }
-        >
-          <Icon name="photo" />
-          <span>{t("trip.addPhotos")}</span>
-        </button>
-        <button
-          className="ab"
-          onClick={() => navigate(`/trips/${trip.id}/share`)}
-        >
-          <Icon name="share" />
-          <span>{t("trip.share")}</span>
-        </button>
-        <button className="ab" onClick={openMap}>
-          <Icon name="map" />
-          <span>{t("nav.map")}</span>
-        </button>
-        <button className="ab" onClick={moreSheet}>
-          <Icon name="more" />
-          <span>{t("common.more")}</span>
-        </button>
       </div>
-    </>
+      <div className="tb-body">
+        <div className="tb-main">
+          <div className="pad">
+            <div className="bstats">
+              <div>
+                <b>{s ? Math.round(s.distance_km) : "–"}</b>
+                <span>km</span>
+              </div>
+              <div>
+                <b>{lastDay}</b>
+                <span>{t("trip.daysLabel")}</span>
+              </div>
+              <div>
+                <b>{nights ?? "–"}</b>
+                <span>{t("trip.nightsLabel")}</span>
+              </div>
+              <PhotosTile
+                tripId={trip.id}
+                count={media.length + spotMedia.length}
+              />
+            </div>
+            {trip.description && <p className="desc">{trip.description}</p>}
+            {dev && (
+              <p className="recorded">
+                <Icon name="tracker" />
+                {t("trip.recordedWith", { name: dev.name })}
+              </p>
+            )}
+            <h2 className="big-sec">{t("trip.dayByDay")}</h2>
+          </div>
+          <div className="tl">
+            {positions === null ? (
+              <p className="muted pad-v">{t("common.loading")}</p>
+            ) : (
+              <Timeline trip={trip} days={days} onDrive={openMap} />
+            )}
+          </div>
+          {!trip.ended_at && (
+            <div className="pad mt2">
+              <button className="huge soft" onClick={() => endTrip(trip)}>
+                <Icon name="stop" /> {t("trip.end")}
+              </button>
+            </div>
+          )}
+        </div>
+        {/* Sticky: bottom bar on phones and tablets, side column on laptops. */}
+        <div className="abar" role="toolbar" aria-label={t("trip.actions")}>
+          <button
+            className="ab main"
+            onClick={() =>
+              open((c) => <AddPhotosFlow tripId={trip.id} onClose={c} />)
+            }
+          >
+            <Icon name="photo" />
+            <span>{t("trip.addPhotos")}</span>
+          </button>
+          <button
+            className="ab"
+            onClick={() => navigate(`/trips/${trip.id}/share`)}
+          >
+            <Icon name="share" />
+            <span>{t("trip.share")}</span>
+          </button>
+          <button className="ab" onClick={openMap}>
+            <Icon name="map" />
+            <span>{t("nav.map")}</span>
+          </button>
+          <button className="ab" onClick={moreSheet}>
+            <Icon name="more" />
+            <span>{t("common.more")}</span>
+          </button>
+        </div>
+      </div>
+    </section>
   );
 }
 

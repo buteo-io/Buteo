@@ -411,15 +411,17 @@ describe("navigation and look", () => {
 
   it("trip page: tiles, device, Travelled wording, action bar", async () => {
     await show("/trips/t1");
-    expect(screen.queryByRole("navigation")).toBeNull();
+    // Phones hide the tab bar here (CSS); the rail stays on wider screens.
+    expect(screen.getByRole("navigation")).toHaveClass("immersive");
     expect(screen.getByText("Recorded with Camper")).toBeInTheDocument();
     expect(screen.getByText("Day by day")).toBeInTheDocument();
     expect(screen.getAllByText(/^Travelled \d+ km$/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Drove/)).toBeNull();
     expect(screen.queryByText(/See all photos/)).toBeNull();
     const toolbar = screen.getByRole("toolbar", { name: "Trip actions" });
-    // Not inside the scrolling screen, or it scrolls away with the timeline.
-    expect(toolbar.closest(".screen")).toBeNull();
+    // Last in the page body, so position: sticky keeps it in view.
+    expect(toolbar.parentElement).toHaveClass("tb-body");
+    expect(toolbar.nextElementSibling).toBeNull();
     const bar = within(toolbar);
     expect(bar.getAllByRole("button").map((b) => b.textContent)).toEqual([
       "Add photos",

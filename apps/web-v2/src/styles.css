@@ -40,6 +40,10 @@
   --nav-h: 72px; /* tab bar, without the safe area */
   --huge-h: 64px; /* "huge" main buttons and the trip action bar */
   --dot: 56px; /* timeline dots */
+  --nav-w: 0px; /* nav rail/sidebar width: 92px from 768px, 248px from 1100px */
+  --col: 720px; /* content column from 768px (screens, trip page body) */
+  --wide: 1280px; /* home and trip page from 768px */
+  --gutter: 20px; /* side padding: 28px from 768px, 40px from 1100px */
   --font: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-num:
     "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
@@ -73,6 +77,15 @@
 @media (min-width: 768px) {
   :root {
     --fs: 20px;
+    /* Landscape phones: keep the rail and text clear of the camera cut-out. */
+    --nav-w: calc(92px + env(safe-area-inset-left));
+    --gutter: max(28px, env(safe-area-inset-right));
+  }
+}
+@media (min-width: 1100px) {
+  :root {
+    --nav-w: calc(248px + env(safe-area-inset-left));
+    --gutter: max(40px, env(safe-area-inset-right));
   }
 }
 
@@ -148,6 +161,7 @@ p {
 .view {
   position: absolute;
   inset: 0;
+  left: var(--nav-w);
 }
 .screen {
   position: absolute;
@@ -353,8 +367,17 @@ button:active,
   background: var(--elev);
   backdrop-filter: saturate(1.6) blur(20px);
   -webkit-backdrop-filter: saturate(1.6) blur(20px);
-  border-top: 2px solid var(--text);
-  transition: transform 0.3s;
+  border-top: 1px solid var(--line);
+}
+/* Logo and "+" label: laptop sidebar only. */
+.nav-brand,
+.tab-plus span {
+  display: none;
+}
+@media (max-width: 767px) {
+  .tabbar.immersive {
+    display: none;
+  }
 }
 .tab {
   display: flex;
@@ -597,12 +620,15 @@ button:active,
 }
 
 /* ---------- past trip cards ---------- */
+.tgrid {
+  display: grid;
+  gap: 22px;
+}
 .trip-card {
   display: block;
   width: 100%;
   border-radius: var(--r);
   overflow: hidden;
-  margin-bottom: 22px;
   background: var(--elev);
   box-shadow: var(--shadow);
   text-align: left;
@@ -640,8 +666,9 @@ button:active,
 .screen.flush {
   padding: 0 0 130px;
 }
+/* The sticky action bar is the last thing on the page: no extra room. */
 .screen.trip-page {
-  padding-bottom: calc(var(--huge-h) + 48px + env(safe-area-inset-bottom));
+  padding-bottom: 0;
 }
 .hero {
   height: 50vh;
@@ -718,17 +745,16 @@ button:active,
 
 /* trip action bar: where the tab bar sits on other screens */
 .abar {
-  position: absolute;
-  left: 0;
-  right: 0;
+  position: sticky;
   bottom: 0;
   z-index: 30;
+  margin-top: 40px;
   display: grid;
   grid-template-columns: 1fr repeat(3, 62px);
   gap: 6px;
   padding: 10px 12px calc(env(safe-area-inset-bottom) + 10px);
   background: var(--elev);
-  border-top: 2px solid var(--text);
+  border-top: 1px solid var(--line);
 }
 .ab {
   display: flex;
@@ -2723,4 +2749,323 @@ select.inp.sel {
   background: #f3f1eb;
   object-fit: contain;
   padding: 10px;
+}
+
+/* ---------- tablet & laptop: nav rail → sidebar, wide content ---------- */
+@media (min-width: 768px) {
+  .app {
+    max-width: none;
+    box-shadow: none;
+  }
+  /* Screens not redesigned yet: a centred column. */
+  .screen {
+    padding: calc(var(--top) + 10px)
+      max(var(--gutter), calc((100% - var(--col)) / 2)) 40px;
+  }
+  .screen.flush {
+    padding: 20px max(var(--gutter), calc((100% - var(--col)) / 2)) 40px;
+  }
+  .screen.flush .hero {
+    border-radius: var(--r);
+    height: 46vh;
+    min-height: 0;
+  }
+  .screen.flush > .strip {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .screen.flush .pad,
+  .screen.flush .tl {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .screen.map-screen {
+    padding: 0;
+  }
+
+  /* nav rail: (+) on top, then Trips · Map · Me */
+  .tabbar {
+    top: 0;
+    right: auto;
+    width: var(--nav-w);
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: calc(var(--top) + 8px) 0 20px env(safe-area-inset-left);
+    border-top: 0;
+    border-right: 1px solid var(--line);
+  }
+  .tab {
+    min-width: 76px;
+    min-height: var(--huge-h);
+  }
+  .tab-plus {
+    order: -1;
+    width: var(--huge-h);
+    height: var(--huge-h);
+    margin-bottom: 14px;
+  }
+
+  /* sheets become centred dialogs, flows a centred column */
+  .msheet {
+    left: 50%;
+    right: auto;
+    top: 50%;
+    bottom: auto;
+    width: min(520px, calc(100% - 48px));
+    max-height: min(86%, 820px);
+    border-radius: var(--r);
+    padding-top: 22px;
+    transform: translate(-50%, -46%);
+    opacity: 0;
+    transition:
+      transform 0.24s,
+      opacity 0.2s;
+  }
+  .sheet-layer.open .msheet {
+    transform: translate(-50%, -50%);
+    opacity: 1;
+  }
+  .msheet .grab {
+    display: none;
+  }
+  .flow-layer {
+    align-items: center;
+  }
+  .flow-layer > * {
+    width: min(100%, 680px);
+  }
+  .pub > * {
+    max-width: var(--col);
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .toast {
+    bottom: 28px;
+  }
+
+  /* map: the panel floats on the left instead of spanning the screen */
+  .msm {
+    left: 16px;
+    right: auto;
+    bottom: 16px;
+    width: 420px;
+    border-radius: var(--r);
+  }
+  .msm-open {
+    left: calc(
+      16px + 420px / 2
+    ); /* centred under the panel (translateX -50%) */
+    bottom: 28px;
+  }
+
+  /* home: Now card beside its stats, past trips in a grid */
+  .screen.home,
+  .screen.trip-page {
+    padding-left: max(var(--gutter), calc((100% - var(--wide)) / 2));
+    padding-right: max(var(--gutter), calc((100% - var(--wide)) / 2));
+  }
+  .now-card {
+    grid-template-columns: 1.25fr 1fr;
+    grid-template-rows: 1fr auto;
+    gap: 14px 20px;
+  }
+  .now-cover {
+    grid-row: 1 / 3;
+    aspect-ratio: auto;
+    height: clamp(440px, 60vh, 600px);
+    max-height: none;
+  }
+  .now-card .bstats {
+    grid-template-columns: 1fr;
+    align-content: space-evenly;
+    padding: 10px 24px;
+    gap: 0;
+    border-radius: var(--r);
+    background: var(--bg2);
+  }
+  .now-card .bstats > * {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 14px 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: none;
+  }
+  .now-card .bstats > * + * {
+    border-top: 1px solid var(--line);
+  }
+  .now-card .bstats b {
+    font-size: calc(var(--fs) * 1.7);
+  }
+  .tgrid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .add-past {
+    grid-column: 1 / -1;
+    justify-self: center;
+    max-width: 420px;
+  }
+
+  /* trip page: centred body, stats in one row, floating action bar */
+  .screen.trip-page .hero .in {
+    left: 32px;
+    right: 32px;
+    bottom: 30px;
+  }
+  .tb-body {
+    max-width: var(--col);
+    margin: 0 auto;
+    padding-top: 28px;
+  }
+  .trip-page .bstats {
+    grid-template-columns: repeat(4, 1fr);
+    margin-top: 0;
+  }
+  .abar {
+    bottom: 16px;
+    max-width: 640px;
+    margin: 32px auto 16px;
+    grid-template-columns: 1.6fr repeat(3, 1fr);
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    box-shadow: var(--shadow);
+  }
+  .ab {
+    flex-direction: row;
+    gap: 8px;
+    font-size: calc(var(--fs) * 0.9);
+    background: var(--bg2);
+  }
+  :root[data-theme="dark"] .ab:not(.main) {
+    background: var(--bg3);
+  }
+}
+
+@media (min-width: 1100px) {
+  /* labelled sidebar: logo, wide "+", Trips / Map / Me rows */
+  .tabbar {
+    align-items: stretch;
+    gap: 4px;
+    padding: 24px 14px 24px calc(14px + env(safe-area-inset-left));
+  }
+  .nav-brand {
+    display: flex;
+    order: -2;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 12px 20px;
+    font-size: calc(var(--fs) * 1.1);
+    font-weight: 800;
+  }
+  .tab {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 14px;
+    min-height: var(--tap);
+    padding: 0 14px;
+    border-radius: var(--r-sm);
+    font-size: calc(var(--fs) * 0.9);
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--text2);
+  }
+  .tab.on {
+    background: var(--accent-soft);
+  }
+  /* The sidebar already shows the logo. */
+  .top .brand .mark {
+    display: none;
+  }
+  .tab-plus {
+    width: 100%;
+    height: var(--tap);
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin: 0 0 18px;
+    font-size: calc(var(--fs) * 0.9);
+    font-weight: 700;
+  }
+  .tab-plus span {
+    display: inline;
+  }
+
+  .now-card {
+    grid-template-columns: 1.6fr 1fr;
+    gap: 14px 24px;
+  }
+  .now-cover .in {
+    left: 32px;
+    bottom: 32px;
+  }
+  .now-cover b {
+    font-size: calc(var(--fs) * 3.2);
+  }
+  .tgrid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+  }
+  /* "Add a past trip" becomes a card-sized tile so the row stays full */
+  .add-past {
+    grid-column: auto;
+    max-width: none;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 200px;
+    background: transparent;
+    border: 2px dashed color-mix(in srgb, var(--text2) 35%, transparent);
+  }
+  .add-past .ic {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* trip page: timeline left, sticky action column right */
+  .screen.trip-page .hero {
+    height: 50vh;
+    max-height: 520px;
+  }
+  .screen.trip-page .hero h1 {
+    font-size: calc(var(--fs) * 3);
+  }
+  .tb-body {
+    max-width: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 48px;
+    padding: 32px 0 60px;
+  }
+  .tb-main {
+    max-width: 760px;
+  }
+  .abar {
+    position: sticky;
+    top: 24px;
+    bottom: auto;
+    align-self: start;
+    margin: 0;
+    max-width: none;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+  }
+  .ab {
+    min-height: var(--tap);
+    justify-content: flex-start;
+    gap: 14px;
+    padding: 0 20px;
+    font-size: var(--fs);
+  }
+  .ab.main {
+    min-height: var(--huge-h);
+    justify-content: center;
+    font-size: calc(var(--fs) * 1.1);
+  }
 }

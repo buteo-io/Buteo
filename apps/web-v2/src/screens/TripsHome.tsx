@@ -34,7 +34,7 @@ export function TripsHome() {
   const now = useCurrentTrip();
   const past = trips.data.filter((x) => x.id !== now?.id);
   return (
-    <section className="screen">
+    <section className="screen home">
       <header className="top">
         <div className="brand">
           <img
@@ -47,18 +47,20 @@ export function TripsHome() {
       </header>
       {now ? <NowCard trip={now} /> : <StartCard />}
       {past.length > 0 && <h2 className="big-sec">{t("home.pastTrips")}</h2>}
-      {past.map((x) => (
-        <TripCard key={x.id} trip={x} />
-      ))}
       {!trips.loading && trips.data.length === 0 && (
         <p className="muted center-text">{t("home.noTrips")}</p>
       )}
-      <button
-        className="huge soft"
-        onClick={() => open((c) => <TripFlow mode="past" onClose={c} />)}
-      >
-        <Icon name="calendar" /> {t("home.addPast")}
-      </button>
+      <div className="tgrid">
+        {past.map((x) => (
+          <TripCard key={x.id} trip={x} />
+        ))}
+        <button
+          className="huge soft add-past"
+          onClick={() => open((c) => <TripFlow mode="past" onClose={c} />)}
+        >
+          <Icon name="calendar" /> {t("home.addPast")}
+        </button>
+      </div>
     </section>
   );
 }
