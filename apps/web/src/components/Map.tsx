@@ -48,10 +48,6 @@ export type DevicePopupInfo = {
 
 export type ColorMode = "none" | "speed" | "altitude" | "weekday";
 
-type PlaceMarkerOptions = {
-  readOnly?: boolean;
-};
-
 export type MapHandle = {
   setDevice: (info: DevicePopupInfo | null) => void;
   setHistory: (positions: Position[]) => void;
@@ -59,11 +55,8 @@ export type MapHandle = {
   // Switch how the history track is colored. The cached positions re-render
   // in place so toggling does not require re-fetching from the server.
   setColorMode: (mode: ColorMode) => void;
-  setPlaces: (places: Place[], options?: PlaceMarkerOptions) => void;
-  setOvernightSpots: (
-    spots: OvernightSpot[],
-    options?: PlaceMarkerOptions,
-  ) => void;
+  setPlaces: (places: Place[]) => void;
+  setOvernightSpots: (spots: OvernightSpot[]) => void;
   flyTo: (lon: number, lat: number, zoom?: number) => void;
   fitTo: (coords: [number, number][]) => void;
   openDevicePopup: () => void;
@@ -467,7 +460,7 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
       // No-op - we don't highlight selected markers on map anymore
     };
 
-    const setPlaces = (places: Place[], _options: PlaceMarkerOptions = {}) => {
+    const setPlaces = (places: Place[]) => {
       clearMarkers(placeMarkersRef.current);
       for (const pl of places) {
         const category = pl.place_category ?? undefined;
@@ -493,10 +486,7 @@ export function useTrackMap(container: React.RefObject<HTMLDivElement>): {
       }
     };
 
-    const setOvernightSpots = (
-      spots: OvernightSpot[],
-      _options: PlaceMarkerOptions = {},
-    ) => {
+    const setOvernightSpots = (spots: OvernightSpot[]) => {
       clearMarkers(overnightSpotMarkersRef.current);
       for (const spot of spots) {
         const el = document.createElement("div");

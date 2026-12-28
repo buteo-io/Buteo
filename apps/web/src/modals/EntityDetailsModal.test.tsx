@@ -25,46 +25,17 @@ const place: Place = {
 };
 
 describe("EntityDetailsModal", () => {
-  it("renders lazy grid thumbnails from the given thumb URL (public share)", () => {
+  it("shows lazy owner thumbs", () => {
     const { container } = render(
       <EntityDetailsModal
         state={{ type: "place", place }}
         trips={[]}
         onClose={() => {}}
-        getMediaUrl={(id) => `/api/share/tok/media/${id}`}
-        getThumbUrl={(id) => `/api/share/tok/media/${id}/thumb`}
       />,
     );
     const img = container.querySelector(".media-item img");
-    expect(img?.getAttribute("src")).toBe("/api/share/tok/media/med_1/thumb");
+    expect(img?.getAttribute("src")).toBe("/api/media/med_1/thumb");
     expect(img?.getAttribute("loading")).toBe("lazy");
-  });
-
-  it("defaults to the owner thumb URL", () => {
-    const { container } = render(
-      <EntityDetailsModal
-        state={{ type: "place", place }}
-        trips={[]}
-        onClose={() => {}}
-      />,
-    );
-    expect(
-      container.querySelector(".media-item img")?.getAttribute("src"),
-    ).toBe("/api/media/med_1/thumb");
-  });
-
-  it("falls back to a given media URL when no thumb URL is given", () => {
-    const { container } = render(
-      <EntityDetailsModal
-        state={{ type: "place", place }}
-        trips={[]}
-        onClose={() => {}}
-        getMediaUrl={(id) => `blob:${id}`}
-      />,
-    );
-    expect(
-      container.querySelector(".media-item img")?.getAttribute("src"),
-    ).toBe("blob:med_1");
   });
 });
 

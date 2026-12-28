@@ -3,7 +3,6 @@ import ReactDOM from "react-dom/client";
 import { AuthProvider, useAuth } from "./auth";
 import Login from "./pages/Login";
 import App from "./App";
-import PublicShare from "./pages/PublicShare";
 import { DateRangeProvider } from "./contexts/DateRangeContext";
 import { EntityProvider } from "./contexts/EntityContext";
 import { MapStateProvider } from "./contexts/MapStateContext";
@@ -29,14 +28,6 @@ export function AuthenticatedRoot() {
 }
 
 export function Root() {
-  const path = window.location.pathname;
-  const shareMatch = path.match(/^\/share\/([^/]+)$/);
-
-  if (shareMatch) {
-    const token = shareMatch[1];
-    return <PublicShare token={token} />;
-  }
-
   return (
     <AuthProvider>
       <AuthenticatedRoot />
