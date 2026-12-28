@@ -1,11 +1,14 @@
-// Add photos to a trip: pick → check (location, already uploaded) → review → upload → summary.
+// Add photos: where to (only without a fixed Trip) → pick → check (location,
+// already uploaded) → review → upload → summary.
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useCurrentTrip, useData } from "../data";
 import { Choice, Flow, Step } from "../components/Flow";
 import { Icon } from "../components/Icon";
 import { pickFiles } from "../components/bits";
+import { TripPicker } from "../components/TripPicker";
 import {
+  Dest,
   GeoTag,
   knownPhotos,
   readGeoTag,
@@ -13,10 +16,12 @@ import {
   uploadTripPhotos,
 } from "../lib/tripPhotos";
 import { navigate } from "../lib/router";
-import { tripRange } from "../lib/time";
 
 type Status = "ok" | "noloc" | "dup";
+/** auto: by Capture time into the user's Trip, else none; trip: `tripId`; none: no Trip. */
+type Mode = "auto" | "trip" | "none";
 type D = {
+  mode: Mode;
   tripId: string;
   files: File[];
   status: Status[] | null;
@@ -26,6 +31,7 @@ type D = {
 };
 
 const isVideo = (f: File) => f.type.startsWith("video/");
+const dest = (d: D): Dest => (d.mode === "trip" ? d.tripId : { trip: d.mode });
 
 /** Files that will go up: not removed, with a location (videos unchecked), not already there. */
 export function readyFiles(d: Pick<D, "files" | "status" | "removed">): File[] {
@@ -43,7 +49,7 @@ function Checking({ d, next }: { d: D; next: (p: Partial<D>) => void }) {
         d.files.map((f) => (isVideo(f) ? null : readGeoTag(f))),
       );
       const known = await knownPhotos(
-        d.tripId,
+        dest(d),
         d.files.flatMap((file, i) =>
           geos[i] ? [{ file, geo: geos[i]! }] : [],
         ),
@@ -77,7 +83,7 @@ function Uploading({ d, next }: { d: D; next: (p: Partial<D>) => void }) {
   useEffect(() => {
     let live = true;
     void uploadTripPhotos(
-      d.tripId,
+      dest(d),
       files,
       i18n.language,
       (k) => live && setN(k),
@@ -113,7 +119,7 @@ export function AddPhotosFlow({
   tripId?: string;
   onClose: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { trips } = useData();
   const current = useCurrentTrip();
   const name = (id: string) => trips.data.find((x) => x.id === id)?.name ?? "";
@@ -125,24 +131,60 @@ export function AddPhotosFlow({
   };
 
   const steps: Step<D>[] = [
-    ({ d, next }) => ({
-      skip: !!tripId || trips.data.length < 2,
-      title: t("photos.whichTrip"),
-      body: trips.data.map((x) => (
-        <Choice
-          key={x.id}
-          on={d.tripId === x.id}
-          onClick={() => next({ tripId: x.id })}
-          title={x.name}
-          small={tripRange(x, i18n.language) ?? t("trip.ongoing")}
-          icon="trips"
-        />
-      )),
+    ({ d, set }) => ({
+      // Inside a Trip the photos go there.
+      skip: !!tripId,
+      title: t("photos.where"),
+      noProgress: true,
+      body: (
+        <>
+          <Choice
+            on={d.mode === "auto"}
+            onClick={() => set({ mode: "auto" })}
+            icon="sparkle"
+            rec
+            title={t("photos.mode.auto")}
+            small={t("photos.mode.autoSub")}
+          />
+          {trips.data.length > 0 && (
+            <Choice
+              on={d.mode === "trip"}
+              onClick={() => set({ mode: "trip" })}
+              icon="trips"
+              title={t("photos.mode.trip")}
+              small={
+                d.tripId
+                  ? t("photos.mode.tripNow", { name: name(d.tripId) })
+                  : t("photos.mode.tripSub")
+              }
+            />
+          )}
+          <Choice
+            on={d.mode === "none"}
+            onClick={() => set({ mode: "none" })}
+            icon="pin"
+            title={t("photos.mode.none")}
+            small={t("photos.mode.noneSub")}
+          />
+          {d.mode === "trip" && (
+            <TripPicker
+              trips={trips.data}
+              selected={d.tripId ? [d.tripId] : []}
+              onChange={([id]) => set({ tripId: id })}
+            />
+          )}
+        </>
+      ),
+      cta: t("photos.choose"),
+      disabled: d.mode === "trip" && !d.tripId,
     }),
     ({ d, next }) => ({
       title: t("photos.choose"),
       noProgress: true,
-      sub: t("photos.addingTo", { name: name(d.tripId) }),
+      sub:
+        d.mode === "trip"
+          ? t("photos.addingTo", { name: name(d.tripId) })
+          : t(`photos.mode.${d.mode}Lead`),
       body: (
         <button
           className="pick-tile"
@@ -266,12 +308,15 @@ export function AddPhotosFlow({
             <h1>{t("photos.added", { count: added })}</h1>
             {r && (
               <p className="sub">
-                {t("photos.summary", {
-                  name: name(d.tripId),
-                  attached: r.attached,
-                  created: r.created,
-                  duplicate: r.duplicate,
-                })}
+                {t(
+                  d.mode === "trip" ? "photos.summary" : "photos.summaryNoTrip",
+                  {
+                    name: name(d.tripId),
+                    attached: r.attached,
+                    created: r.created,
+                    duplicate: r.duplicate,
+                  },
+                )}
               </p>
             )}
             {r?.failed.map((f) => (
@@ -281,7 +326,7 @@ export function AddPhotosFlow({
             ))}
           </>
         ),
-        cta: t("photos.seeTrip"),
+        cta: d.mode === "trip" ? t("photos.seeTrip") : t("photos.done"),
       };
     },
   ];
@@ -290,7 +335,9 @@ export function AddPhotosFlow({
     <Flow
       steps={steps}
       initial={{
-        tripId: tripId ?? current?.id ?? trips.data[0]?.id ?? "",
+        mode: tripId ? "trip" : "auto",
+        // "Into one trip" starts at the ongoing Trip.
+        tripId: tripId ?? current?.id ?? "",
         files: [],
         status: null,
         removed: [],
@@ -298,7 +345,7 @@ export function AddPhotosFlow({
         expanded: false,
       }}
       onClose={onClose}
-      onDone={(d) => navigate(`/trips/${d.tripId}`)}
+      onDone={(d) => d.mode === "trip" && navigate(`/trips/${d.tripId}`)}
     />
   );
 }

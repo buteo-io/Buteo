@@ -1,4 +1,4 @@
-import { api, ExifTime } from "../api";
+import { api, ExifTime, PhotoMeta } from "../api";
 import { errorMessage } from "./format";
 
 export type TripPhotoSummary = {
@@ -7,6 +7,14 @@ export type TripPhotoSummary = {
   duplicate: number;
   failed: { file: string; reason: string }[];
 };
+
+/** Where photos go: a fixed Trip's id, or `POST /photos` with `trip` auto|none. */
+export type Dest = string | { trip: "auto" | "none" };
+
+const send = (to: Dest, file: File, lang: string, meta?: PhotoMeta) =>
+  typeof to === "string"
+    ? api.uploadTripPhoto(to, file, lang, meta)
+    : api.uploadPhoto(file, lang, to.trip, meta);
 
 export type GeoTag = { lat: number; lon: number; time?: ExifTime };
 export type GeoPhoto = { file: File; geo: GeoTag };
@@ -82,19 +90,20 @@ async function shrink(file: File): Promise<File | null> {
 /** A geotagged photo goes up resized when that makes it smaller, with its
  *  original's hash and EXIF, so duplicate checks and naming work as before.
  *  Videos and photos without GPS go up as they are. */
-async function uploadOne(tripId: string, file: File, lang: string) {
+async function uploadOne(to: Dest, file: File, lang: string) {
   const geo = file.type.startsWith("video/") ? null : await readGeoTag(file);
-  if (!geo) return api.uploadTripPhoto(tripId, file, lang);
+  if (!geo) return send(to, file, lang);
   const { lat, lon, time } = geo;
   const meta = { sha256: await sha256Hex(file), lat, lon, ...time };
-  return api.uploadTripPhoto(tripId, (await shrink(file)) ?? file, lang, meta);
+  return send(to, (await shrink(file)) ?? file, lang, meta);
 }
 
 /** The photos already stored on the server: by SHA-256, or by Capture time and
  *  exact position, which survive iPhone Safari re-encoding HEIC on every pick.
+ *  Without a fixed Trip it checks all the user's photos.
  *  A failed check knows nothing; the server still skips duplicates. */
 export async function knownPhotos(
-  tripId: string,
+  to: Dest,
   photos: GeoPhoto[],
 ): Promise<Set<File>> {
   if (!photos.length) return new Set();
@@ -111,11 +120,10 @@ export async function knownPhotos(
         .flatMap(({ geo: { lat, lon, time } }, j) =>
           time ? [{ sha256: hashes[i + j], lat, lon, ...time }] : [],
         );
-      const r = await api.knownHashes(
-        tripId,
-        hashes.slice(i, i + 1000),
-        captures,
-      );
+      const batch = hashes.slice(i, i + 1000);
+      const r = await (typeof to === "string"
+        ? api.knownHashes(to, batch, captures)
+        : api.knownHashesAll(batch, captures));
       r.known.forEach((h) => known.add(h));
     }
     return new Set(files.filter((_, i) => known.has(hashes[i])));
@@ -125,10 +133,10 @@ export async function knownPhotos(
 }
 
 /** Upload photos and videos one request each; the server attaches each to a
- *  nearby Place on the Trip or creates one. Sequential so files of one batch
+ *  nearby Place (on the Trip, if any) or creates one. Sequential so files of one batch
  *  group with each other. `lang` names new Places. */
 export async function uploadTripPhotos(
-  tripId: string,
+  to: Dest,
   files: File[],
   lang: string,
   onProgress?: (n: number, m: number) => void,
@@ -142,7 +150,7 @@ export async function uploadTripPhotos(
   for (const [i, file] of files.entries()) {
     onProgress?.(i + 1, files.length);
     try {
-      summary[(await uploadOne(tripId, file, lang)).status]++;
+      summary[(await uploadOne(to, file, lang)).status]++;
     } catch (e: unknown) {
       summary.failed.push({ file: file.name, reason: errorMessage(e) });
     }

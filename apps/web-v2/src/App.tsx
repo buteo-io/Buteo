@@ -1,7 +1,7 @@
 import { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "./auth";
-import { DataProvider, useCurrentTrip, useData } from "./data";
+import { DataProvider, useCurrentTrip } from "./data";
 import { Layers, UiProvider, useUi } from "./ui";
 import { match, navigate, useLocation } from "./lib/router";
 import { Icon } from "./components/Icon";
@@ -153,9 +153,7 @@ function Shell() {
 function PlusSheet({ close }: { close: () => void }) {
   const { t } = useTranslation();
   const { open } = useUi();
-  const { trips } = useData();
   const now = useCurrentTrip();
-  const target = now ?? trips.data[0];
   const then = (render: (c: () => void) => ReactNode) => {
     close();
     open(render);
@@ -166,16 +164,13 @@ function PlusSheet({ close }: { close: () => void }) {
       <p className="lead">
         {now ? t("plus.toTrip", { name: now.name }) : t("plus.what")}
       </p>
-      {target && (
-        <MenuRow
-          icon="photo"
-          title={t("plus.addPhotos")}
-          sub={t("plus.addPhotosSub")}
-          onClick={() =>
-            then((c) => <AddPhotosFlow onClose={c} tripId={now?.id} />)
-          }
-        />
-      )}
+      {/* No Trip context here: the flow asks where the photos go. */}
+      <MenuRow
+        icon="photo"
+        title={t("plus.addPhotos")}
+        sub={t("plus.addPhotosSub")}
+        onClick={() => then((c) => <AddPhotosFlow onClose={c} />)}
+      />
       <MenuRow
         icon="pin"
         title={t("plus.newPlace")}

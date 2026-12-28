@@ -30,7 +30,7 @@
     "toTrip": "To {{name}}",
     "what": "What would you like to do?",
     "addPhotos": "Add photos",
-    "addPhotosSub": "They find their place on the trip",
+    "addPhotosSub": "They land on the right trip and Place",
     "newPlace": "New Place",
     "newPlaceSub": "Water, parking, a view worth remembering",
     "share": "Share with family",
@@ -154,7 +154,18 @@
     "custom": "Custom"
   },
   "photos": {
-    "whichTrip": "Which trip?",
+    "where": "Where should they go?",
+    "mode": {
+      "auto": "Sort by date",
+      "autoSub": "Photos from a trip's days go into that trip; the others become Places without a trip.",
+      "autoLead": "Sorted by Capture time: photos from a trip go into it, the rest become Places without a trip.",
+      "trip": "Into one trip",
+      "tripSub": "Pick a trip",
+      "tripNow": "Currently: {{name}}",
+      "none": "No trip – just Places",
+      "noneSub": "Day outings, a spot near home, anything outside a trip.",
+      "noneLead": "Into no trip – they join a nearby Place without a trip, or start a new one."
+    },
     "choose": "Choose photos",
     "addingTo": "Adding to {{name}}.",
     "pick": "Pick photos and videos",
@@ -184,7 +195,9 @@
     "added_one": "Added {{count}} photo",
     "added_other": "Added {{count}} photos",
     "summary": "to {{name}}. Joined Places: {{attached}} · new Places: {{created}} · already there: {{duplicate}}.",
-    "seeTrip": "See the trip"
+    "summaryNoTrip": "Joined Places: {{attached}} · new Places: {{created}} · already there: {{duplicate}}.",
+    "seeTrip": "See the trip",
+    "done": "Done"
   },
   "media": {
     "uploading": "Uploading {{n}} of {{m}}…",

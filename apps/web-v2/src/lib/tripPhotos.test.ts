@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const api = vi.hoisted(() => ({
   uploadTripPhoto: vi.fn(),
+  uploadPhoto: vi.fn(),
   knownHashes: vi.fn(),
+  knownHashesAll: vi.fn(),
 }));
 vi.mock("../api", () => ({ api }));
 
@@ -138,6 +140,22 @@ describe("uploadTripPhotos", () => {
   });
 });
 
+describe("uploadTripPhotos without a fixed Trip", () => {
+  it("sends POST /photos with the trip mode and the original's metadata", async () => {
+    api.uploadPhoto.mockResolvedValue({ status: "created", trip_id: null });
+    exif["x.jpg"] = at(50);
+    const x = withBytes("x");
+    const r = await uploadTripPhotos({ trip: "none" }, [x], "de");
+    expect(api.uploadPhoto).toHaveBeenCalledWith(x, "de", "none", {
+      sha256: HX,
+      lat: 50,
+      lon: 10,
+    });
+    expect(api.uploadTripPhoto).not.toHaveBeenCalled();
+    expect(r.created).toBe(1);
+  });
+});
+
 describe("uploadTripPhotos resizing", () => {
   const time = {
     datetime_original: "2026:01:14 15:30:00",
@@ -227,6 +245,14 @@ describe("knownPhotos", () => {
       [HX, HY],
       [{ sha256: HY, lat: 50, lon: 10, ...time }],
     );
+  });
+
+  it("checks all the user's photos without a fixed Trip", async () => {
+    api.knownHashesAll.mockResolvedValue({ known: [HX] });
+    const x = geoPhoto("x");
+    expect(await knownPhotos({ trip: "auto" }, [x])).toEqual(new Set([x.file]));
+    expect(api.knownHashesAll).toHaveBeenCalledWith([HX], []);
+    expect(api.knownHashes).not.toHaveBeenCalled();
   });
 
   it("asks in requests of at most 1000 hashes", async () => {
