@@ -1,10 +1,10 @@
 // The Share link page body, shown on the public route and in the owner's preview.
-import { ReactNode, useEffect, useMemo, useState } from "react";
+import { ReactNode, useMemo, useState } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { api, PublicShare } from "../api";
 import { fixedI18n } from "../i18n";
 import { heldBack, shareDays, sharePositions } from "../lib/days";
-import { errorMessage } from "../lib/format";
+import { useResource } from "../hooks/useResource";
 import { spotArea } from "../lib/geo";
 import { cover as coverOf } from "../lib/look";
 import { shotCaption } from "../lib/photos";
@@ -30,14 +30,11 @@ export function SharePreview({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [data, setData] = useState<PublicShare | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    api
-      .shareLinkPreview(linkId)
-      .then(setData)
-      .catch((e: unknown) => setErr(errorMessage(e)));
-  }, [linkId]);
+  const { data } = useResource(linkId, () => api.shareLinkPreview(linkId), {
+    initial: null as PublicShare | null,
+    onError: setErr,
+  });
 
   return (
     <div className="layer" role="dialog" aria-modal="true">
