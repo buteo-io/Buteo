@@ -4,6 +4,11 @@ import LanguageDetector from "i18next-browser-languagedetector";
 import en from "./locales/en.json";
 import de from "./locales/de.json";
 
+// Screen readers and hyphenation read the page language from <html lang>.
+i18n.on("languageChanged", (lng) => {
+  document.documentElement.lang = lng;
+});
+
 // Same detection and storage key as the old UI, so saved choices carry over.
 i18n
   .use(LanguageDetector)
