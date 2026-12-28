@@ -635,7 +635,7 @@ describe("wizards", () => {
     await click(screen.getByText("Export GPX"));
     expect(dialog().getByText("A date range")).toBeInTheDocument();
     await click(dialog().getByRole("button", { name: /Alps/ }));
-    expect(dialog().getByText("Include details?")).toBeInTheDocument();
+    expect(dialog().getByText("Your GPX is ready")).toBeInTheDocument();
   });
 
   it("add a device ends at ApiNotReady", async () => {

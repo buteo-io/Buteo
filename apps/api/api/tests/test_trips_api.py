@@ -380,23 +380,13 @@ async def test_trip_gpx_export(authed: httpx.AsyncClient, account: Account):
     assert r.status_code == 200
     trip_id = r.json()["id"]
 
-    # Export WITH metadata (default - though now simplified to not include extra tags)
-    r_meta = await authed.get(f"/trips/{trip_id}/export.gpx")
-    assert r_meta.status_code == 200
-    gpx_meta = r_meta.text
-    assert "<time>" in gpx_meta
-    assert "<ele>" not in gpx_meta
-    assert "<sat>" not in gpx_meta
-    assert "<speed>" not in gpx_meta
-
-    # Export WITHOUT metadata
-    r_no_meta = await authed.get(f"/trips/{trip_id}/export.gpx?include_metadata=false")
-    assert r_no_meta.status_code == 200
-    gpx_no_meta = r_no_meta.text
-    assert "<time>" in gpx_no_meta
-    assert "<ele>" not in gpx_no_meta
-    assert "<sat>" not in gpx_no_meta
-    assert "<speed>" not in gpx_no_meta
+    # GPX holds only location and time; the stored altitude and satellites stay out.
+    r = await authed.get(f"/trips/{trip_id}/export.gpx")
+    assert r.status_code == 200
+    assert "<time>" in r.text
+    assert "<ele>" not in r.text
+    assert "<sat>" not in r.text
+    assert "<speed>" not in r.text
 
 
 async def _seed_trip(account: Account) -> str:

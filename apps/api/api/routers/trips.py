@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
@@ -459,7 +459,6 @@ async def trip_places(
 @router.get("/trips/{trip_id}/export.gpx")
 async def export_trip_gpx(
     trip_id: PrefixUUID,
-    include_metadata: bool = Query(default=True),
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -469,10 +468,10 @@ async def export_trip_gpx(
     pts = await positions_in_window_capped(db, t.device_id, t.started_at, end)
     logger.info(
         "export_trip_gpx",
-        extra={"user_id": user.id, "trip_id": str(trip_id), "points": len(pts), "include_metadata": include_metadata},
+        extra={"user_id": user.id, "trip_id": str(trip_id), "points": len(pts)},
     )
     return StreamingResponse(
-        analytics.to_gpx(pts, name=t.name, include_metadata=include_metadata),
+        analytics.to_gpx(pts, name=t.name),
         media_type="application/gpx+xml",
         headers=attachment_headers(f"{t.name}_export", "gpx"),
     )

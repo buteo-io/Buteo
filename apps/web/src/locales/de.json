@@ -513,12 +513,6 @@
     "range": "Ein Zeitraum",
     "rangeSub": "Beliebige Tage von {{name}}, Reise oder nicht",
     "which": "Welche Tage?",
-    "details": "Details einschließen?",
-    "detailsSub": "Details sind Höhe, Geschwindigkeit und Satelliten zu jedem Punkt.",
-    "withDetails": "Mit Details",
-    "withDetailsSub": "Am besten für andere Apps",
-    "justLine": "Nur die Linie",
-    "justLineSub": "Kleinere Datei",
     "ready": "Deine GPX-Datei ist bereit",
     "download": "GPX herunterladen"
   },

@@ -513,12 +513,6 @@
     "range": "A date range",
     "rangeSub": "Any days of {{name}}, trip or not",
     "which": "Which days?",
-    "details": "Include details?",
-    "detailsSub": "Details are altitude, speed and satellites for every point.",
-    "withDetails": "With details",
-    "withDetailsSub": "Best for other apps",
-    "justLine": "Just the line",
-    "justLineSub": "Smaller file",
     "ready": "Your GPX is ready",
     "download": "Download GPX"
   },
