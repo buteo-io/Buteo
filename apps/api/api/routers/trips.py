@@ -27,7 +27,7 @@ from tracker_core.store.models import (
     User,
 )
 from tracker_core.store.models import place_trips as place_trips_t
-from tracker_core.timeutil import align_tz, as_utc
+from tracker_core.timeutil import align_tz, as_utc, trip_end
 from tracker_core.trip_summary_service import fresh_summaries
 
 from .. import media_utils
@@ -127,13 +127,6 @@ def _check_window(started_at: datetime, ended_at: datetime | None) -> None:
             status.HTTP_400_BAD_REQUEST,
             "ended_at must be after started_at",
         )
-
-
-def _effective_end(t: Trip) -> datetime:
-    """Upper bound for stats / positions queries. NOW for ongoing trips."""
-    if t.ended_at is not None:
-        return t.ended_at
-    return align_tz(datetime.now(tz=UTC), t.started_at)
 
 
 async def _commit_or_409_ongoing(db: AsyncSession) -> None:
@@ -399,7 +392,7 @@ async def trip_stats(
     ``overnights`` counts the trip's saved overnight spots, i.e. what the map shows.
     """
     t, _ = await own_trip(db, user, trip_id)
-    end = _effective_end(t)
+    end = trip_end(t, datetime.now(tz=UTC))
     pts = await positions_in_window_capped(db, t.device_id, t.started_at, end)
     totals = analytics.TrackTotals()
     for p in pts:
@@ -437,7 +430,7 @@ async def trip_positions(
     """
     t, _ = await own_trip(db, user, trip_id)
 
-    end = _effective_end(t)
+    end = trip_end(t, datetime.now(tz=UTC))
     rows = await positions_in_window_capped(db, t.device_id, t.started_at, end)
     logger.debug("trip_positions", extra={"user_id": user.id, "trip_id": str(trip_id), "count": len(rows)})
     return [PositionOut.model_validate(p) for p in rows]
@@ -479,7 +472,7 @@ async def export_trip_gpx(
 ):
     """Export trip positions as a GPX file."""
     t, _ = await own_trip(db, user, trip_id)
-    end = _effective_end(t)
+    end = trip_end(t, datetime.now(tz=UTC))
     pts = await positions_in_window_capped(db, t.device_id, t.started_at, end)
     logger.info(
         "export_trip_gpx",

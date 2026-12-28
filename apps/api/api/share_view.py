@@ -33,7 +33,7 @@ from tracker_core.store.models import (
     User,
 )
 from tracker_core.store.security import hash_share_token, verify_password
-from tracker_core.timeutil import align_tz, solar_date
+from tracker_core.timeutil import DAY_START, align_tz, solar_date, trip_end
 
 from .media_utils import Media, MediaOwner
 from .ownership import resolve_media_owner
@@ -42,8 +42,6 @@ from .schemas import Language, UTCModel, media_order
 LINK_NOT_FOUND = "Share link not found or inactive"
 MAX_SHARE_POINTS = 20_000
 _UNLOCK_TTL = timedelta(days=7)
-# Days start at 04:00 local, so a photo after midnight stays on the evening's day. Mirrors DAY_START_H in apps/web.
-DAY_START = timedelta(hours=4)
 
 
 class PublicMediaOut(BaseModel):
@@ -131,15 +129,14 @@ def _effective_share_window(link: ShareLink, now_utc: datetime) -> tuple[datetim
     trip = link.trip
     cutoff = now_utc - timedelta(hours=link.delay_hours)
     trip_start = trip.started_at
-    trip_end = trip.ended_at or align_tz(now_utc, trip_start)
 
     start = trip_start
     if link.share_started_at is not None:
         start = max(trip_start, align_tz(link.share_started_at, trip_start))
 
-    end = trip_end
+    end = trip_end(trip, now_utc)
     if link.share_ended_at is not None:
-        end = min(trip_end, align_tz(link.share_ended_at, trip_end))
+        end = min(end, align_tz(link.share_ended_at, end))
 
     if link.delay_hours > 0:
         end = min(end, align_tz(cutoff, end))

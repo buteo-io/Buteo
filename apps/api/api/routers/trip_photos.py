@@ -232,6 +232,7 @@ async def _trip_at(db: AsyncSession, user: User, taken_at: datetime | None) -> T
     """The caller's Trip spanning ``taken_at`` (an ongoing one up to now), the latest started if several."""
     if taken_at is None:
         return None
+    # An ongoing Trip ends now (timeutil.trip_end); in SQL that is "ended_at IS NULL and taken_at <= now".
     ongoing = Trip.ended_at.is_(None) if taken_at <= datetime.now(UTC) else false()
     return await db.scalar(
         select(Trip)

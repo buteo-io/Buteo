@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
 from sqlalchemy import func, select, update
@@ -22,7 +22,7 @@ from tracker_core.store.models import (
 
 from . import analytics
 from .queries import positions_in_window_capped
-from .timeutil import align_tz, as_utc
+from .timeutil import as_utc, nights_spanned, trip_end
 
 logger = logging.getLogger(__name__)
 
@@ -136,8 +136,7 @@ async def detect_and_persist_overnights(
     Cooldown applies only to ongoing trips.
     """
     now = datetime.now(tz=UTC)
-    # SQLite returns naive datetimes: match the stored values' awareness before comparing.
-    scan_end = trip.ended_at if trip.ended_at is not None else align_tz(now, trip.started_at)
+    scan_end = trip_end(trip, now)
 
     latest_trip_position_time = await db.scalar(
         select(func.max(Position.time_id)).where(
@@ -254,17 +253,7 @@ async def detect_and_persist_overnights(
 
 
 def _count_nights(o: analytics.OvernightStop) -> int:
-    offset = timedelta(hours=o.lon / 15.0)
-    local_start = o.started_at + offset
-    local_end = o.ended_at + offset
-    cursor = local_start.replace(hour=2, minute=0, second=0, microsecond=0)
-    if cursor < local_start:
-        cursor += timedelta(days=1)
-    nights = 0
-    while cursor <= local_end:
-        nights += 1
-        cursor += timedelta(days=1)
-    return max(1, nights)
+    return max(1, nights_spanned(o.started_at, o.ended_at, o.lon))
 
 
 def detect_stays(pts: list[Position]) -> list[DetectedOvernight]:

@@ -8,11 +8,11 @@ from __future__ import annotations
 
 from collections.abc import Generator, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from math import asin, cos, radians, sin, sqrt
 
 from tracker_core.store.models import Position
-from tracker_core.timeutil import as_utc
+from tracker_core.timeutil import as_utc, nights_spanned
 
 EARTH_KM = 6371.0088
 
@@ -83,16 +83,7 @@ def detect_overnights(positions: Sequence[Position]) -> list[OvernightStop]:
         dur = (b.time_id - a.time_id).total_seconds()
         if dur < OVERNIGHT_MIN_S:
             continue
-        # rough local offset from longitude: 1h per 15deg
-        lon = (a.lon + b.lon) / 2
-        offset = timedelta(hours=lon / 15.0)
-        local_start = a.time_id + offset
-        local_end = b.time_id + offset
-        # check if 02:00 of any day in [local_start, local_end] is inside
-        cursor = local_start.replace(hour=2, minute=0, second=0, microsecond=0)
-        if cursor < local_start:
-            cursor += timedelta(days=1)
-        if cursor <= local_end:
+        if nights_spanned(a.time_id, b.time_id, (a.lon + b.lon) / 2):
             mid_lat = sum(p.lat for p in positions[s : e + 1]) / (e - s + 1)
             mid_lon = sum(p.lon for p in positions[s : e + 1]) / (e - s + 1)
             out.append(
