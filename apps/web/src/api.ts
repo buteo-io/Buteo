@@ -75,7 +75,14 @@ export async function readError(r: Response): Promise<string> {
   return text;
 }
 
-export type Me = { id: string; email: string; features: string[] };
+export type Language = "en" | "de";
+/** `language`: null until the user picks one; the browser decides meanwhile. */
+export type Me = {
+  id: string;
+  email: string;
+  features: string[];
+  language: Language | null;
+};
 export type Device = {
   id: string;
   imei: string;
@@ -216,6 +223,8 @@ export type ShareLink = {
   has_password?: boolean;
   /** Share every Place and Overnight spot of the Trip, including new ones; the id lists are then ignored. */
   include_all: boolean;
+  /** The public page's language; null follows the account language. */
+  language: Language | null;
   place_ids: string[];
   overnight_spot_ids: string[];
   created_at: string;
@@ -249,6 +258,8 @@ export const api = {
     }),
   logout: () => http<void>("/auth/logout", { method: "POST" }),
   me: () => http<Me>("/me"),
+  setLanguage: (language: Language | null) =>
+    http<Me>("/me", { method: "PATCH", body: JSON.stringify({ language }) }),
   entities: () => http<Entity[]>("/entities"),
   latest: (id: string) =>
     http<Position | null>(`/devices/${id}/positions/latest`),
@@ -422,4 +433,6 @@ export type PublicShare = {
   positions: { time_id: string; lon: number; lat: number }[];
   places: PublicPlace[];
   overnight_spots: PublicSpot[];
+  /** The link's, else the owner's language; null: the viewer's browser decides. */
+  language: Language | null;
 };

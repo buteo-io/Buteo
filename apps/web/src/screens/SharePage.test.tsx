@@ -69,6 +69,7 @@ const share = (over: Partial<PublicShare> = {}): PublicShare => ({
       media: [],
     },
   ],
+  language: null,
   ...over,
 });
 
@@ -124,6 +125,15 @@ const thumbs = (el: HTMLElement) =>
   [...el.querySelectorAll(".ph img")].map((i) => i.getAttribute("src"));
 
 describe("public Share link page", () => {
+  it("shows the link's language without changing the viewer's own", async () => {
+    data = share({ language: "de" });
+    await showPublic();
+    expect(screen.getByText("Tag für Tag")).toBeVisible();
+    expect(document.documentElement.lang).toBe("de");
+    expect(i18n.language).toBe("en");
+    expect(localStorage.getItem("i18nextLng")).toBe("en");
+  });
+
   it("renders without a session and asks no owner endpoint", async () => {
     await showPublic();
     expect(screen.getByRole("heading", { name: "Norway" })).toBeVisible();

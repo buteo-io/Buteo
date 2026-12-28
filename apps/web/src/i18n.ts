@@ -10,18 +10,29 @@ i18n.on("languageChanged", (lng) => {
   document.documentElement.lang = i18n.resolvedLanguage ?? lng;
 });
 
+const options = {
+  resources: { en: { translation: en }, de: { translation: de } },
+  fallbackLng: "en",
+  interpolation: { escapeValue: false },
+};
+
 // Same detection and storage key as the old UI, so saved choices carry over.
 i18n
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
-    resources: { en: { translation: en }, de: { translation: de } },
-    fallbackLng: "en",
-    interpolation: { escapeValue: false },
+    ...options,
     detection: {
       order: ["localStorage", "navigator"],
       caches: ["localStorage"],
     },
   });
+
+/** A separate instance fixed to `lng`: no detection, nothing saved, `i18n` untouched. */
+export function fixedI18n(lng: string) {
+  const inst = i18n.createInstance();
+  void inst.init({ ...options, lng });
+  return inst;
+}
 
 export default i18n;

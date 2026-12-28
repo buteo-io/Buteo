@@ -72,6 +72,7 @@ export function ShareEdit({
       blur_meters: 2000,
       is_active: true,
       include_all: true,
+      language: null,
       place_ids: places.map((p) => p.id),
       overnight_spot_ids: spots.map((s) => s.id),
       ...draft,
@@ -109,6 +110,7 @@ export function ShareEdit({
       blur_meters: f.blur_meters,
       is_active: f.is_active,
       include_all: f.include_all,
+      language: f.language,
       place_ids:
         f.pm === "all"
           ? places.map((p) => p.id)
@@ -199,6 +201,26 @@ export function ShareEdit({
           onChange={(e) => set({ description: e.target.value })}
         />
       </label>
+      <div className="field">
+        <span>{t("shareEdit.language")}</span>
+        <div className="seg">
+          {(
+            [
+              [null, t("shareEdit.languageAccount")],
+              ["en", "English"],
+              ["de", "Deutsch"],
+            ] as const
+          ).map(([v, label]) => (
+            <button
+              key={label}
+              className={f.language === v ? "on" : ""}
+              onClick={() => set({ language: v })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
       <label className="field">
         <span>{t("shareEdit.delay")}</span>
         <input

@@ -8,8 +8,9 @@ import {
   useMemo,
   useState,
 } from "react";
-import { useTranslation } from "react-i18next";
+import { I18nextProvider, useTranslation } from "react-i18next";
 import { api, PublicShare } from "../api";
+import { fixedI18n } from "../i18n";
 import { Ridge, ScreenPhotos } from "../components/bits";
 import { Icon } from "../components/Icon";
 import { MapView } from "../components/MapView";
@@ -48,6 +49,9 @@ export function SharePublic({ token }: { token: string }) {
       );
   }, [token, t]);
   useEffect(load, [load]);
+  useEffect(() => {
+    if (data?.language) document.documentElement.lang = data.language;
+  }, [data?.language]);
 
   const unlock = async (e: FormEvent) => {
     e.preventDefault();
@@ -150,17 +154,22 @@ export function SharePreview({
   );
 }
 
-function SharePage({
-  data,
-  urls,
-  banner,
-  children,
-}: {
+type PageProps = {
   data: PublicShare | null;
   urls: Urls;
   banner?: ReactNode;
   children?: ReactNode;
-}) {
+};
+
+/** In the link's language if it has one, without touching the viewer's own choice. */
+function SharePage(props: PageProps) {
+  const lng = props.data?.language;
+  const fixed = useMemo(() => (lng ? fixedI18n(lng) : null), [lng]);
+  const page = <SharePageBody {...props} />;
+  return fixed ? <I18nextProvider i18n={fixed}>{page}</I18nextProvider> : page;
+}
+
+function SharePageBody({ data, urls, banner, children }: PageProps) {
   const { t, i18n } = useTranslation();
   const [mapOn, setMapOn] = useState(true);
   // When the page loaded: the delay counts from here.

@@ -1,4 +1,6 @@
 import { useTranslation } from "react-i18next";
+import { Language } from "../api";
+import { useAuth } from "../auth";
 import { useData } from "../data";
 import { useUi } from "../ui";
 import { ApiNotReady } from "../components/ApiNotReady";
@@ -10,7 +12,8 @@ import { useSignOut } from "./Me";
 export function Settings() {
   const { t, i18n } = useTranslation();
   const { me } = useData();
-  const { theme, setTheme } = useUi();
+  const { theme, setTheme, fail } = useUi();
+  const { setLanguage } = useAuth();
   const signOut = useSignOut();
   const lang = i18n.language.startsWith("de") ? "de" : "en";
   return (
@@ -20,14 +23,16 @@ export function Settings() {
       <div className="field">
         <span>{t("settings.language")}</span>
         <div className="seg">
-          {[
-            ["en", "English"],
-            ["de", "Deutsch"],
-          ].map(([v, label]) => (
+          {(
+            [
+              ["en", "English"],
+              ["de", "Deutsch"],
+            ] as [Language, string][]
+          ).map(([v, label]) => (
             <button
               key={v}
               className={lang === v ? "on" : ""}
-              onClick={() => void i18n.changeLanguage(v)}
+              onClick={() => setLanguage(v).catch(fail)}
             >
               {label}
             </button>
