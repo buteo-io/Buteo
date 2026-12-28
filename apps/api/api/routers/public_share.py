@@ -130,7 +130,7 @@ async def preview(db: AsyncSession, link: ShareLink) -> ShareView:
 # --- loading + shaping a view ------------------------------------------------
 
 
-async def media(db: AsyncSession, view: ShareView, media_id: PrefixUUID) -> tuple[Media, MediaOwner] | None:
+async def load_media(db: AsyncSession, view: ShareView, media_id: PrefixUUID) -> tuple[Media, MediaOwner] | None:
     """Media row + owner if ``view`` may serve it, else ``None``."""
     link = view.link
     # With include_all the selection join would miss new Places: scope to the owner, can_serve checks the Trip.
@@ -263,7 +263,7 @@ async def get_public_share(
 
 async def _shared_media(db: AsyncSession, token: str, media_id: PrefixUUID, request: Request):
     """Media row + owner if the share link may serve it, else 404."""
-    found = await media(db, await resolve(db, token, request), media_id)
+    found = await load_media(db, await resolve(db, token, request), media_id)
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Media not found")
     return found

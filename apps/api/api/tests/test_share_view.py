@@ -113,8 +113,8 @@ async def test_spot_after_delay_cutoff_is_hidden_and_not_servable(account: Accou
         assert [o.name for o in await public_share.spots(s, view)] == ["old"]
         assert not view.can_serve(ctx["spots"]["recent"])
         assert view.can_serve(ctx["spots"]["old"])
-        assert await public_share.media(s, view, ctx["media"]["spot:recent"]) is None
-        assert await public_share.media(s, view, ctx["media"]["spot:old"]) is not None
+        assert await public_share.load_media(s, view, ctx["media"]["spot:recent"]) is None
+        assert await public_share.load_media(s, view, ctx["media"]["spot:old"]) is not None
         # positions inside the delay are cut too
         assert len(await public_share.positions(s, view)) == 1
 
@@ -129,9 +129,9 @@ async def test_unselected_place_or_spot_never_leaks(account: Account):
         assert {o.name for o in await public_share.spots(s, view)} == {"old", "recent"}
         assert not view.can_serve(ctx["places"]["unsel"])
         assert not view.can_serve(ctx["spots"]["unsel"])
-        assert await public_share.media(s, view, ctx["media"]["place:unsel"]) is None
-        assert await public_share.media(s, view, ctx["media"]["spot:unsel"]) is None
-        assert await public_share.media(s, view, ctx["media"]["place:sel"]) is not None
+        assert await public_share.load_media(s, view, ctx["media"]["place:unsel"]) is None
+        assert await public_share.load_media(s, view, ctx["media"]["spot:unsel"]) is None
+        assert await public_share.load_media(s, view, ctx["media"]["place:sel"]) is not None
 
 
 def _snap(coord: float, meters: int, lat: float | None = None) -> float:
