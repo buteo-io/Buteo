@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../lib/format";
 
 type Options<T> = {
-  /** Data before the first load, and while `key` is null. */
+  /** Data before the first load, and after `key` changes unless `keep`. */
   initial: T;
   onError?: (msg: string) => void;
-  /** Keep the previous key's data while the new key loads (default: reset to `initial`). */
+  /** Keep the previous key's data while the new key loads, or while the key
+   *  is null (default: reset to `initial`). */
   keep?: boolean;
 };
 
@@ -31,7 +32,6 @@ export function useResource<T>(
     const reqId = ++req.current;
     const { key, fetcher } = latest.current;
     if (key === null) {
-      setData(empty);
       setLoading(false);
       return;
     }
@@ -44,7 +44,7 @@ export function useResource<T>(
     } finally {
       if (reqId === req.current) setLoading(false);
     }
-  }, [empty]);
+  }, []);
 
   useEffect(() => {
     if (!keep) setData(empty);

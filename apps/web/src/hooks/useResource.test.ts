@@ -54,6 +54,18 @@ describe("useResource", () => {
     expect(result.current.loading).toBe(true);
   });
 
+  it("keeps the data while the key is null with keep", async () => {
+    const fetcher = vi.fn().mockResolvedValue("a");
+    const { result, rerender } = renderHook(
+      ({ k }) => useResource(k, fetcher, { initial: "", keep: true }),
+      { initialProps: { k: "a" as string | null } },
+    );
+    await waitFor(() => expect(result.current.data).toBe("a"));
+    rerender({ k: null });
+    expect(result.current.data).toBe("a");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores an older response that lands after a newer one", async () => {
     const old = deferred<string>();
     const fetcher = vi

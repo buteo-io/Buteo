@@ -70,10 +70,14 @@ export function DataProvider({
   const { fail } = useUi();
   const trips = useTrips(fail);
   const places = usePlaces(fail);
-  const shareLinks = useShareLinks(fail);
+  const [tokens, setTokens] = useState<Record<string, string>>({});
+  const rememberToken = useCallback(
+    (id: string, token: string) => setTokens((t) => ({ ...t, [id]: token })),
+    [],
+  );
+  const shareLinks = useShareLinks(rememberToken, fail);
   const [devices, setDevices] = useState<Device[]>([]);
   const [deviceId, setDeviceId] = useState<string | null>(null);
-  const [tokens, setTokens] = useState<Record<string, string>>({});
   const [map, setMapState] = useState<MapState>({
     mode: "all",
     tripId: null,
@@ -92,10 +96,6 @@ export function DataProvider({
       .catch(fail);
   }, [fail]);
 
-  const rememberToken = useCallback(
-    (id: string, token: string) => setTokens((t) => ({ ...t, [id]: token })),
-    [],
-  );
   const setMap = useCallback(
     (patch: Partial<MapState>) => setMapState((m) => ({ ...m, ...patch })),
     [],

@@ -12,6 +12,7 @@ import {
 } from "../data";
 import { useUi } from "../ui";
 import { useHistory } from "../hooks/useHistory";
+import { useAllOvernightSpots } from "../hooks/useOvernightSpots";
 import { BackButton } from "../components/nav";
 import { PhotoStrip } from "../components/photos";
 import { BottomSheet, Snap, snapHeights } from "../components/BottomSheet";
@@ -80,7 +81,6 @@ export function MapTab() {
   const [insets, setInsets] = useState(() => snapHeights(700));
   // Last fix per device id.
   const [fixes, setFixes] = useState<Record<string, Position | null>>({});
-  const [allSpots, setAllSpots] = useState<OvernightSpot[]>([]);
   const [focus, setFocus] = useState<{ tripId: string; n: number } | null>(
     null,
   );
@@ -111,24 +111,13 @@ export function MapTab() {
       : null;
   const fromIso = new Date(map.range.from).toISOString();
   const toIso = new Date(map.range.to).toISOString();
-  const history = useHistory(device?.id ?? null, fromIso, toIso, fail);
-
-  useEffect(() => {
-    if (map.mode === "history") void history.reload();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map.mode, history.reload]);
-
-  useEffect(() => {
-    if (!overview) return;
-    let live = true;
-    api
-      .overnightSpots()
-      .then((s) => live && setAllSpots(s))
-      .catch(fail);
-    return () => {
-      live = false;
-    };
-  }, [overview, fail]);
+  const history = useHistory(
+    map.mode === "history" ? (device?.id ?? null) : null,
+    fromIso,
+    toIso,
+    fail,
+  );
+  const allSpots = useAllOvernightSpots(fail, overview);
 
   // Live follows one device, the overview shows all of them.
   const watched = useMemo(
