@@ -40,6 +40,23 @@ describe("useResource", () => {
     expect(seen[0]).toBe(true);
   });
 
+  it("is loading from the first render after the key changes", async () => {
+    const fetcher = vi.fn().mockResolvedValue(1);
+    const seen: [string, boolean][] = [];
+    const { rerender, result } = renderHook(
+      ({ k }) => {
+        const r = useResource(k, fetcher, { initial: 0 });
+        seen.push([k, r.loading]);
+        return r;
+      },
+      { initialProps: { k: "a" } },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    fetcher.mockReturnValue(new Promise(() => {}));
+    rerender({ k: "b" });
+    expect(seen.find(([k]) => k === "b")?.[1]).toBe(true);
+  });
+
   it("refetches when the key changes and resets in between", async () => {
     const fetcher = vi.fn((k: string) => Promise.resolve(k));
     const { result, rerender } = renderHook(
