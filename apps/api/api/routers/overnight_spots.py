@@ -197,30 +197,6 @@ async def update_overnight_spot(
     return _out(spot, trip_public_id, media)
 
 
-@router.get(
-    "/overnight-spots/{spot_id}/media",
-    response_model=list[MediaOut],
-)
-async def list_overnight_spot_media(
-    spot_id: PrefixUUID,
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """List all media for an overnight spot."""
-    spot, _ = await own_overnight_spot(db, user, spot_id)
-    rows = (
-        await db.scalars(
-            select(OvernightSpotMedia)
-            .where(
-                OvernightSpotMedia.overnight_spot_id == spot.id,
-                OvernightSpotMedia.user_id == user.id,
-            )
-            .order_by(*media_order(OvernightSpotMedia)),
-        )
-    ).all()
-    return [media_out(m) for m in rows]
-
-
 @router.post("/overnight-spots/{spot_id}/media", response_model=MediaOut)
 @limiter.limit("60/minute;600/hour")  # same as place media
 async def upload_overnight_spot_media(

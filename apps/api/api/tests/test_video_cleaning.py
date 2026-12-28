@@ -17,7 +17,7 @@ import httpx
 import pytest
 from tracker_core.store.models import PlaceMedia
 
-from .conftest import Account
+from .conftest import Account, place_media
 from .test_media_cleaning import _place, _row, _upload, account, data_dir  # noqa: F401
 
 pytestmark = pytest.mark.asyncio
@@ -126,7 +126,7 @@ async def test_unreadable_video_is_rejected_and_nothing_is_stored(
     broken = b"\x00\x00\x00\x14ftypqt  " + b"\x00" * 64
     r = await authed.post(f"/places/{pid}/media", files={"file": ("a.mov", broken, "video/quicktime")})
     assert r.status_code == 400, r.text
-    assert (await authed.get(f"/places/{pid}/media")).json() == []
+    assert await place_media(authed, pid) == []
     assert _stored_files(data_dir) == []
 
 
@@ -141,5 +141,5 @@ async def test_video_upload_without_ffmpeg_fails_clearly_and_stores_nothing(
     r = await authed.post(f"/places/{pid}/media", files={"file": ("a.mov", MOV, "video/quicktime")})
     assert r.status_code == 503, r.text
     assert "ffmpeg" in r.json()["detail"]
-    assert (await authed.get(f"/places/{pid}/media")).json() == []
+    assert await place_media(authed, pid) == []
     assert _stored_files(data_dir) == []

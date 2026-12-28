@@ -197,24 +197,6 @@ async def delete_place(
     logger.info("place_delete", extra={"user_id": user.id, "place_id": str(place_id)})
 
 
-@router.get("/places/{place_id}/media", response_model=list[MediaOut])
-async def list_place_media(
-    place_id: PrefixUUID,
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """List all media for a place."""
-    p = await own_place(db, user, place_id)
-    rows = (
-        await db.scalars(
-            select(PlaceMedia)
-            .where(PlaceMedia.place_id == p.id, PlaceMedia.user_id == user.id)
-            .order_by(*media_order(PlaceMedia)),
-        )
-    ).all()
-    return [media_out(m) for m in rows]
-
-
 @router.post("/places/{place_id}/media", response_model=MediaOut)
 @limiter.limit("60/minute;600/hour")  # batch photo uploads from a trip
 async def upload_place_media(

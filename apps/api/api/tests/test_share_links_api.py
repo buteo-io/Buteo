@@ -43,11 +43,9 @@ async def _foreign_link_id(account: Account) -> str:
 
 def _calls(link_id: str) -> list[tuple[str, str, dict | None]]:
     return [
-        ("GET", f"/share-links/{link_id}", None),
         ("GET", f"/share-links/{link_id}/preview", None),
         ("PATCH", f"/share-links/{link_id}", {"description": "x"}),
         ("POST", f"/share-links/{link_id}/rotate", None),
-        ("POST", f"/share-links/{link_id}/revoke", None),
         ("DELETE", f"/share-links/{link_id}", None),
     ]
 
@@ -66,15 +64,19 @@ async def test_unknown_and_foreign_links(authed: httpx.AsyncClient, account: Acc
         assert (r.status_code, r.json()) == (403, {"detail": "Forbidden"}), (method, url)
 
 
+async def _listed(authed: httpx.AsyncClient, link_id: str) -> dict | None:
+    r = await authed.get("/share-links")
+    assert r.status_code == 200, r.text
+    return next((x for x in r.json() if x["id"] == link_id), None)
+
+
 @pytest.mark.asyncio
-async def test_get_patch_rotate_revoke_delete(authed: httpx.AsyncClient, account: Account):
+async def test_list_patch_rotate_deactivate_delete(authed: httpx.AsyncClient, account: Account):
     link = await _link(authed, account)
     url = f"/share-links/{link['id']}"
     expected = {k: v for k, v in link.items() if k != "token"}
 
-    r = await authed.get(url)
-    assert r.status_code == 200, r.text
-    assert r.json() == expected
+    assert await _listed(authed, link["id"]) == expected
 
     r = await authed.patch(url, json={"description": "new"})
     assert r.status_code == 200, r.text
@@ -92,14 +94,13 @@ async def test_get_patch_rotate_revoke_delete(authed: httpx.AsyncClient, account
     assert (await authed.get(f"/share/{link['token']}")).status_code == 404
     assert (await authed.get(f"/share/{rotated['token']}")).status_code == 200
 
-    r = await authed.post(f"{url}/revoke")
-    assert r.status_code == 204
-    assert (await authed.get(url)).json()["is_active"] is False
-    assert (await authed.post(f"{url}/revoke")).status_code == 204
+    r = await authed.patch(url, json={"is_active": False})
+    assert r.status_code == 200, r.text
+    assert (await _listed(authed, link["id"]))["is_active"] is False
 
     r = await authed.delete(url)
     assert r.status_code == 204
-    assert (await authed.get(url)).status_code == 404
+    assert await _listed(authed, link["id"]) is None
 
 
 @pytest.mark.asyncio

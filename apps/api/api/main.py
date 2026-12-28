@@ -31,7 +31,6 @@ from .limiter import limiter
 from .routers import (
     analytics,
     auth,
-    devices,
     entities,
     media,
     overnight_spots,
@@ -140,7 +139,6 @@ def create_app() -> FastAPI:
         return response
 
     app.include_router(auth.router, tags=["auth"])
-    app.include_router(devices.router, tags=["devices"])
     app.include_router(entities.router, tags=["entities"])
     app.include_router(positions.router, tags=["positions"])
     app.include_router(places.router, tags=["places"])
