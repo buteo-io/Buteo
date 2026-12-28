@@ -533,7 +533,6 @@
     "cli": "Until then, the server admin registers devices on the command line:"
   },
   "me": {
-    "title": "You",
     "you": "You",
     "devices": "What records your trips",
     "plugins": "Plugins",

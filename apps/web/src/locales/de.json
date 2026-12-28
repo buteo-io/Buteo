@@ -533,7 +533,6 @@
     "cli": "Bis dahin registriert der Server-Admin Geräte auf der Kommandozeile:"
   },
   "me": {
-    "title": "Du",
     "you": "Du",
     "devices": "Was deine Reisen aufzeichnet",
     "plugins": "Plugins",
