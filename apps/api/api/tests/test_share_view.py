@@ -1,4 +1,4 @@
-"""Unit tests for api.share_view (no HTTP)."""
+"""Share page loading (api.routers.public_share) against a real tenant DB, without HTTP."""
 
 from __future__ import annotations
 
@@ -6,8 +6,9 @@ import math
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from api import share_view
+from api import share_unlock, share_view
 from api.deps import get_share_db
+from api.routers import public_share
 from fastapi import HTTPException, Request, Response
 from sqlalchemy import select
 from tracker_core.store.identity_db import IdentitySessionLocal
@@ -21,7 +22,13 @@ from tracker_core.store.models import (
     Trip,
     User,
 )
-from tracker_core.store.security import hash_password, hash_share_token, share_token_tenant
+from tracker_core.store.security import (
+    ShareLinkNotFound,
+    hash_password,
+    hash_share_token,
+    issue_token,
+    share_token_tenant,
+)
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 from tracker_core.timeutil import as_utc, solar_date
 
@@ -101,30 +108,30 @@ async def _seed(s, account: Account, **link_kw) -> dict:
 async def test_spot_after_delay_cutoff_is_hidden_and_not_servable(account: Account):
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         ctx = await _seed(s, account)
-        view = await share_view.resolve(s, TOKEN, _request())
+        view = await public_share.resolve(s, TOKEN, _request())
 
-        assert [o.name for o in await view.spots()] == ["old"]
+        assert [o.name for o in await public_share.spots(s, view)] == ["old"]
         assert not view.can_serve(ctx["spots"]["recent"])
         assert view.can_serve(ctx["spots"]["old"])
-        assert await view.media(ctx["media"]["spot:recent"]) is None
-        assert await view.media(ctx["media"]["spot:old"]) is not None
+        assert await public_share.load_media(s, view, ctx["media"]["spot:recent"]) is None
+        assert await public_share.load_media(s, view, ctx["media"]["spot:old"]) is not None
         # positions inside the delay are cut too
-        assert len(await view.positions()) == 1
+        assert len(await public_share.positions(s, view)) == 1
 
 
 @pytest.mark.asyncio
 async def test_unselected_place_or_spot_never_leaks(account: Account):
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         ctx = await _seed(s, account, delay_hours=0)
-        view = await share_view.resolve(s, TOKEN, _request())
+        view = await public_share.resolve(s, TOKEN, _request())
 
-        assert [p.name for p in await view.places()] == ["sel"]
-        assert {o.name for o in await view.spots()} == {"old", "recent"}
+        assert [p.name for p in await public_share.places(s, view)] == ["sel"]
+        assert {o.name for o in await public_share.spots(s, view)} == {"old", "recent"}
         assert not view.can_serve(ctx["places"]["unsel"])
         assert not view.can_serve(ctx["spots"]["unsel"])
-        assert await view.media(ctx["media"]["place:unsel"]) is None
-        assert await view.media(ctx["media"]["spot:unsel"]) is None
-        assert await view.media(ctx["media"]["place:sel"]) is not None
+        assert await public_share.load_media(s, view, ctx["media"]["place:unsel"]) is None
+        assert await public_share.load_media(s, view, ctx["media"]["spot:unsel"]) is None
+        assert await public_share.load_media(s, view, ctx["media"]["place:sel"]) is not None
 
 
 def _snap(coord: float, meters: int, lat: float | None = None) -> float:
@@ -138,11 +145,11 @@ async def test_every_coordinate_blurred_iff_blur_on(account: Account, blur: int)
     raw = {"pos": (13.40123, 52.52037), "sel": (10.12345, 47.12345), "old": (11.12345, 48.12345)}
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         await _seed(s, account, blur_meters=blur)
-        view = await share_view.resolve(s, TOKEN, _request())
+        view = await public_share.resolve(s, TOKEN, _request())
         got = {
-            "pos": [(p.lon, p.lat) for p in await view.positions()],
-            "sel": [(p.lon, p.lat) for p in await view.places()],
-            "old": [(o.lon, o.lat) for o in await view.spots()],
+            "pos": [(p.lon, p.lat) for p in await public_share.positions(s, view)],
+            "sel": [(p.lon, p.lat) for p in await public_share.places(s, view)],
+            "old": [(o.lon, o.lat) for o in await public_share.spots(s, view)],
         }
     for key, (lon, lat) in raw.items():
         expected = (lon, lat) if blur == 0 else (_snap(lon, blur, lat=lat), _snap(lat, blur))
@@ -155,29 +162,29 @@ async def test_every_coordinate_blurred_iff_blur_on(account: Account, blur: int)
 async def test_password_gate(account: Account):
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         await _seed(s, account, password_hash=hash_password("pw"))
-        link = await share_view.lookup(s, TOKEN)
+        link = await public_share.lookup(s, TOKEN)
 
         with pytest.raises(HTTPException) as e:
-            await share_view.resolve(s, TOKEN, _request())
+            await public_share.resolve(s, TOKEN, _request())
         assert (e.value.status_code, e.value.detail) == (401, "PASSWORD_REQUIRED")
 
         with pytest.raises(HTTPException) as e:
-            share_view.unlock(link, "wrong", Response())
+            share_unlock.unlock(link, "wrong", Response())
         assert (e.value.status_code, e.value.detail) == (401, "Incorrect password")
 
         resp = Response()
-        share_view.unlock(link, "pw", resp)
+        share_unlock.unlock(link, "pw", resp)
         name, value = resp.headers["set-cookie"].split(";", 1)[0].split("=", 1)
         assert name == f"share_unlock_{link.public_id}"
-        assert await share_view.resolve(s, TOKEN, _request({name: value}))
+        assert await public_share.resolve(s, TOKEN, _request({name: value}))
 
         forged = value.split(":")[0] + ":" + "0" * 64
         with pytest.raises(HTTPException):
-            await share_view.resolve(s, TOKEN, _request({name: forged}))
+            await public_share.resolve(s, TOKEN, _request({name: forged}))
 
         link.password_hash = hash_password("new")  # owner changes password: old cookie is void
         with pytest.raises(HTTPException) as e:
-            await share_view.resolve(s, TOKEN, _request({name: value}))
+            await public_share.resolve(s, TOKEN, _request({name: value}))
         assert e.value.detail == "PASSWORD_REQUIRED"
 
 
@@ -186,10 +193,10 @@ async def test_password_gate(account: Account):
 async def test_inactive_or_unknown_link_404(account: Account, token: str):
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         await _seed(s, account, is_active=False)
-        for call in (share_view.lookup(s, token), share_view.resolve(s, token, _request())):
-            with pytest.raises(HTTPException) as e:
+        for call in (public_share.lookup(s, token), public_share.resolve(s, token, _request())):
+            with pytest.raises(ShareLinkNotFound) as e:
                 await call
-            assert (e.value.status_code, e.value.detail) == (404, "Share link not found or inactive")
+            assert str(e.value) == "Share link not found or inactive"
 
 
 @pytest.mark.asyncio
@@ -198,10 +205,10 @@ async def test_past_share_end_clamps_window(account: Account):
     share_end = datetime.now(UTC) - timedelta(days=8)
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         await _seed(s, account, delay_hours=0, share_started_at=share_end - timedelta(days=1), share_ended_at=share_end)
-        view = await share_view.resolve(s, TOKEN, _request())
+        view = await public_share.resolve(s, TOKEN, _request())
         assert view.end == share_end.replace(tzinfo=view.end.tzinfo)
-        assert await view.positions() == []
-        assert await view.spots() == []
+        assert await public_share.positions(s, view) == []
+        assert await public_share.spots(s, view) == []
 
 
 @pytest.mark.parametrize(
@@ -210,6 +217,12 @@ async def test_past_share_end_clamps_window(account: Account):
 )
 def test_share_token_tenant(token: str, tenant: str | None):
     assert share_token_tenant(token) == tenant
+
+
+def test_issue_token_round_trips_tenant():
+    a, b = issue_token("tntabc"), issue_token("tntabc")
+    assert share_token_tenant(a) == share_token_tenant(b) == "tntabc"
+    assert a != b
 
 
 @pytest.mark.asyncio
@@ -230,9 +243,9 @@ async def test_share_db_routes_token_to_its_tenant(account: Account):
 @pytest.mark.parametrize("token", ["nounderscore", "tntunknown_secret"])
 async def test_share_db_rejects_malformed_or_unknown_tenant(token: str):
     async with IdentitySessionLocal() as id_s:
-        with pytest.raises(HTTPException) as e:
+        with pytest.raises(ShareLinkNotFound) as e:
             await anext(get_share_db(token, id_s))
-    assert (e.value.status_code, e.value.detail) == (404, "Share link not found or inactive")
+    assert str(e.value) == "Share link not found or inactive"
 
 
 @pytest.mark.asyncio
@@ -249,21 +262,21 @@ async def test_media_day_order_and_delay_fields(account: Account):
         s.add_all([night, morning])
         await s.commit()
 
-        view = await share_view.resolve(s, TOKEN, _request())
-        [out] = await view.places()
+        view = await public_share.resolve(s, TOKEN, _request())
+        [out] = await public_share.places(s, view)
         assert [(m.id, m.taken_on) for m in out.media] == [
             (morning.public_id, date(2026, 1, 2)),
             (night.public_id, date(2026, 1, 2)),
             (uploaded.public_id, date(2026, 1, 3)),
         ]
-        [spot_out] = await view.spots()
+        [spot_out] = await public_share.spots(s, view)
         spot = ctx["spots"]["old"]
         spot_media = await s.scalar(select(OvernightSpotMedia).where(OvernightSpotMedia.overnight_spot_id == spot.id))
         assert [m.taken_on for m in spot_out.media] == [
             solar_date(spot_media.created_at - share_view.DAY_START, spot.lon)
         ]
 
-        page = await view.out()
+        page = await public_share.page(s, view)
         # ended_at is the clamped window end: the delay cutoff for an ongoing Trip
         cutoff = datetime.now(UTC) - timedelta(hours=72)
         assert (page.delay_hours, page.ended_at, page.ongoing) == (72, as_utc(view.end), True)
@@ -293,5 +306,5 @@ async def test_ongoing_flag(account: Account, trip_ended_ago, share_ended_ago, o
             await s.commit()
             s.expire_all()  # reload ended_at as stored, like a fresh request
         link = await s.scalar(select(ShareLink))
-        for view in (await share_view.resolve(s, TOKEN, _request()), await share_view.preview(s, link)):
-            assert (await view.out()).ongoing is ongoing
+        for view in (await public_share.resolve(s, TOKEN, _request()), await public_share.preview(s, link)):
+            assert (await public_share.page(s, view)).ongoing is ongoing

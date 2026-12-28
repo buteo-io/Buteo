@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import secrets
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -21,13 +20,13 @@ from tracker_core.store.models import (
     User,
     place_trips,
 )
-from tracker_core.store.security import hash_password, hash_share_token
+from tracker_core.store.security import hash_password, hash_share_token, issue_token
 
-from .. import share_view
 from ..deps import current_user, get_current_tenant_id, get_db, require_feature
 from ..ownership import own_share_link, own_trip
 from ..schemas import Language, UTCModel
-from ..share_view import PublicShareOut
+from . import public_share
+from .public_share import PublicShareOut
 
 logger = logging.getLogger(__name__)
 
@@ -295,7 +294,7 @@ async def create_share_link(
     """Create new share link for a trip."""
     trip, _ = await own_trip(db, user, data.trip_id)
     await _ensure_unique_name(db, user, data.name)
-    token = f"{tenant_id}_{secrets.token_urlsafe(32)}"
+    token = issue_token(tenant_id)
 
     link = ShareLink(
         user_id=user.id,
@@ -342,8 +341,8 @@ async def preview_share_link(
     db: AsyncSession = Depends(get_db),
 ) -> PublicShareOut:
     """What the public page of this link shows right now. Owner only; ignores password and active state."""
-    view = await share_view.preview(db, await own_share_link(db, user, link_id))
-    return await view.out()
+    view = await public_share.preview(db, await own_share_link(db, user, link_id))
+    return await public_share.page(db, view)
 
 
 @router.patch("/share-links/{link_id}", response_model=ShareLinkOut)
@@ -374,7 +373,7 @@ async def rotate_share_link(
 ) -> ShareLinkSecretOut:
     """Rotate share token and return new clear-text token once."""
     link = await own_share_link(db, user, link_id)
-    token = f"{tenant_id}_{secrets.token_urlsafe(32)}"
+    token = issue_token(tenant_id)
     link.token = hash_share_token(token)
     link.updated_at = datetime.now(UTC)
     await db.commit()
