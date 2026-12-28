@@ -16,10 +16,10 @@ import { pluginRegistry } from "../plugins/registry";
 
 // Licensing: the OSM and GeoNames attributions must stay visible; switch tile
 // providers before heavy traffic.
-const OSM_ATTRIBUTION =
-  '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
-const GEONAMES_ATTRIBUTION =
-  'Town names © <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>)';
+const OSM_LINK =
+  '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>';
+const GEONAMES_LINK =
+  '<a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>)';
 
 const STYLE = {
   version: 8,
@@ -28,7 +28,6 @@ const STYLE = {
       type: "raster",
       tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
       tileSize: 256,
-      attribution: OSM_ATTRIBUTION,
     },
   },
   layers: [{ id: "osm", type: "raster", source: "osm" }],
@@ -285,6 +284,9 @@ export function MapView(props: Props) {
         "CooperativeGesturesHandler.MobileHelpText": t("stepmap.twoFingers"),
         "NavigationControl.ZoomIn": t("stepmap.zoomIn"),
         "NavigationControl.ZoomOut": t("stepmap.zoomOut"),
+        "CooperativeGesturesHandler.WindowsHelpText": t("stepmap.ctrlScroll"),
+        "CooperativeGesturesHandler.MacHelpText": t("stepmap.cmdScroll"),
+        "AttributionControl.ToggleAttribution": t("stepmap.attribution"),
       },
     });
     if (props.inline) {
@@ -304,7 +306,10 @@ export function MapView(props: Props) {
     map.addControl(
       new maplibregl.AttributionControl({
         compact: true,
-        customAttribution: [OSM_ATTRIBUTION, GEONAMES_ATTRIBUTION],
+        customAttribution: [
+          t("stepmap.osmCredit", { osm: OSM_LINK }),
+          t("stepmap.townCredit", { geonames: GEONAMES_LINK }),
+        ],
       }),
       "top-left",
     );
