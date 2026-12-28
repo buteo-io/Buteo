@@ -1168,6 +1168,117 @@ button:active,
   color: var(--bg);
 }
 
+/* Trip picker */
+.tpick {
+  display: grid;
+  gap: 12px;
+}
+.tp-sel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: var(--tap);
+  align-items: center;
+}
+.tp-sel .muted {
+  font-size: calc(var(--fs) * 0.8);
+}
+.tp-sel .chip,
+.chip.pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.tp-sel .chip .ic,
+.chip.pick .ic {
+  width: 18px;
+  height: 18px;
+}
+.tp-search {
+  position: relative;
+  display: block;
+}
+.tp-search .ic {
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text3);
+}
+.tp-search .inp {
+  padding-left: 54px;
+}
+.tp-list {
+  max-height: min(42dvh, 400px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-sm);
+  background: var(--bg2);
+}
+.tp-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.tp-row:last-child {
+  border-bottom: 0;
+}
+.tp-row .grow {
+  flex: 1;
+  min-width: 0;
+}
+.tp-row .grow b {
+  display: block;
+  font-weight: 600;
+  font-size: var(--fs);
+}
+.tp-row .grow span {
+  display: block;
+  font-size: calc(var(--fs) * 0.75);
+  color: var(--text2);
+}
+.tp-row .tick {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 2px solid var(--text3);
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: transparent;
+}
+.tpick.single .tp-row .tick {
+  border-radius: 50%;
+}
+.tp-row .tick .ic {
+  width: 16px;
+  height: 16px;
+  stroke-width: 3;
+}
+.tp-row.on {
+  background: var(--accent-soft);
+}
+.tp-row.on .tick {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.tp-row:active {
+  transform: none;
+}
+.tp-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.tp-empty {
+  padding: 18px;
+}
+
 /* segmented */
 .seg {
   display: flex;

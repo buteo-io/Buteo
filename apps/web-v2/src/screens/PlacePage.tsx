@@ -191,7 +191,15 @@ export function PlacePage({ id }: { id: string }) {
             </button>
           ))}
           {place.trip_ids.length === 0 && (
-            <span className="muted">{t("places.noTrips")}</span>
+            <span className="muted">
+              {t("places.noTrips")} ·{" "}
+              <button
+                className="link"
+                onClick={() => navigate(`/places/${id}/edit`)}
+              >
+                {t("places.addToTrip")}
+              </button>
+            </span>
           )}
         </div>
         <button className="btn danger" onClick={() => del(place)}>

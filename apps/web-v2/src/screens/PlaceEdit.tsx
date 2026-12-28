@@ -4,14 +4,13 @@ import { useTranslation } from "react-i18next";
 import { Place } from "../api";
 import { useData } from "../data";
 import { useUi } from "../ui";
-import { Check } from "../components/Flow";
 import { SubHeader } from "../components/bits";
+import { TripPicker } from "../components/TripPicker";
 import { CATEGORIES, catLook } from "../lib/look";
 import { back } from "../lib/router";
-import { tripRange } from "../lib/time";
 
 export function PlaceEdit({ id }: { id: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { places, trips } = useData();
   const { toast } = useUi();
   const place = places.data.find((p) => p.id === id);
@@ -101,23 +100,12 @@ export function PlaceEdit({ id }: { id: string }) {
       </label>
       <div className="field">
         <span>{t("placeEdit.trips")}</span>
-        <div className="group checklist">
-          {trips.data.map((x) => (
-            <Check
-              key={x.id}
-              on={f.trip_ids.includes(x.id)}
-              onClick={() =>
-                set({
-                  trip_ids: f.trip_ids.includes(x.id)
-                    ? f.trip_ids.filter((y) => y !== x.id)
-                    : [...f.trip_ids, x.id],
-                })
-              }
-              label={x.name}
-              sub={tripRange(x, i18n.language) ?? t("trip.ongoing")}
-            />
-          ))}
-        </div>
+        <TripPicker
+          multi
+          trips={trips.data}
+          selected={f.trip_ids}
+          onChange={(trip_ids) => set({ trip_ids })}
+        />
       </div>
     </section>
   );
