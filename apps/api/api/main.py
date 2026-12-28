@@ -26,6 +26,7 @@ from tracker_core.custom_logger import configure_logging
 from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.queries import TooManyPositions
 from tracker_core.store.identity_db import IdentitySessionLocal, init_identity_db
+from tracker_core.store.security import ShareLinkNotFound
 
 from .limiter import limiter
 from .routers import (
@@ -61,6 +62,10 @@ async def _too_many_positions(_request: Request, exc: TooManyPositions) -> JSONR
     return JSONResponse(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, content={"detail": str(exc)})
 
 
+async def _share_link_not_found(_request: Request, exc: ShareLinkNotFound) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(exc)})
+
+
 def create_app() -> FastAPI:
     """Build and configure the FastAPI application.
 
@@ -84,6 +89,7 @@ def create_app() -> FastAPI:
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
     app.add_exception_handler(TooManyPositions, _too_many_positions)
+    app.add_exception_handler(ShareLinkNotFound, _share_link_not_found)
 
     app.add_middleware(
         CORSMiddleware,

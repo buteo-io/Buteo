@@ -144,6 +144,13 @@ def hash_share_token(token: str) -> str:
     return hashlib.sha256(f"{pepper}:{token}".encode()).hexdigest()
 
 
+class ShareLinkNotFound(LookupError):
+    """No active Share link for a token: malformed, unknown tenant, unknown secret or inactive link."""
+
+    def __init__(self) -> None:
+        super().__init__("Share link not found or inactive")
+
+
 def share_token_tenant(token: str) -> str | None:
     """Return the tenant id of a share token, or ``None`` if malformed.
 

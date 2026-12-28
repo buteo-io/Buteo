@@ -11,10 +11,8 @@ from tracker_core.features import Feature
 from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.identity_db import Tenant, get_identity_session
 from tracker_core.store.models import User
-from tracker_core.store.security import TokenClaims, parse_token, share_token_tenant
+from tracker_core.store.security import ShareLinkNotFound, TokenClaims, parse_token, share_token_tenant
 from tracker_core.store.tenant_db_manager import tenant_db_manager
-
-from .share_view import LINK_NOT_FOUND
 
 _COOKIE_NAME = AppConfig.auth_cookie_name
 
@@ -58,7 +56,7 @@ async def get_share_db(
         select(Tenant.id).where(Tenant.tenant_id == tenant_id, Tenant.is_active.is_(True)),
     )
     if not known:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, LINK_NOT_FOUND)
+        raise ShareLinkNotFound
     async with tenant_db_manager.get_tenant_session(tenant_id) as session:
         yield session
 

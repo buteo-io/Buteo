@@ -21,7 +21,13 @@ from tracker_core.store.models import (
     Trip,
     User,
 )
-from tracker_core.store.security import hash_password, hash_share_token, issue_token, share_token_tenant
+from tracker_core.store.security import (
+    ShareLinkNotFound,
+    hash_password,
+    hash_share_token,
+    issue_token,
+    share_token_tenant,
+)
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 from tracker_core.timeutil import as_utc, solar_date
 
@@ -187,9 +193,9 @@ async def test_inactive_or_unknown_link_404(account: Account, token: str):
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         await _seed(s, account, is_active=False)
         for call in (share_view.lookup(s, token), share_view.resolve(s, token, _request())):
-            with pytest.raises(HTTPException) as e:
+            with pytest.raises(ShareLinkNotFound) as e:
                 await call
-            assert (e.value.status_code, e.value.detail) == (404, "Share link not found or inactive")
+            assert str(e.value) == "Share link not found or inactive"
 
 
 @pytest.mark.asyncio
@@ -236,9 +242,9 @@ async def test_share_db_routes_token_to_its_tenant(account: Account):
 @pytest.mark.parametrize("token", ["nounderscore", "tntunknown_secret"])
 async def test_share_db_rejects_malformed_or_unknown_tenant(token: str):
     async with IdentitySessionLocal() as id_s:
-        with pytest.raises(HTTPException) as e:
+        with pytest.raises(ShareLinkNotFound) as e:
             await anext(get_share_db(token, id_s))
-    assert (e.value.status_code, e.value.detail) == (404, "Share link not found or inactive")
+    assert str(e.value) == "Share link not found or inactive"
 
 
 @pytest.mark.asyncio

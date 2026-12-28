@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from fastapi import HTTPException, Request, status
+from fastapi import Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,7 +29,7 @@ from tracker_core.store.models import (
     Trip,
     User,
 )
-from tracker_core.store.security import hash_share_token
+from tracker_core.store.security import ShareLinkNotFound, hash_share_token
 from tracker_core.timeutil import DAY_START, align_tz, solar_date, trip_end
 
 from . import share_unlock
@@ -37,7 +37,6 @@ from .media_utils import Media, MediaOwner
 from .ownership import resolve_media_owner
 from .schemas import Language, UTCModel, media_order
 
-LINK_NOT_FOUND = "Share link not found or inactive"
 MAX_SHARE_POINTS = 20_000
 
 
@@ -159,10 +158,10 @@ async def _load(db: AsyncSession, *where) -> ShareLink | None:
 
 
 async def lookup(db: AsyncSession, token: str) -> ShareLink:
-    """Return the active link for ``token`` or raise 404. No password check."""
+    """Return the active link for ``token`` or raise :class:`ShareLinkNotFound`. No password check."""
     link = await _load(db, ShareLink.token == hash_share_token(token))
     if not link or not link.is_active:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, LINK_NOT_FOUND)
+        raise ShareLinkNotFound
     return link
 
 
