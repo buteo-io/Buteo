@@ -72,6 +72,8 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("1"))
     # bumped on logout / password reset to invalidate outstanding JWTs
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    # UI language ("en", "de"); null = not chosen, the browser decides. Share links default to it.
+    language: Mapped[str | None] = mapped_column(String(8), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -510,6 +512,9 @@ class ShareLink(Base):
 
     # Share every Place and Overnight spot of the Trip, including ones added later; the selections are kept but ignored.
     include_all: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("0"))
+
+    # Language of the public page; null = the owner's account language at view time.
+    language: Mapped[str | None] = mapped_column(String(8), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

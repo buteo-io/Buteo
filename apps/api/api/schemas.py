@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, model_validator
 from sqlalchemy import ColumnElement, func
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import OvernightSpotMedia, PlaceMedia
 from tracker_core.timeutil import as_utc
+
+# UI languages of the web app; keep in sync with apps/web/src/locales.
+Language = Literal["en", "de"]
 
 
 class UTCModel(BaseModel):
