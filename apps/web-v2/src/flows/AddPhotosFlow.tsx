@@ -71,7 +71,7 @@ function Checking({ d, next }: { d: D; next: (p: Partial<D>) => void }) {
 
 function Uploading({ d, next }: { d: D; next: (p: Partial<D>) => void }) {
   const { t, i18n } = useTranslation();
-  const { places } = useData();
+  const { places, trips } = useData();
   const files = useMemo(() => readyFiles(d), [d]);
   const [n, setN] = useState(0);
   useEffect(() => {
@@ -82,7 +82,8 @@ function Uploading({ d, next }: { d: D; next: (p: Partial<D>) => void }) {
       i18n.language,
       (k) => live && setN(k),
     ).then(async (result) => {
-      await places.reload();
+      // trips too: the Trip summary carries the photo count.
+      await Promise.all([places.reload(), trips.reload()]);
       if (live) next({ result });
     });
     return () => {

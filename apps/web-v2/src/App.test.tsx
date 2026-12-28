@@ -39,6 +39,13 @@ const trips: Trip[] = [
     description: "Fjords",
     started_at: hoursAgo(50),
     ended_at: null,
+    summary: {
+      distance_km: 120,
+      moving_s: 7200,
+      photos: 7,
+      overnight_spots: 1,
+      nights: 3,
+    },
   },
   {
     id: "t2",
@@ -363,5 +370,78 @@ describe("wizards", () => {
     await click(dialog().getByRole("button", { name: "Get started" }));
     await click(dialog().getByRole("button", { name: /A phone/ }));
     expect(dialog().getByText("API not ready yet.")).toBeInTheDocument();
+  });
+});
+
+describe("navigation and look", () => {
+  const tabbar = () => within(screen.getByRole("navigation"));
+  const path = () => window.location.pathname.replace(/^\/v2/, "");
+
+  it("tab bar is Trips · Map · + · Me, without a Photos tab", async () => {
+    await show("/");
+    const labels = tabbar()
+      .getAllByRole("button")
+      .map((b) => b.textContent || b.getAttribute("aria-label"));
+    expect(labels).toEqual(["Trips", "Map", "Add", "Me"]);
+    await click(tabbar().getByRole("button", { name: "Me" }));
+    expect(screen.getByText("ana@example.com")).toBeInTheDocument();
+  });
+
+  it.each(["/me", "/places", "/settings", "/devices/d1"])(
+    "%s highlights the Me tab",
+    async (p) => {
+      await show(p);
+      expect(tabbar().getByRole("button", { name: "Me" })).toHaveClass("on");
+      expect(tabbar().getByRole("button", { name: "Trips" })).not.toHaveClass(
+        "on",
+      );
+    },
+  );
+
+  it("home Now card: nights, photos link, one Add photos button", async () => {
+    await show("/");
+    expect(screen.getByText("3")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add photos" })).toHaveLength(
+      1,
+    );
+    expect(screen.queryByRole("button", { name: /Share/ })).toBeNull();
+    await click(screen.getByRole("button", { name: /7\s*photos ›/ }));
+    expect(path()).toBe("/trips/t1/photos");
+  });
+
+  it("trip page: tiles, device, Travelled wording, action bar", async () => {
+    await show("/trips/t1");
+    // Phones hide the tab bar here (CSS); the rail stays on wider screens.
+    expect(screen.getByRole("navigation")).toHaveClass("immersive");
+    expect(screen.getByText("Recorded with Camper")).toBeInTheDocument();
+    expect(screen.getByText("Day by day")).toBeInTheDocument();
+    expect(screen.getAllByText(/^Travelled \d+ km$/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Drove/)).toBeNull();
+    expect(screen.queryByText(/See all photos/)).toBeNull();
+    const toolbar = screen.getByRole("toolbar", { name: "Trip actions" });
+    // Last in the page body, so position: sticky keeps it in view.
+    expect(toolbar.parentElement).toHaveClass("tb-body");
+    expect(toolbar.nextElementSibling).toBeNull();
+    const bar = within(toolbar);
+    expect(bar.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Add photos",
+      "Share",
+      "Map",
+      "More",
+    ]);
+    expect(
+      screen.getByRole("button", { name: "End trip" }),
+    ).toBeInTheDocument();
+    // Place media (1) + Overnight spot media (0).
+    await click(screen.getByRole("button", { name: /1\s*photos ›/ }));
+    expect(path()).toBe("/trips/t1/photos");
+  });
+
+  it("German says zurückgelegt", async () => {
+    await i18n.changeLanguage("de");
+    await show("/trips/t1");
+    expect(screen.getAllByText(/^\d+ km zurückgelegt$/).length).toBeGreaterThan(
+      0,
+    );
   });
 });

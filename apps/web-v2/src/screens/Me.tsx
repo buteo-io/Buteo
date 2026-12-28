@@ -69,7 +69,6 @@ export function MeScreen() {
   const plugins = pluginRegistry.getTabs();
   return (
     <section className="screen">
-      <SubHeader />
       <div className="profile">
         <div className="avatar">{me.email[0]?.toUpperCase()}</div>
         <h1 className="title2">{t("me.you")}</h1>

@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Trip } from "../api";
 import { useCurrentTrip, useData } from "../data";
 import { useUi } from "../ui";
-import { AvatarButton, CoverPhoto } from "../components/bits";
+import { CoverPhoto, PhotosTile } from "../components/bits";
 import { Icon } from "../components/Icon";
 import { AddPhotosFlow } from "../flows/AddPhotosFlow";
 import { TripFlow } from "../flows/TripFlow";
@@ -10,7 +10,6 @@ import { cover } from "../lib/look";
 import { navigate } from "../lib/router";
 import { dayOf } from "../lib/days";
 import { ago, isLive, tripRange } from "../lib/time";
-import { useEndTrip } from "./TripPage";
 
 /** Photos of a trip known without extra requests: its Places' media. */
 export function useTripMedia(tripId: string) {
@@ -35,7 +34,7 @@ export function TripsHome() {
   const now = useCurrentTrip();
   const past = trips.data.filter((x) => x.id !== now?.id);
   return (
-    <section className="screen">
+    <section className="screen home">
       <header className="top">
         <div className="brand">
           <img
@@ -45,33 +44,33 @@ export function TripsHome() {
           />
           <h1 className="title">{t("nav.trips")}</h1>
         </div>
-        <AvatarButton />
       </header>
       {now ? <NowCard trip={now} /> : <StartCard />}
-      {past.length > 0 && <h2 className="sec">{t("home.pastTrips")}</h2>}
-      {past.map((x) => (
-        <TripCard key={x.id} trip={x} />
-      ))}
+      {past.length > 0 && <h2 className="big-sec">{t("home.pastTrips")}</h2>}
       {!trips.loading && trips.data.length === 0 && (
         <p className="muted center-text">{t("home.noTrips")}</p>
       )}
-      <button
-        className="link center"
-        onClick={() => open((c) => <TripFlow mode="past" onClose={c} />)}
-      >
-        <Icon name="plus" /> {t("home.addPast")}
-      </button>
+      <div className="tgrid">
+        {past.map((x) => (
+          <TripCard key={x.id} trip={x} />
+        ))}
+        <button
+          className="huge soft add-past"
+          onClick={() => open((c) => <TripFlow mode="past" onClose={c} />)}
+        >
+          <Icon name="calendar" /> {t("home.addPast")}
+        </button>
+      </div>
     </section>
   );
 }
 
 function NowCard({ trip }: { trip: Trip }) {
   const { t, i18n } = useTranslation();
-  const { trips, devices } = useData();
+  const { devices } = useData();
   const { open } = useUi();
-  const endTrip = useEndTrip();
   const media = useTripMedia(trip.id);
-  const s = trips.stats[trip.id];
+  const sum = trip.summary;
   const dev = devices.find((d) => d.id === trip.device_id);
   return (
     <article className="now-card">
@@ -94,36 +93,35 @@ function NowCard({ trip }: { trip: Trip }) {
                 })}
         </span>
         <span className="in">
-          <small>{t("trip.dayN", { n: tripDays(trip) })}</small>
+          <small>
+            {t("trip.dayN", { n: tripDays(trip) })}
+            {/* Without a fix the live pill already says "On the road". */}
+            {dev?.last_seen_at && ` · ${t("home.onTheRoad")}`}
+          </small>
           <b>{trip.name}</b>
         </span>
       </button>
-      <div className="now-meta">
-        {t("trip.kmShort", { km: Math.round(s?.distance_km ?? 0) })} ·{" "}
-        {t("trip.photos", { count: media.length })}
+      <div className="bstats three">
+        <div>
+          <b>{sum ? Math.round(sum.distance_km) : "–"}</b>
+          <span>km</span>
+        </div>
+        <div>
+          {/* null: Overnight spot detection hasn't run yet. */}
+          <b>{sum?.nights ?? "–"}</b>
+          <span>{t("trip.nightsLabel")}</span>
+        </div>
+        <PhotosTile tripId={trip.id} count={sum?.photos} />
       </div>
-      <div className="now-actions">
-        <button
-          className="big-act primary"
-          onClick={() =>
-            open((c) => <AddPhotosFlow tripId={trip.id} onClose={c} />)
-          }
-        >
-          <Icon name="photo" />
-          {t("trip.addPhotos")}
-        </button>
-        <button
-          className="big-act"
-          onClick={() => navigate(`/trips/${trip.id}/share`)}
-        >
-          <Icon name="share" />
-          {t("trip.share")}
-        </button>
-        <button className="big-act" onClick={() => endTrip(trip)}>
-          <Icon name="stop" />
-          {t("trip.end")}
-        </button>
-      </div>
+      <button
+        className="huge"
+        onClick={() =>
+          open((c) => <AddPhotosFlow tripId={trip.id} onClose={c} />)
+        }
+      >
+        <Icon name="photo" />
+        {t("trip.addPhotos")}
+      </button>
     </article>
   );
 }
@@ -139,7 +137,7 @@ function StartCard() {
       <h2 className="title2">{t("home.noTripNow")}</h2>
       <p className="lead">{t("home.noTripNowSub")}</p>
       <button
-        className="btn sm"
+        className="huge"
         onClick={() => open((c) => <TripFlow mode="start" onClose={c} />)}
       >
         <Icon name="play" /> {t("trip.start")}
@@ -150,9 +148,8 @@ function StartCard() {
 
 function TripCard({ trip }: { trip: Trip }) {
   const { t, i18n } = useTranslation();
-  const { trips } = useData();
   const media = useTripMedia(trip.id);
-  const s = trips.stats[trip.id];
+  const km = trip.summary ? Math.round(trip.summary.distance_km) : "–";
   const range = tripRange(trip, i18n.language) ?? t("trip.ongoing");
   return (
     <button className="trip-card" onClick={() => navigate(`/trips/${trip.id}`)}>
@@ -160,13 +157,15 @@ function TripCard({ trip }: { trip: Trip }) {
         <CoverPhoto trip={trip} media={media} />
         <span className="in">
           <b>{trip.name}</b>
-          <span>
-            {range} ·{" "}
-            {t("trip.kmShort", { km: Math.round(s?.distance_km ?? 0) })} ·{" "}
-            {t("trip.days", { count: tripDays(trip) })}
-          </span>
         </span>
       </div>
+      <span className="meta">
+        <b>{range}</b>
+        <span>
+          {t("trip.days", { count: tripDays(trip) })} ·{" "}
+          {t("trip.kmShort", { km })}
+        </span>
+      </span>
     </button>
   );
 }

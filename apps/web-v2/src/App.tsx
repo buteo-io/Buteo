@@ -85,8 +85,15 @@ function Shell() {
     }
   }
   const onMap = path.startsWith("/map");
-  // Me, Places, Settings… belong to neither tab.
-  const onTrips = path === "/" || path.startsWith("/trips");
+  const onTrips =
+    path === "/" ||
+    path.startsWith("/trips") ||
+    path.startsWith("/share-links");
+  const onMe = /^\/(me|devices|plugins|places|settings|alarms)(\/|$)/.test(
+    path,
+  );
+  // Phones: the trip page has its own bottom action bar instead.
+  const immersive = !!match("/trips/:id", path);
   return (
     <>
       <main className="view">
@@ -96,7 +103,15 @@ function Shell() {
           </section>
         )}
       </main>
-      <nav className="tabbar">
+      <nav className={`tabbar ${immersive ? "immersive" : ""}`}>
+        <div className="nav-brand" aria-hidden="true">
+          <img
+            className="mark"
+            src={`${import.meta.env.BASE_URL}buteo-pwa-192.png`}
+            alt=""
+          />
+          Buteo
+        </div>
         <button
           className={`tab ${onTrips ? "on" : ""}`}
           onClick={() => navigate("/")}
@@ -105,18 +120,26 @@ function Shell() {
           <span>{t("nav.trips")}</span>
         </button>
         <button
-          className="tab-plus"
-          aria-label={t("plus.title")}
-          onClick={() => open((close) => <PlusSheet close={close} />)}
-        >
-          <Icon name="plus" />
-        </button>
-        <button
           className={`tab ${onMap ? "on" : ""}`}
           onClick={() => navigate("/map")}
         >
           <Icon name="map" />
           <span>{t("nav.map")}</span>
+        </button>
+        <button
+          className="tab-plus"
+          aria-label={t("plus.title")}
+          onClick={() => open((close) => <PlusSheet close={close} />)}
+        >
+          <Icon name="plus" />
+          <span aria-hidden="true">{t("plus.title")}</span>
+        </button>
+        <button
+          className={`tab ${onMe ? "on" : ""}`}
+          onClick={() => navigate("/me")}
+        >
+          <Icon name="user" />
+          <span>{t("nav.me")}</span>
         </button>
       </nav>
       <Layers />

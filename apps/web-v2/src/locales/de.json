@@ -1,6 +1,6 @@
 {
   "apiNotReady": "API noch nicht bereit.",
-  "nav": { "trips": "Reisen", "map": "Karte" },
+  "nav": { "trips": "Reisen", "map": "Karte", "me": "Ich" },
   "common": {
     "back": "Zurück",
     "cancel": "Abbrechen",
@@ -81,7 +81,9 @@
     "editSub": "Name, Zeitraum, Gerät",
     "placesIn": "Orte dieser Reise",
     "placesInSub": "Orte und Übernachtungsplätze",
-    "moreOptions": "Weitere Optionen",
+    "recordedWith": "Aufgezeichnet mit {{name}}",
+    "dayByDay": "Tag für Tag",
+    "actions": "Reise-Aktionen",
     "delete": "Reise löschen",
     "deleteSub": "Track und Fotos bleiben auf dem Server",
     "deleteTitle": "{{name}} löschen?",
@@ -90,7 +92,7 @@
     "notFound": "Diese Reise gibt es nicht (mehr).",
     "setOff": "Losgefahren",
     "withDevice": "Aufgezeichnet von {{name}}",
-    "drove": "{{km}} km gefahren",
+    "travelled": "{{km}} km zurückgelegt",
     "onTheRoad": "Etwa {{h}} h unterwegs",
     "sleptHere_one": "Hier geschlafen · {{count}} Nacht",
     "sleptHere_other": "Hier geschlafen · {{count}} Nächte",

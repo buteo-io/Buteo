@@ -15,6 +15,7 @@ import {
   BackButton,
   CoverPhoto,
   MenuRow,
+  PhotosTile,
   PhotoStrip,
 } from "../components/bits";
 import { Icon, IconName } from "../components/Icon";
@@ -87,7 +88,10 @@ export function useTripDetail(tripId: string | null) {
     api
       .detectTripOvernightSpots(tripId)
       .then((d) => {
-        if (live && d.status === "updated") void spots.reload();
+        if (live && d.status === "updated") {
+          void spots.reload();
+          void trips.reload(); // the Trip summary's nights
+        }
       })
       .catch(() => {});
     api
@@ -132,7 +136,7 @@ export function useTripDetail(tripId: string | null) {
 
 export function TripPage({ id }: { id: string }) {
   const { t, i18n } = useTranslation();
-  const { trips, setMap } = useData();
+  const { trips, devices, setMap } = useData();
   const { open } = useUi();
   const endTrip = useEndTrip();
   const { trip, positions, spots, days } = useTripDetail(id);
@@ -158,22 +162,20 @@ export function TripPage({ id }: { id: string }) {
   const s = trips.stats[trip.id];
   // Same count as the trip card: up to ended_at, not the last fix.
   const lastDay = tripDays(trip);
+  // Until the spots are in (or if there are none), the summary from GET /trips.
+  const nights = spots.data.length
+    ? spots.data.reduce((n, x) => n + x.nights_count, 0)
+    : trip.summary?.nights;
+  const dev = devices.find((d) => d.id === trip.device_id);
   const moreSheet = () =>
     open((close) => <TripMore trip={trip} close={close} />);
 
   return (
-    <section className="screen flush" ref={screen}>
+    <section className="screen flush trip-page" ref={screen}>
       <div className="cover hero" style={{ background: cover(trip.id) }}>
         <CoverPhoto trip={trip} media={media} />
         <div className="bar">
           <BackButton glass />
-          <button
-            className="round glass"
-            onClick={moreSheet}
-            aria-label={t("common.more")}
-          >
-            <Icon name="more" />
-          </button>
         </div>
         <div className="in">
           <small>
@@ -189,85 +191,86 @@ export function TripPage({ id }: { id: string }) {
           <h1>{trip.name}</h1>
           <p>
             {tripRange(trip, i18n.language) ??
-              t("trip.since", { date: fmtDay(trip.started_at, i18n.language) })}
+              t("trip.since", {
+                date: fmtDay(trip.started_at, i18n.language),
+              })}
           </p>
         </div>
       </div>
-      <div className="stats">
-        <div>
-          <b>{Math.round(s?.distance_km ?? 0)}</b>
-          <span>km</span>
+      <div className="tb-body">
+        <div className="tb-main">
+          <div className="pad">
+            <div className="bstats">
+              <div>
+                <b>{s ? Math.round(s.distance_km) : "–"}</b>
+                <span>km</span>
+              </div>
+              <div>
+                <b>{lastDay}</b>
+                <span>{t("trip.daysLabel")}</span>
+              </div>
+              <div>
+                <b>{nights ?? "–"}</b>
+                <span>{t("trip.nightsLabel")}</span>
+              </div>
+              <PhotosTile
+                tripId={trip.id}
+                count={media.length + spotMedia.length}
+              />
+            </div>
+            {trip.description && <p className="desc">{trip.description}</p>}
+            {dev && (
+              <p className="recorded">
+                <Icon name="tracker" />
+                {t("trip.recordedWith", { name: dev.name })}
+              </p>
+            )}
+            <h2 className="big-sec">{t("trip.dayByDay")}</h2>
+          </div>
+          <div className="tl">
+            {positions === null ? (
+              <p className="muted pad-v">{t("common.loading")}</p>
+            ) : (
+              <Timeline trip={trip} days={days} onDrive={openMap} />
+            )}
+          </div>
+          {!trip.ended_at && (
+            <div className="pad mt2">
+              <button className="huge soft" onClick={() => endTrip(trip)}>
+                <Icon name="stop" /> {t("trip.end")}
+              </button>
+            </div>
+          )}
         </div>
-        <div>
-          <b>{lastDay}</b>
-          <span>{t("trip.daysLabel")}</span>
-        </div>
-        <div>
-          <b>{media.length + spotMedia.length}</b>
-          <span>{t("trip.photosLabel")}</span>
-        </div>
-      </div>
-      <div className="acts">
-        <Act
-          hot
-          icon="photo"
-          label={t("trip.addPhotos")}
-          onClick={() =>
-            open((c) => <AddPhotosFlow tripId={trip.id} onClose={c} />)
-          }
-        />
-        <Act
-          icon="share"
-          label={t("trip.share")}
-          onClick={() => navigate(`/trips/${trip.id}/share`)}
-        />
-        <Act icon="map" label={t("nav.map")} onClick={openMap} />
-        <Act
-          icon="sparkle"
-          label={t("trip.story")}
-          onClick={() => navigate(`/trips/${trip.id}/story`)}
-        />
-      </div>
-      {trip.description && <p className="desc">{trip.description}</p>}
-      <div className="tl">
-        {positions === null ? (
-          <p className="muted pad-v">{t("common.loading")}</p>
-        ) : (
-          <Timeline trip={trip} days={days} onDrive={openMap} />
-        )}
-      </div>
-      <div className="pad mt2 stack">
-        {!trip.ended_at && (
-          <button className="btn soft" onClick={() => endTrip(trip)}>
-            <Icon name="stop" /> {t("trip.endNow")}
+        {/* Sticky: bottom bar on phones and tablets, side column on laptops. */}
+        <div className="abar" role="toolbar" aria-label={t("trip.actions")}>
+          <button
+            className="ab main"
+            onClick={() =>
+              open((c) => <AddPhotosFlow tripId={trip.id} onClose={c} />)
+            }
+          >
+            <Icon name="photo" />
+            <span>{t("trip.addPhotos")}</span>
           </button>
-        )}
-        <button className="btn soft" onClick={moreSheet}>
-          {t("trip.moreOptions")}
-        </button>
+          <button
+            className="ab"
+            onClick={() => navigate(`/trips/${trip.id}/share`)}
+          >
+            <Icon name="share" />
+            <span>{t("trip.share")}</span>
+          </button>
+          <button className="ab" onClick={openMap}>
+            <Icon name="map" />
+            <span>{t("nav.map")}</span>
+          </button>
+          <button className="ab" onClick={moreSheet}>
+            <Icon name="more" />
+            <span>{t("common.more")}</span>
+          </button>
+        </div>
       </div>
     </section>
-  );
-}
-
-function Act({
-  icon,
-  label,
-  onClick,
-  hot,
-}: {
-  icon: IconName;
-  label: string;
-  onClick: () => void;
-  hot?: boolean;
-}) {
-  return (
-    <button className={`act ${hot ? "hot" : ""}`} onClick={onClick}>
-      <i>
-        <Icon name={icon} />
-      </i>
-      {label}
-    </button>
   );
 }
 
@@ -355,7 +358,7 @@ export function Timeline({
               {day.km >= 0.5 && (
                 <Row
                   icon="van"
-                  title={t("trip.drove", { km: Math.round(day.km) })}
+                  title={t("trip.travelled", { km: Math.round(day.km) })}
                   sub={t("trip.onTheRoad", {
                     h: Math.max(1, Math.round(day.movingS / 3600)),
                   })}
