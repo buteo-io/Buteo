@@ -34,6 +34,7 @@ type Input = {
   now: string;
 };
 
+// Mirrors DAY_START in packages/core/tracker_core/timeutil.py.
 const DAY_START_H = 4;
 // Like the server's mileage: longer gaps aren't travel, faster jumps are GPS glitches.
 const MAX_GAP_S = 3600;

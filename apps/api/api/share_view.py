@@ -33,7 +33,7 @@ from tracker_core.store.models import (
     User,
 )
 from tracker_core.store.security import hash_share_token, verify_password
-from tracker_core.timeutil import align_tz, solar_date
+from tracker_core.timeutil import DAY_START, align_tz, solar_date
 
 from .media_utils import Media, MediaOwner
 from .ownership import resolve_media_owner
@@ -42,8 +42,6 @@ from .schemas import Language, UTCModel, media_order
 LINK_NOT_FOUND = "Share link not found or inactive"
 MAX_SHARE_POINTS = 20_000
 _UNLOCK_TTL = timedelta(days=7)
-# Days start at 04:00 local, so a photo after midnight stays on the evening's day. Mirrors DAY_START_H in apps/web.
-DAY_START = timedelta(hours=4)
 
 
 class PublicMediaOut(BaseModel):

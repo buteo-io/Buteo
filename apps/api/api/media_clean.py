@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import anyio
 import pillow_heif
 from PIL import ExifTags, Image, ImageOps
+from tracker_core.timeutil import solar_offset
 from tracker_core.towns import nearest_town
 
 pillow_heif.register_heif_opener()
@@ -92,7 +93,7 @@ def capture_time(
     if town:
         with contextlib.suppress(ZoneInfoNotFoundError, ValueError):  # bad zone name in the data: estimate instead
             return wall_as_utc.replace(tzinfo=ZoneInfo(town.tz)).astimezone(UTC)
-    return wall_as_utc - timedelta(hours=lon / 15)  # same estimate as overnight detection
+    return wall_as_utc - solar_offset(lon)  # same estimate as overnight detection
 
 
 def _read_taken_at(exif: Image.Exif, lat: float | None, lon: float | None) -> datetime | None:
