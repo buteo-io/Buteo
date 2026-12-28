@@ -28,35 +28,38 @@ import { AddPhotosFlow } from "./flows/AddPhotosFlow";
 import { NewPlaceFlow } from "./flows/NewPlaceFlow";
 import { TripFlow } from "./flows/TripFlow";
 
-type Route = [string, (p: Record<string, string>) => ReactNode];
+type Tab = "trips" | "map" | "me";
+type Route = [string, Tab, (p: Record<string, string>) => ReactNode];
 
 const ROUTES: Route[] = [
-  ["/", () => <TripsHome />],
-  ["/trips/:id", (p) => <TripPage id={p.id} />],
-  ["/trips/:id/edit", (p) => <TripEdit id={p.id} />],
-  ["/trips/:id/share", (p) => <ShareLinks tripId={p.id} />],
-  ["/trips/:id/share/new", (p) => <ShareEdit tripId={p.id} />],
-  ["/trips/:id/story", (p) => <Story tripId={p.id} />],
-  ["/trips/:id/photos", (p) => <TripPhotos id={p.id} />],
+  ["/", "trips", () => <TripsHome />],
+  ["/trips/:id", "trips", (p) => <TripPage id={p.id} />],
+  ["/trips/:id/edit", "trips", (p) => <TripEdit id={p.id} />],
+  ["/trips/:id/share", "trips", (p) => <ShareLinks tripId={p.id} />],
+  ["/trips/:id/share/new", "trips", (p) => <ShareEdit tripId={p.id} />],
+  ["/trips/:id/story", "trips", (p) => <Story tripId={p.id} />],
+  ["/trips/:id/photos", "trips", (p) => <TripPhotos id={p.id} />],
   [
     "/trips/:tripId/spots/:id",
+    "trips",
     (p) => <OvernightPage tripId={p.tripId} id={p.id} />,
   ],
   [
     "/trips/:tripId/spots/:id/edit",
+    "trips",
     (p) => <OvernightEdit tripId={p.tripId} id={p.id} />,
   ],
-  ["/share-links/:id/edit", (p) => <ShareEdit linkId={p.id} />],
-  ["/photos", () => <AllPhotos />],
-  ["/places", () => <Places />],
-  ["/places/:id", (p) => <PlacePage id={p.id} />],
-  ["/places/:id/edit", (p) => <PlaceEdit id={p.id} />],
-  ["/map", () => <MapTab />],
-  ["/me", () => <MeScreen />],
-  ["/devices/:id", (p) => <DevicePage id={p.id} />],
-  ["/plugins/:id", (p) => <PluginPage id={p.id} />],
-  ["/settings", () => <Settings />],
-  ["/alarms", () => <Alarms />],
+  ["/share-links/:id/edit", "trips", (p) => <ShareEdit linkId={p.id} />],
+  ["/photos", "me", () => <AllPhotos />],
+  ["/places", "me", () => <Places />],
+  ["/places/:id", "me", (p) => <PlacePage id={p.id} />],
+  ["/places/:id/edit", "me", (p) => <PlaceEdit id={p.id} />],
+  ["/map", "map", () => <MapTab />],
+  ["/me", "me", () => <MeScreen />],
+  ["/devices/:id", "me", (p) => <DevicePage id={p.id} />],
+  ["/plugins/:id", "me", (p) => <PluginPage id={p.id} />],
+  ["/settings", "me", () => <Settings />],
+  ["/alarms", "me", () => <Alarms />],
 ];
 
 /** A Share link's page is public: no session, no navigation. */
@@ -100,20 +103,15 @@ function Shell() {
   const path = useLocation();
   const { open } = useUi();
   let screen: ReactNode = null;
-  for (const [pattern, render] of ROUTES) {
+  let tab: Tab | null = null;
+  for (const [pattern, routeTab, render] of ROUTES) {
     const params = match(pattern, path);
     if (params) {
       screen = render(params);
+      tab = routeTab;
       break;
     }
   }
-  const onMap = path.startsWith("/map");
-  const onTrips =
-    path === "/" ||
-    path.startsWith("/trips") ||
-    path.startsWith("/share-links");
-  const onMe =
-    /^\/(me|devices|plugins|places|photos|settings|alarms)(\/|$)/.test(path);
   // Phones: the trip page has its own bottom action bar instead.
   const immersive = !!match("/trips/:id", path);
   return (
@@ -135,14 +133,14 @@ function Shell() {
           Buteo
         </div>
         <button
-          className={`tab ${onTrips ? "on" : ""}`}
+          className={`tab ${tab === "trips" ? "on" : ""}`}
           onClick={() => navigate("/")}
         >
           <Icon name="trips" />
           <span>{t("nav.trips")}</span>
         </button>
         <button
-          className={`tab ${onMap ? "on" : ""}`}
+          className={`tab ${tab === "map" ? "on" : ""}`}
           onClick={() => navigate("/map")}
         >
           <Icon name="map" />
@@ -157,7 +155,7 @@ function Shell() {
           <span aria-hidden="true">{t("plus.title")}</span>
         </button>
         <button
-          className={`tab ${onMe ? "on" : ""}`}
+          className={`tab ${tab === "me" ? "on" : ""}`}
           onClick={() => navigate("/me")}
         >
           <Icon name="user" />
