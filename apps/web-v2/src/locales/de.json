@@ -389,6 +389,7 @@
     "createdAt": "Gefunden am"
   },
   "map": {
+    "all": "Alles",
     "live": "Live",
     "history": "Verlauf",
     "trip": "Reise",
@@ -415,6 +416,20 @@
     "hidePanel": "Leiste ausblenden",
     "showPanel": "Leiste zeigen",
     "pickHint": "Tippe auf die Karte, wo der Ort ist."
+  },
+  "mapOverview": {
+    "tripTitle": "Eine Reise zeigen",
+    "tripSub": "Orte, Übernachtungsplätze und Track der Reise.",
+    "allTrips": "Alle Reisen",
+    "places": "Orte",
+    "spots": "Übernachtungsplätze",
+    "tracks": "Tracks",
+    "tracksHint": "Wähle eine Reise, um ihren Track zu sehen.",
+    "now": "Gerade jetzt",
+    "nPlaces_one": "{{count}} Ort",
+    "nPlaces_other": "{{count}} Orte",
+    "nSpots_one": "{{count}} Übernachtungsplatz",
+    "nSpots_other": "{{count}} Übernachtungsplätze"
   },
   "stepmap": {
     "fullScreen": "Vollbild",

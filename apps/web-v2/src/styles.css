@@ -2641,7 +2641,7 @@ textarea.inp {
 .video-thumb {
   background: var(--bg3);
 }
-.menu-row .grow {
+.ov-row .grow {
   flex: 1;
 }
 .cap {
@@ -3045,7 +3045,8 @@ select.inp.sel {
     bottom: 28px;
   }
 
-  /* map: the panel floats on the left instead of spanning the screen */
+  /* map: the panel floats on the left instead of spanning the screen;
+     MapTab's SIDE_PANEL_PX mirrors its left + width */
   .msm {
     left: 16px;
     right: auto;
@@ -3446,4 +3447,48 @@ select.inp.sel {
   .photo-grid {
     grid-template-columns: repeat(6, 1fr);
   }
+}
+
+/* Map overview */
+.ov-chips {
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.ov-chips .chip:disabled {
+  opacity: 0.45;
+}
+.ov-h {
+  margin: 18px 0 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text2);
+}
+.menu-row i.ov-ico {
+  color: #fff;
+  font-style: normal;
+  font-size: 22px;
+}
+.menu-row i.ov-night {
+  background: var(--night);
+  color: var(--night-ink);
+}
+.ov-row .grow {
+  flex: 1;
+  min-width: 0;
+}
+.ov-row > .ic:last-child {
+  color: var(--text3);
+  flex: none;
+}
+.pin-cluster {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 8px;
+  border-radius: 22px;
+  background: var(--accent);
+  color: #fff;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  font: 700 15px/1 var(--font-num);
+  cursor: pointer;
 }

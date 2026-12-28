@@ -389,6 +389,7 @@
     "createdAt": "Found on"
   },
   "map": {
+    "all": "All",
     "live": "Live",
     "history": "History",
     "trip": "Trip",
@@ -415,6 +416,20 @@
     "hidePanel": "Hide the panel",
     "showPanel": "Show panel",
     "pickHint": "Tap the map where the Place is."
+  },
+  "mapOverview": {
+    "tripTitle": "Show one Trip",
+    "tripSub": "Its Places, Overnight spots and track.",
+    "allTrips": "All trips",
+    "places": "Places",
+    "spots": "Overnight spots",
+    "tracks": "Tracks",
+    "tracksHint": "Pick a Trip to see its track.",
+    "now": "Right now",
+    "nPlaces_one": "{{count}} Place",
+    "nPlaces_other": "{{count}} Places",
+    "nSpots_one": "{{count}} Overnight spot",
+    "nSpots_other": "{{count}} Overnight spots"
   },
   "stepmap": {
     "fullScreen": "Full screen",

@@ -1,18 +1,25 @@
-// Map tab: full map plus the draggable sheet with device, mode (Live /
-// History / Trip), track colour, selection and position details.
+// Map tab: full map plus the draggable sheet with device, mode (All /
+// Live / History / Trip), track colour, selection and position details.
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, Device, OvernightSpot, Place, Position } from "../api";
-import { MapState, RangeKey, useCurrentTrip, useData } from "../data";
+import {
+  MapFilter,
+  MapState,
+  RangeKey,
+  useCurrentTrip,
+  useData,
+} from "../data";
 import { useUi } from "../ui";
 import { useHistory } from "../hooks/useHistory";
 import { ApiNotReady } from "../components/ApiNotReady";
-import { AvatarButton, BackButton, PhotoStrip } from "../components/bits";
+import { BackButton, PhotoStrip } from "../components/bits";
 import { BottomSheet, Snap, snapHeights } from "../components/BottomSheet";
 import { Choice } from "../components/Flow";
 import { Icon } from "../components/Icon";
 import { MapView } from "../components/MapView";
 import { Sheet } from "../components/Sheet";
+import { TripPicker } from "../components/TripPicker";
 import { AddDeviceFlow } from "../flows/AddDeviceFlow";
 import { TripFlow } from "../flows/TripFlow";
 import { Day, trackStats } from "../lib/days";
@@ -22,6 +29,7 @@ import {
   ago,
   fmtDateTime,
   fmtDay,
+  fmtShort,
   isLive,
   presets,
   tripRange,
@@ -37,10 +45,30 @@ const RANGES: Exclude<RangeKey, "custom">[] = [
   "lastWeekend",
 ];
 
+// .msm from 768px: 16px from the left, 420px wide (styles.css).
+const SIDE_PANEL_PX = 16 + 420;
+const WIDE = "(min-width: 768px)";
+
+/** Tablet and laptop: the panel floats on the left instead of the bottom. */
+function useWide() {
+  const [wide, setWide] = useState(() => matchMedia(WIDE).matches);
+  useEffect(() => {
+    const m = matchMedia(WIDE);
+    const on = () => setWide(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
+
 export function MapTab() {
   const { t } = useTranslation();
-  const { map, setMap, device, trips, places } = useData();
+  const { map, setMap, device, devices, setDeviceId, trips, places } =
+    useData();
   const { open, fail } = useUi();
+  const wide = useWide();
+  const overview = map.mode === "all";
+  const f = map.filter;
   // `?trip=<id>&day=<n>` opens a Trip, optionally framed on one of its days.
   const q = query(useLocation());
   const showBack = q.get("back") === "1";
@@ -49,7 +77,9 @@ export function MapTab() {
   const [snap, setSnap] = useState<Snap>("half");
   // Per snap, so a fit started by a snap change already sees the new height.
   const [insets, setInsets] = useState(() => snapHeights(700));
-  const [latest, setLatest] = useState<Position | null>(null);
+  // Last fix per device id.
+  const [fixes, setFixes] = useState<Record<string, Position | null>>({});
+  const [allSpots, setAllSpots] = useState<OvernightSpot[]>([]);
   const [focus, setFocus] = useState<{ tripId: string; n: number } | null>(
     null,
   );
@@ -57,11 +87,14 @@ export function MapTab() {
   const [follow, setFollow] = useState(0);
   const current = useCurrentTrip();
 
-  // Trip mode shows the chosen trip, else the current or newest one.
+  // Trip mode shows the chosen trip, else the current or newest one; the
+  // overview loads the Trip its filter picked.
   const tripId =
     map.mode === "trip"
       ? (map.tripId ?? current?.id ?? trips.data[0]?.id ?? null)
-      : null;
+      : overview
+        ? f.trip
+        : null;
   const detail = useTripDetail(tripId);
   useEffect(() => {
     if (!urlTrip) return;
@@ -85,30 +118,76 @@ export function MapTab() {
   }, [map.mode, history.reload]);
 
   useEffect(() => {
-    setLatest(null);
-    if (map.mode !== "live" || !device) return;
+    if (!overview) return;
+    let live = true;
+    api
+      .overnightSpots()
+      .then((s) => live && setAllSpots(s))
+      .catch(fail);
+    return () => {
+      live = false;
+    };
+  }, [overview, fail]);
+
+  // Live follows one device, the overview shows all of them.
+  const watched = useMemo(
+    () => (overview ? devices : map.mode === "live" && device ? [device] : []),
+    [overview, map.mode, devices, device],
+  );
+  // shortcut: one request per device per tick, fine for a handful of devices.
+  useEffect(() => {
+    if (!watched.length) return;
     let live = true;
     const tick = () =>
-      api
-        .latest(device.id)
-        .then((p) => live && setLatest(p))
-        .catch(() => {});
-    void tick();
+      watched.forEach((d) =>
+        api
+          .latest(d.id)
+          .then(
+            (p) =>
+              live &&
+              // Same fix: keep the state, so the pins aren't rebuilt.
+              setFixes((x) =>
+                x[d.id]?.id === p?.id ? x : { ...x, [d.id]: p },
+              ),
+          )
+          .catch(() => {}),
+      );
+    tick();
     const id = setInterval(tick, POLL_LIVE_MS);
     return () => {
       live = false;
       clearInterval(id);
     };
-  }, [map.mode, device]);
+  }, [watched]);
+  const latest =
+    map.mode === "live" && device ? (fixes[device.id] ?? null) : null;
+  const devicePins = useMemo(
+    () =>
+      overview
+        ? devices.flatMap((d) => (fixes[d.id] ? [fixes[d.id]!] : []))
+        : [],
+    [overview, devices, fixes],
+  );
+
+  const ovPlaces = useMemo(
+    () => (!f.places ? [] : f.trip ? detail.places : places.data),
+    [f.places, f.trip, detail.places, places.data],
+  );
+  const ovSpots = useMemo(
+    () => (!f.spots ? [] : f.trip ? detail.spots.data : allSpots),
+    [f.spots, f.trip, detail.spots.data, allSpots],
+  );
 
   const positions =
     map.mode === "history"
       ? history.data
-      : map.mode === "trip"
+      : map.mode === "trip" || f.tracks
         ? (detail.positions ?? NONE)
         : NONE;
-  const shownPlaces = map.mode === "trip" ? detail.places : places.data;
-  const spots = map.mode === "trip" ? detail.spots.data : [];
+  const shownPlaces =
+    map.mode === "trip" ? detail.places : overview ? ovPlaces : places.data;
+  const spots =
+    map.mode === "trip" ? detail.spots.data : overview ? ovSpots : [];
   const selPlace =
     map.sel?.kind === "place"
       ? places.data.find((p) => p.id === map.sel!.id)
@@ -137,6 +216,18 @@ export function MapTab() {
         latest ? [latest] : [],
         latest ? `live:${device?.id}:${follow}` : "",
       ];
+    if (overview) {
+      const pts = [...ovPlaces, ...ovSpots, ...devicePins, ...positions];
+      // Refit when a layer or its data changes, not on every device poll.
+      const key = [
+        f.trip,
+        ovPlaces.length,
+        ovSpots.length,
+        devicePins.length,
+        positions.length,
+      ].join(":");
+      return [pts, pts.length ? `all:${key}` : ""];
+    }
     return [
       positions,
       positions.length
@@ -154,6 +245,11 @@ export function MapTab() {
     tripId,
     fromIso,
     toIso,
+    overview,
+    ovPlaces,
+    ovSpots,
+    devicePins,
+    f.trip,
   ]);
 
   const setMode = (mode: MapState["mode"]) => {
@@ -196,10 +292,13 @@ export function MapTab() {
         places={shownPlaces}
         spots={spots}
         device={map.mode === "live" ? latest : null}
+        devices={devicePins}
+        cluster={overview}
         fit={fit}
         fitKey={fitKey}
-        bottomInset={insets[snap]}
-        onPosition={map.pick ? undefined : onPosition}
+        bottomInset={wide ? 0 : insets[snap]}
+        leftInset={wide && snap !== "closed" ? SIDE_PANEL_PX : 0}
+        onPosition={map.pick || overview ? undefined : onPosition}
         onPlace={(id) => select("place", id)}
         onSpot={(id) => select("spot", id)}
         onMapClick={map.pick ?? undefined}
@@ -219,8 +318,6 @@ export function MapTab() {
           </span>
           {t(`color.${map.color}`)}
         </button>
-        <span className="sp" />
-        <AvatarButton />
       </div>
       {map.pick && (
         <div className="pick-banner" role="status">
@@ -236,9 +333,9 @@ export function MapTab() {
         onInsets={setInsets}
         head={
           <>
-            <DeviceChip device={device} />
+            {!overview && <DeviceChip device={device} />}
             <div className="seg">
-              {(["live", "history", "trip"] as const).map((m) => (
+              {(["all", "live", "history", "trip"] as const).map((m) => (
                 <button
                   key={m}
                   className={map.mode === m ? "on" : ""}
@@ -261,8 +358,19 @@ export function MapTab() {
                 ? { kind: "place", place: selPlace }
                 : { kind: "spot", spot: selSpot! }
             }
-            tripId={tripId}
             onClose={() => setMap({ sel: null })}
+          />
+        ) : overview ? (
+          <OverviewBody
+            places={ovPlaces}
+            spots={ovSpots}
+            fixes={fixes}
+            onSelect={select}
+            onDevice={(id) => (
+              setDeviceId(id),
+              setMap({ mode: "live", sel: null }),
+              setFollow((n) => n + 1)
+            )}
           />
         ) : map.mode === "live" ? (
           <LiveBody
@@ -679,26 +787,172 @@ function TripBody({
   );
 }
 
+/** "Norway, Alps" for Trip ids, or "Not in a trip". */
+function useWhere() {
+  const { t } = useTranslation();
+  const { trips } = useData();
+  return (ids: string[]) =>
+    ids
+      .map((id) => trips.data.find((x) => x.id === id)?.name)
+      .filter(Boolean)
+      .join(", ") || t("places.noTrips");
+}
+
+function OverviewBody({
+  places,
+  spots,
+  fixes,
+  onSelect,
+  onDevice,
+}: {
+  places: Place[];
+  spots: OvernightSpot[];
+  fixes: Record<string, Position | null>;
+  onSelect: (kind: "place" | "spot", id: string) => void;
+  onDevice: (id: string) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const { map, setMap, trips, devices } = useData();
+  const { open } = useUi();
+  const where = useWhere();
+  const f = map.filter;
+  const filter = (patch: Partial<MapFilter>) =>
+    setMap({ filter: { ...f, ...patch }, sel: null });
+  const pickTrip = () =>
+    open((close) => (
+      <Sheet onClose={close}>
+        <h2>{t("mapOverview.tripTitle")}</h2>
+        <p className="lead">{t("mapOverview.tripSub")}</p>
+        <TripPicker
+          trips={trips.data}
+          selected={f.trip ? [f.trip] : []}
+          onChange={([id]) => (filter({ trip: id, tracks: true }), close())}
+        />
+        {f.trip && (
+          <button
+            className="btn soft mt"
+            onClick={() => (filter({ trip: null, tracks: false }), close())}
+          >
+            {t("mapOverview.allTrips")}
+          </button>
+        )}
+      </Sheet>
+    ));
+  const toggle = (k: "places" | "spots" | "tracks", disabled = false) => (
+    <button
+      className={`chip ${f[k] ? "on" : ""}`}
+      aria-pressed={f[k]}
+      disabled={disabled}
+      onClick={() => filter({ [k]: !f[k] })}
+    >
+      {t(`mapOverview.${k}`)}
+    </button>
+  );
+  return (
+    <>
+      <div className="chips ov-chips">
+        <button
+          className={`chip pick ${f.trip ? "on" : ""}`}
+          onClick={pickTrip}
+        >
+          <Icon name="trips" />
+          {f.trip
+            ? (trips.data.find((x) => x.id === f.trip)?.name ?? "…")
+            : t("mapOverview.allTrips")}
+          <Icon name="down" />
+        </button>
+        {toggle("places")}
+        {toggle("spots")}
+        {toggle("tracks", !f.trip)}
+      </div>
+      {/* shortcut: tracks of all Trips at once need simplified tracks from the API. */}
+      {!f.trip && <p className="muted small">{t("mapOverview.tracksHint")}</p>}
+      <h3 className="ov-h">{t("mapOverview.now")}</h3>
+      {devices.map((d) => {
+        const seen = fixes[d.id]?.time_id ?? d.last_seen_at;
+        return (
+          <button
+            key={d.id}
+            className="menu-row ov-row"
+            onClick={() => onDevice(d.id)}
+          >
+            <i>
+              <Icon name="tracker" />
+            </i>
+            <span className="grow">
+              <b>{d.name}</b>
+              <span>
+                {isLive(seen) ? t("device.live") : t("device.lastSeen")}
+                {seen ? ` · ${ago(seen, i18n.language)}` : ""}
+              </span>
+            </span>
+            <Icon name="chev" />
+          </button>
+        );
+      })}
+      {devices.length === 0 && <p className="muted">{t("map.noDevice")}</p>}
+      <h3 className="ov-h">
+        {t("mapOverview.nPlaces", { count: places.length })} ·{" "}
+        {t("mapOverview.nSpots", { count: spots.length })}
+      </h3>
+      {places.map((p) => {
+        const look = catLook(p.place_category);
+        return (
+          <button
+            key={p.id}
+            className="menu-row ov-row"
+            onClick={() => onSelect("place", p.id)}
+          >
+            <i className="ov-ico" style={{ background: look.color }}>
+              {look.icon}
+            </i>
+            <span className="grow">
+              <b>{p.name}</b>
+              <span>{where(p.trip_ids)}</span>
+            </span>
+            <Icon name="chev" />
+          </button>
+        );
+      })}
+      {spots.map((s) => (
+        <button
+          key={s.id}
+          className="menu-row ov-row"
+          onClick={() => onSelect("spot", s.id)}
+        >
+          <i className="ov-night">
+            <Icon name="moon" />
+          </i>
+          <span className="grow">
+            <b>{s.name}</b>
+            <span>
+              {[
+                t("trip.nights", { count: s.nights_count }),
+                where([s.trip_id]),
+                fmtShort(s.last_stay_at, i18n.language),
+              ].join(" · ")}
+            </span>
+          </span>
+          <Icon name="chev" />
+        </button>
+      ))}
+    </>
+  );
+}
+
 type SelProps =
   { kind: "place"; place: Place } | { kind: "spot"; spot: OvernightSpot };
 
-function SelCard({
-  sel,
-  tripId,
-  onClose,
-}: {
-  sel: SelProps;
-  tripId: string | null;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
+function SelCard({ sel, onClose }: { sel: SelProps; onClose: () => void }) {
+  const { t, i18n } = useTranslation();
+  const where = useWhere();
   const item = sel.kind === "place" ? sel.place : sel.spot;
   const media = item.media ?? [];
   const first = media.find((m) => m.media_type === "image");
   const to =
     sel.kind === "place"
       ? `/places/${item.id}`
-      : `/trips/${tripId}/spots/${item.id}`;
+      : `/trips/${sel.spot.trip_id}/spots/${item.id}`;
   return (
     <>
       <div className="selcard">
@@ -721,7 +975,12 @@ function SelCard({
           </span>
           <h2 className="title2 small-title">{item.name}</h2>
           <span className="muted small">
-            {t("trip.photos", { count: media.length })}
+            {[
+              sel.kind === "place"
+                ? where(sel.place.trip_ids)
+                : `${where([sel.spot.trip_id])} · ${fmtDay(sel.spot.last_stay_at, i18n.language)}`,
+              t("trip.photos", { count: media.length }),
+            ].join(" · ")}
           </span>
         </div>
         <button

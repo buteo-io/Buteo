@@ -17,7 +17,15 @@ import { ColorMode } from "./lib/look";
 import { presets, Range } from "./lib/time";
 import { useUi } from "./ui";
 
-export type MapMode = "live" | "history" | "trip";
+/** "all": the overview of every Place, Overnight spot and device. */
+export type MapMode = "all" | "live" | "history" | "trip";
+/** What the overview shows; tracks only with a Trip. */
+export type MapFilter = {
+  trip: string | null;
+  places: boolean;
+  spots: boolean;
+  tracks: boolean;
+};
 export type RangeKey = "today" | "yesterday" | "lastWeekend" | "custom";
 export type MapState = {
   mode: MapMode;
@@ -25,6 +33,7 @@ export type MapState = {
   rangeKey: RangeKey;
   range: Range;
   color: ColorMode;
+  filter: MapFilter;
   /** Place or Overnight spot shown in the sheet and centred on the map. */
   sel: { kind: "place" | "spot"; id: string } | null;
   /** Set while the user picks a spot for a new Place. */
@@ -66,11 +75,12 @@ export function DataProvider({
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const [tokens, setTokens] = useState<Record<string, string>>({});
   const [map, setMapState] = useState<MapState>({
-    mode: "live",
+    mode: "all",
     tripId: null,
     rangeKey: "today",
     range: presets.today(),
     color: "none",
+    filter: { trip: null, places: true, spots: true, tracks: false },
     sel: null,
     pick: null,
   });
