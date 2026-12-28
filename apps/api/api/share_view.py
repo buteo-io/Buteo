@@ -123,9 +123,11 @@ def _degrade_coordinate(coord: float, meters: int, lat: float | None = None) -> 
 def _effective_share_window(link: ShareLink, now_utc: datetime) -> tuple[datetime, datetime, bool]:
     """Clamp effective share window to trip bounds + delay cutoff.
 
-    The flag is true while the end still trails now - delay, i.e. neither the Trip end nor the share end cut it.
+    Also returns ``ongoing``: true while the end still trails now - delay, i.e. neither the Trip end
+    nor the share end cut it, so more track can still appear.
     """
     trip = link.trip
+    cutoff = now_utc - timedelta(hours=link.delay_hours)
     trip_start = trip.started_at
     trip_end = trip.ended_at or align_tz(now_utc, trip_start)
 
@@ -138,11 +140,9 @@ def _effective_share_window(link: ShareLink, now_utc: datetime) -> tuple[datetim
         end = min(trip_end, align_tz(link.share_ended_at, trip_end))
 
     if link.delay_hours > 0:
-        cutoff = align_tz(now_utc - timedelta(hours=link.delay_hours), end)
-        end = min(end, cutoff)
+        end = min(end, align_tz(cutoff, end))
 
-    live_end = align_tz(now_utc - timedelta(hours=link.delay_hours), trip_start)
-    ongoing = all(align_tz(b, live_end) > live_end for b in (trip.ended_at, link.share_ended_at) if b is not None)
+    ongoing = all(align_tz(b, cutoff) > cutoff for b in (trip.ended_at, link.share_ended_at) if b is not None)
     return start, end, ongoing
 
 
@@ -222,7 +222,8 @@ async def lookup(db: AsyncSession, token: str) -> ShareLink:
 
 
 def _view(db: AsyncSession, link: ShareLink) -> ShareView:
-    return ShareView(db, link, *_effective_share_window(link, datetime.now(UTC)))
+    start, end, ongoing = _effective_share_window(link, datetime.now(UTC))
+    return ShareView(db, link, start, end, ongoing)
 
 
 async def resolve(db: AsyncSession, token: str, request: Request) -> ShareView:
