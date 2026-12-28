@@ -15,7 +15,7 @@ from fastapi import (
     Response,
     status,
 )
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.internal.appctx.config import AppConfig
@@ -29,8 +29,9 @@ from tracker_core.store.security import (
 )
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
-from ..deps import TokenClaims, current_user, get_current_claims
+from ..deps import TokenClaims, current_user, get_current_claims, get_db
 from ..limiter import limiter
+from ..schemas import Language
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +89,15 @@ class MeOut(BaseModel):
     id: str  # public_id (uuid)
     email: str
     features: list[str] = []
+    language: Language | None = None
+
+
+class MeUpdateIn(BaseModel):
+    """``PATCH /me``. Only the UI language; null clears it (the browser decides)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    language: Language | None
 
 
 def _set_session_cookie(resp: Response, token: str) -> None:
@@ -222,6 +232,10 @@ async def logout(
     return resp
 
 
+def _me_out(user: User, claims: TokenClaims) -> MeOut:
+    return MeOut(id=str(user.public_id), email=user.email, features=claims.features, language=user.language)
+
+
 @router.get("/me", response_model=MeOut)
 async def me(
     user: User = Depends(current_user),
@@ -229,8 +243,18 @@ async def me(
 ) -> MeOut:
     """Return the authenticated user's public id, email, and enabled features."""
     logger.debug("me", extra={"user_id": user.id})
-    return MeOut(
-        id=str(user.public_id),
-        email=user.email,
-        features=claims.features,
-    )
+    return _me_out(user, claims)
+
+
+# No CAN_WRITE check: the language is a personal preference, not trip data.
+@router.patch("/me", response_model=MeOut)
+async def update_me(
+    body: MeUpdateIn,
+    user: User = Depends(current_user),
+    claims: TokenClaims = Depends(get_current_claims),
+    db: AsyncSession = Depends(get_db),
+) -> MeOut:
+    """Set the account's UI language."""
+    user.language = body.language
+    await db.commit()
+    return _me_out(user, claims)

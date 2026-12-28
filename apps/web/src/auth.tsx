@@ -5,13 +5,16 @@ import {
   useState,
   ReactNode,
 } from "react";
-import { api, Me } from "./api";
+import { api, Language, Me } from "./api";
+import i18n from "./i18n";
 
 type Ctx = {
   me: Me | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Switches the UI at once, then saves it to the account. */
+  setLanguage: (language: Language) => Promise<void>;
 };
 
 const AuthCtx = createContext<Ctx | null>(null);
@@ -19,6 +22,15 @@ const AuthCtx = createContext<Ctx | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // The account's choice wins over this browser's saved one; an account
+  // without one keeps what it sees, so its share links default to that.
+  useEffect(() => {
+    if (!me) return;
+    if (me.language) void i18n.changeLanguage(me.language);
+    else
+      api.setLanguage(i18n.resolvedLanguage as Language).then(setMe, () => {}); // retried on the next load
+  }, [me]);
 
   useEffect(() => {
     (async () => {
@@ -44,9 +56,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setMe(null);
   };
+  const setLanguage = async (language: Language) => {
+    await i18n.changeLanguage(language);
+    setMe(await api.setLanguage(language));
+  };
 
   return (
-    <AuthCtx.Provider value={{ me, loading, login, logout }}>
+    <AuthCtx.Provider value={{ me, loading, login, logout, setLanguage }}>
       {children}
     </AuthCtx.Provider>
   );

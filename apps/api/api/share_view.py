@@ -30,13 +30,14 @@ from tracker_core.store.models import (
     PlaceMedia,
     ShareLink,
     Trip,
+    User,
 )
 from tracker_core.store.security import hash_share_token, verify_password
 from tracker_core.timeutil import align_tz, solar_date
 
 from .media_utils import Media, MediaOwner
 from .ownership import resolve_media_owner
-from .schemas import UTCModel, media_order
+from .schemas import Language, UTCModel, media_order
 
 LINK_NOT_FOUND = "Share link not found or inactive"
 MAX_SHARE_POINTS = 20_000
@@ -109,6 +110,7 @@ class PublicShareOut(UTCModel):
     positions: list[PublicPositionOut]
     places: list[PublicPlaceOut]
     overnight_spots: list[PublicOvernightSpotOut] = Field(default_factory=list)
+    language: Language | None = None  # the link's, else the owner's; null = the viewer's browser decides
 
 
 def _degrade_coordinate(coord: float, meters: int, lat: float | None = None) -> float:
@@ -305,6 +307,8 @@ class ShareView:
             positions=await self.positions(),
             places=await self.places(),
             overnight_spots=await self.spots(),
+            language=self.link.language
+            or await self.db.scalar(select(User.language).where(User.id == self.link.user_id)),
         )
 
     async def positions(self) -> list[PublicPositionOut]:

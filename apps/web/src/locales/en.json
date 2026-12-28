@@ -260,6 +260,8 @@
     "allSettings": "{{name}} · all settings",
     "name": "Name",
     "description": "Description",
+    "language": "Page language",
+    "languageAccount": "Like my account",
     "descriptionHint": "Shown to visitors",
     "delay": "Time delay (hours)",
     "blur": "Blur location",

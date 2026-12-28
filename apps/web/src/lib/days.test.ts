@@ -285,6 +285,7 @@ describe("shareDays", () => {
     ],
     places: [],
     overnight_spots: [],
+    language: null,
     ...over,
   });
   const days = (s: PublicShare) => shareDays(s, sharePositions(s));

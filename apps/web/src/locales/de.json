@@ -260,6 +260,8 @@
     "allSettings": "{{name}} · alle Einstellungen",
     "name": "Name",
     "description": "Beschreibung",
+    "language": "Sprache der Seite",
+    "languageAccount": "Wie mein Konto",
     "descriptionHint": "Für Besucher sichtbar",
     "delay": "Verzögerung (Stunden)",
     "blur": "Ort unscharf machen",

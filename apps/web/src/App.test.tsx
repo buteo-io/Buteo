@@ -153,6 +153,7 @@ const link: ShareLink = {
   is_active: true,
   has_password: false,
   include_all: false,
+  language: null,
   place_ids: ["p1"],
   overnight_spot_ids: ["s1"],
   created_at: hoursAgo(10),
@@ -169,6 +170,7 @@ const positions: Position[] = [0, 1, 2, 3].map((i) => ({
 }));
 
 let loggedIn = true;
+let language: string | null = null;
 let morePlaces: Place[] = [];
 const calls: string[] = [];
 const sent: Record<string, unknown> = {};
@@ -176,9 +178,14 @@ const unknown: string[] = [];
 
 function reply(method: string, path: string): [number, unknown] {
   const p = path.split("?")[0];
+  if (p === "/me" && method === "PATCH")
+    return (
+      (language = (sent["PATCH /me"] as { language: string }).language),
+      [200, { id: "u1", email: "ana@example.com", features: [], language }]
+    );
   if (p === "/me")
     return loggedIn
-      ? [200, { id: "u1", email: "ana@example.com", features: [] }]
+      ? [200, { id: "u1", email: "ana@example.com", features: [], language }]
       : [401, { detail: "Not authenticated" }];
   if (p === "/auth/login")
     return ((loggedIn = true), [200, { access_token: "x" }]);
@@ -254,6 +261,7 @@ function reply(method: string, path: string): [number, unknown] {
       { status: "created", place_id: "p9", media_id: "m9", trip_id: null },
     ];
   if (p === "/share-links" && method === "GET") return [200, [link]];
+  if (p === "/share-links/l1" && method === "PATCH") return [200, link];
   if (p === "/share-links" && method === "POST")
     return [201, { ...link, id: "l2", token: "tok" }];
   if (p === "/share-links/l1/preview")
@@ -270,6 +278,7 @@ function reply(method: string, path: string): [number, unknown] {
         positions: [],
         places: [],
         overnight_spots: [],
+        language: null,
       },
     ];
   unknown.push(`${method} ${path}`);
@@ -278,6 +287,7 @@ function reply(method: string, path: string): [number, unknown] {
 
 beforeEach(async () => {
   loggedIn = true;
+  language = null;
   morePlaces = [];
   calls.length = 0;
   for (const k in sent) delete sent[k];
@@ -335,6 +345,37 @@ describe("Login", () => {
     );
     expect(await screen.findAllByText("Norway")).not.toHaveLength(0);
     expect(calls).toContain("POST /auth/login");
+  });
+});
+
+describe("language", () => {
+  it("shows the account language after loading the session", async () => {
+    language = "de";
+    await show("/");
+    expect(screen.getByText("Vergangene Reisen")).toBeInTheDocument();
+  });
+
+  it("saves the shown language once when the account has none", async () => {
+    await show("/");
+    expect(sent["PATCH /me"]).toEqual({ language: "en" });
+    expect(language).toBe("en");
+  });
+
+  it("settings saves the language to the account", async () => {
+    await show("/settings");
+    await click(screen.getByRole("button", { name: "Deutsch" }));
+    expect(sent["PATCH /me"]).toEqual({ language: "de" });
+    expect(i18n.language).toBe("de");
+  });
+
+  it("a share link follows the account language unless one is picked", async () => {
+    await show("/share-links/l1/edit");
+    expect(
+      screen.getByRole("button", { name: "Like my account · English" }),
+    ).toHaveClass("on");
+    await click(screen.getByRole("button", { name: "Deutsch" }));
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(sent["PATCH /share-links/l1"]).toMatchObject({ language: "de" });
   });
 });
 
