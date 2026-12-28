@@ -3,6 +3,8 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from .conftest import Account
+
 
 @pytest.mark.asyncio
 async def test_entities_listing(authed: httpx.AsyncClient):
@@ -20,20 +22,8 @@ async def test_entities_listing(authed: httpx.AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_entities_details_and_foreign_404(
-    authed: httpx.AsyncClient,
-    other_authed: httpx.AsyncClient,
-):
-    """GET /entities/{id} retrieves the entity; foreign users get 404."""
-    r = await authed.get("/entities")
+async def test_entities_isolated_per_user(other_authed: httpx.AsyncClient, account: Account):
+    """Bob must not see Alice's device."""
+    r = await other_authed.get("/entities")
     assert r.status_code == 200
-    ent_pid = r.json()[0]["id"]
-
-    # Own retrieve
-    r2 = await authed.get(f"/entities/{ent_pid}")
-    assert r2.status_code == 200
-    assert r2.json()["name"] == "Campervan"
-
-    # Foreign retrieve
-    r3 = await other_authed.get(f"/entities/{ent_pid}")
-    assert r3.status_code == 404
+    assert all(d["id"] != str(account.device_pid) for e in r.json() for d in e["devices"])

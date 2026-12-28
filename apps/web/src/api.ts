@@ -4,25 +4,38 @@
 //
 // Resource IDs in the public API are UUID strings (public_id), not integers.
 
+// Cookie-authenticated fetch that throws the API's error message on non-2xx.
+// No default headers: uploads must let the browser set the multipart type.
+async function raw(path: string, init?: RequestInit): Promise<Response> {
+  const r = await fetch(`/api${path}`, { ...init, credentials: "include" });
+  if (!r.ok) throw new Error(await readError(r));
+  return r;
+}
+
 async function http<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(init?.headers as Record<string, string> | undefined),
   };
-  const r = await fetch(`/api${path}`, {
-    ...init,
-    headers,
-    credentials: "include",
-  });
-  if (!r.ok) throw new Error(await readError(r));
+  const r = await raw(path, { ...init, headers });
   if (r.status === 204) return undefined as T;
   return (await r.json()) as T;
 }
 
-// Hard ceiling enforced by the backend on analytics + export endpoints
-// (see backend/api/queries.py MAX_ANALYTICS_POINTS). Re-exported so panels
-// can mention it in helper text without having to know the magic number.
-export const MAX_ANALYTICS_POINTS = 200_000;
+function upload<T>(
+  path: string,
+  file: File,
+  headers?: Record<string, string>,
+  fields?: Record<string, string | number | undefined>,
+): Promise<T> {
+  const body = new FormData();
+  body.append("file", file);
+  for (const [k, v] of Object.entries(fields ?? {}))
+    if (v !== undefined) body.append(k, String(v));
+  return raw(path, { method: "POST", body, ...(headers && { headers }) }).then(
+    (r) => r.json(),
+  );
+}
 
 // FastAPI errors come in two shapes:
 //   - HTTPException:  {"detail": "string"}
@@ -62,7 +75,14 @@ export async function readError(r: Response): Promise<string> {
   return text;
 }
 
-export type Me = { id: string; email: string; features: string[] };
+export type Language = "en" | "de";
+/** `language`: null until the user picks one; the browser decides meanwhile. */
+export type Me = {
+  id: string;
+  email: string;
+  features: string[];
+  language: Language | null;
+};
 export type Device = {
   id: string;
   imei: string;
@@ -78,6 +98,7 @@ export type Entity = {
   devices: Device[];
 };
 export type Position = {
+  id: number;
   time_id: string;
   lon: number;
   lat: number;
@@ -96,35 +117,41 @@ export type Place = {
   // public ids of trips this place is linked to (many-to-many)
   trip_ids: string[];
   // media attached to this place
-  media?: PlaceMedia[];
+  media?: Media[];
 };
 
-export type PlaceMedia = {
-  id: string;
-  filename_original: string;
-  media_type: "image" | "video";
-  mime_type: string;
-  size_bytes: number;
-  created_at: string;
+/** Raw EXIF Capture time; the server converts it the same way as on upload. */
+export type ExifTime = {
+  datetime_original: string;
+  offset_time_original?: string;
+  subsec_time_original?: string;
 };
 
-export type OvernightSpotMedia = {
-  id: string;
-  filename_original: string;
-  media_type: "image" | "video";
-  mime_type: string;
-  size_bytes: number;
-  created_at: string;
-};
-
-export type MediaItem = PlaceMedia | OvernightSpotMedia;
-
-export type Overnight = {
-  started_at: string;
-  ended_at: string;
-  lon: number;
+/** A resized photo's original: its SHA-256, position and raw EXIF Capture time. */
+export type PhotoMeta = Partial<ExifTime> & {
+  sha256: string;
   lat: number;
-  duration_s: number;
+  lon: number;
+};
+
+export type TripPhotoResult = {
+  status: "created" | "attached" | "duplicate";
+  place_id: string;
+  media_id: string;
+};
+
+/** `trip_id`: the Trip the photo went on; null without one and for duplicates. */
+export type PhotoResult = TripPhotoResult & { trip_id: string | null };
+
+export type Media = {
+  id: string;
+  filename_original: string;
+  media_type: "image" | "video";
+  mime_type: string;
+  size_bytes: number;
+  created_at: string;
+  /** Capture time (UTC); owner-only, null when unknown. */
+  taken_at: string | null;
 };
 
 export type OvernightSpot = {
@@ -135,10 +162,10 @@ export type OvernightSpot = {
   lon: number;
   lat: number;
   nights_count: number;
-  last_stay_at?: string;
+  last_stay_at: string;
   created_at?: string;
   // media attached to this overnight spot
-  media?: OvernightSpotMedia[];
+  media?: Media[];
 };
 
 export type OvernightSpotDetect = {
@@ -146,20 +173,6 @@ export type OvernightSpotDetect = {
   created: number;
   updated: number;
   last_checked_position_time: string | null;
-};
-
-export type AutoTrip = {
-  started_at: string;
-  ended_at: string;
-  distance_km: number;
-  duration_s: number;
-  max_speed_kmh: number;
-  avg_speed_kmh: number;
-  start_lon: number;
-  start_lat: number;
-  end_lon: number;
-  end_lat: number;
-  points: number;
 };
 
 export type Trip = {
@@ -170,6 +183,20 @@ export type Trip = {
   started_at: string;
   // null = ongoing trip (effective end is "now" until closed via /end)
   ended_at: string | null;
+  /** A photo of the trip's Places or Overnight spots; may point at a deleted one. */
+  cover_media_id?: string | null;
+  /** Only on GET /trips; null there if computing it failed. */
+  summary?: TripSummary | null;
+};
+
+export type TripSummary = {
+  distance_km: number;
+  moving_s: number;
+  /** Media of the Trip's Places and Overnight spots. */
+  photos: number;
+  /** null = Overnight spot detection never ran for this Trip. */
+  overnight_spots: number | null;
+  nights: number | null;
 };
 
 export type TripStats = {
@@ -183,27 +210,6 @@ export type TripStats = {
   points: number;
 };
 
-export type Summary = {
-  trips: number;
-  distance_km: number;
-  duration_s: number;
-  max_speed_kmh: number;
-  avg_speed_kmh: number;
-  overnights: number;
-  points: number;
-};
-
-export type Mileage = {
-  granularity: "day" | "month" | "year";
-  total_km: number;
-  buckets: { label: string; km: number }[];
-};
-
-export type CategoryEntry = {
-  id: string;
-  name: string;
-};
-
 export type ShareLink = {
   id: string;
   trip_id: string;
@@ -215,11 +221,21 @@ export type ShareLink = {
   blur_meters: number;
   is_active: boolean;
   has_password?: boolean;
+  /** Share every Place and Overnight spot of the Trip, including new ones; the id lists are then ignored. */
+  include_all: boolean;
+  /** The public page's language; null follows the account language. */
+  language: Language | null;
   place_ids: string[];
   overnight_spot_ids: string[];
   created_at: string;
   updated_at: string;
 };
+
+/** `password`: set or change it; "" removes it; omitted keeps it. */
+export type ShareLinkBody = Omit<
+  ShareLink,
+  "id" | "created_at" | "updated_at" | "has_password"
+> & { password?: string };
 
 export type ShareLinkSecret = ShareLink & {
   token: string;
@@ -242,39 +258,17 @@ export const api = {
     }),
   logout: () => http<void>("/auth/logout", { method: "POST" }),
   me: () => http<Me>("/me"),
-  devices: () => http<Device[]>("/devices"),
+  setLanguage: (language: Language | null) =>
+    http<Me>("/me", { method: "PATCH", body: JSON.stringify({ language }) }),
   entities: () => http<Entity[]>("/entities"),
   latest: (id: string) =>
     http<Position | null>(`/devices/${id}/positions/latest`),
   history: (id: string, from?: string, to?: string, limit = 50000) =>
     http<Position[]>(`/devices/${id}/positions${qs({ from, to, limit })}`),
-  autoTrips: (id: string, from?: string, to?: string) =>
-    http<AutoTrip[]>(`/devices/${id}/trips${qs({ from, to })}`),
-  overnights: (id: string, from?: string, to?: string) =>
-    http<Overnight[]>(`/devices/${id}/overnights${qs({ from, to })}`),
-  summary: (id: string, from?: string, to?: string) =>
-    http<Summary>(`/devices/${id}/summary${qs({ from, to })}`),
-  mileage: (
-    id: string,
-    granularity: "day" | "month" | "year",
-    from?: string,
-    to?: string,
-  ) => http<Mileage>(`/devices/${id}/mileage${qs({ granularity, from, to })}`),
-  download: async (
-    id: string,
-    fmt: "gpx" | "csv",
-    from?: string,
-    to?: string,
-  ) => {
-    const r = await fetch(
-      `/api/devices/${id}/export.${fmt}${qs({ from, to })}`,
-      {
-        credentials: "include",
-      },
-    );
-    if (!r.ok) throw new Error(await readError(r));
-    return await r.blob();
-  },
+  deletePosition: (deviceId: string, positionId: number) =>
+    http<void>(`/devices/${deviceId}/positions/${positionId}`, {
+      method: "DELETE",
+    }),
 
   trips: () => http<Trip[]>("/trips"),
   createTrip: (body: Omit<Trip, "id">) =>
@@ -290,20 +284,60 @@ export const api = {
   tripStats: (id: string) => http<TripStats>(`/trips/${id}/stats`),
   tripPositions: (id: string) => http<Position[]>(`/trips/${id}/positions`),
   tripPlaces: (id: string) => http<Place[]>(`/trips/${id}/places`),
+  // `lang` picks the language of a new Place's Default name.
+  uploadTripPhoto: (
+    tripId: string,
+    file: File,
+    lang: string,
+    meta?: PhotoMeta,
+  ) =>
+    upload<TripPhotoResult>(
+      `/trips/${tripId}/photos`,
+      file,
+      { "Accept-Language": lang },
+      meta,
+    ),
+  // `trip`: "auto" puts the photo on the Trip spanning its Capture time, else on no Trip.
+  uploadPhoto: (
+    file: File,
+    lang: string,
+    trip: "auto" | "none",
+    meta?: PhotoMeta,
+  ) =>
+    upload<PhotoResult>(
+      "/photos",
+      file,
+      { "Accept-Language": lang },
+      { ...meta, trip },
+    ),
+  knownHashesAll: (hashes: string[], captures: (PhotoMeta & ExifTime)[]) =>
+    http<{ known: string[] }>("/media/known-hashes", {
+      method: "POST",
+      body: JSON.stringify({ hashes, captures }),
+    }),
+  knownHashes: (
+    tripId: string,
+    hashes: string[],
+    captures: (PhotoMeta & ExifTime)[],
+  ) =>
+    http<{ known: string[] }>(`/trips/${tripId}/media/known-hashes`, {
+      method: "POST",
+      body: JSON.stringify({ hashes, captures }),
+    }),
   tripOvernightSpots: (id: string) =>
     http<OvernightSpot[]>(`/trips/${id}/overnight-spots`),
+  /** Every Overnight spot of every Trip, most recent stay first. */
+  overnightSpots: () => http<OvernightSpot[]>("/overnight-spots"),
   detectTripOvernightSpots: (id: string) =>
     http<OvernightSpotDetect>(`/trips/${id}/overnight-spots/detect`, {
       method: "POST",
     }),
-  exportTripGpx: async (tripId: string, includeMetadata: boolean) => {
-    const r = await fetch(
-      `/api/trips/${tripId}/export.gpx${qs({ include_metadata: includeMetadata ? "true" : "false" })}`,
-      {
-        credentials: "include",
-      },
-    );
-    if (!r.ok) throw new Error(await readError(r));
+  exportTripGpx: async (tripId: string) => {
+    const r = await raw(`/trips/${tripId}/export.gpx`);
+    return await r.blob();
+  },
+  exportDeviceGpx: async (deviceId: string, from: string, to: string) => {
+    const r = await raw(`/devices/${deviceId}/export.gpx${qs({ from, to })}`);
     return await r.blob();
   },
 
@@ -318,25 +352,12 @@ export const api = {
   deletePlace: (id: string) =>
     http<void>(`/places/${id}`, { method: "DELETE" }),
 
-  placeMedia: (placeId: string) =>
-    http<PlaceMedia[]>(`/places/${placeId}/media`),
-  uploadPlaceMedia: async (
-    placeId: string,
-    file: File,
-  ): Promise<PlaceMedia> => {
-    const formData = new FormData();
-    formData.append("file", file);
-    const r = await fetch(`/api/places/${placeId}/media`, {
-      method: "POST",
-      body: formData,
-      credentials: "include",
-    });
-    if (!r.ok) throw new Error(await readError(r));
-    return r.json();
-  },
+  uploadPlaceMedia: (placeId: string, file: File) =>
+    upload<Media>(`/places/${placeId}/media`, file),
   deletePlaceMedia: (placeId: string, mediaId: string) =>
     http<void>(`/places/${placeId}/media/${mediaId}`, { method: "DELETE" }),
   serveMedia: (mediaId: string) => `/api/media/${mediaId}/serve`,
+  serveMediaThumb: (mediaId: string) => `/api/media/${mediaId}/thumb`,
 
   updateOvernightSpot: (
     id: string,
@@ -347,47 +368,69 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  overnightSpotMedia: (spotId: string) =>
-    http<OvernightSpotMedia[]>(`/overnight-spots/${spotId}/media`),
-  uploadOvernightSpotMedia: async (
-    spotId: string,
-    file: File,
-  ): Promise<OvernightSpotMedia> => {
-    const formData = new FormData();
-    formData.append("file", file);
-    const r = await fetch(`/api/overnight-spots/${spotId}/media`, {
-      method: "POST",
-      body: formData,
-      credentials: "include",
-    });
-    if (!r.ok) throw new Error(await readError(r));
-    return r.json();
-  },
+  uploadOvernightSpotMedia: (spotId: string, file: File) =>
+    upload<Media>(`/overnight-spots/${spotId}/media`, file),
   deleteOvernightSpotMedia: (spotId: string, mediaId: string) =>
     http<void>(`/overnight-spots/${spotId}/media/${mediaId}`, {
       method: "DELETE",
     }),
 
   shareLinks: () => http<ShareLink[]>("/share-links"),
-  createShareLink: (
-    body: Omit<ShareLink, "id" | "created_at" | "updated_at">,
-  ) =>
+  createShareLink: (body: ShareLinkBody) =>
     http<ShareLinkSecret>("/share-links", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateShareLink: (
-    id: string,
-    body: Partial<Omit<ShareLink, "id" | "created_at" | "updated_at">>,
-  ) =>
+  updateShareLink: (id: string, body: Partial<ShareLinkBody>) =>
     http<ShareLink>(`/share-links/${id}`, {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
   rotateShareLink: (id: string) =>
     http<ShareLinkSecret>(`/share-links/${id}/rotate`, { method: "POST" }),
-  revokeShareLink: (id: string) =>
-    http<void>(`/share-links/${id}/revoke`, { method: "POST" }),
   deleteShareLink: (id: string) =>
     http<void>(`/share-links/${id}`, { method: "DELETE" }),
+
+  // What a Share link's visitor sees. Throws "PASSWORD_REQUIRED" until unlocked.
+  publicShare: (token: string) => http<PublicShare>(`/share/${token}`),
+  unlockShare: (token: string, password: string) =>
+    http<{ ok: boolean }>(`/share/${token}/verify`, {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    }),
+  shareMedia: (token: string, mediaId: string) =>
+    `/api/share/${token}/media/${mediaId}`,
+  shareMediaThumb: (token: string, mediaId: string) =>
+    `/api/share/${token}/media/${mediaId}/thumb`,
+  // The owner's view of the same page: any state, no password.
+  shareLinkPreview: (id: string) =>
+    http<PublicShare>(`/share-links/${id}/preview`),
+};
+
+/** `taken_on`: local day (from 04:00, like the timeline) of the Capture time (upload time if unknown), YYYY-MM-DD. */
+export type PublicMedia = Pick<Media, "id" | "media_type" | "mime_type"> & {
+  taken_on: string;
+};
+export type PublicPlace = Omit<Place, "trip_ids" | "media"> & {
+  media: PublicMedia[];
+};
+export type PublicSpot = Pick<
+  OvernightSpot,
+  "id" | "name" | "notes" | "lon" | "lat" | "nights_count"
+> & { media: PublicMedia[] };
+export type PublicShare = {
+  trip_name: string;
+  trip_description: string | null;
+  started_at: string;
+  /** End of what the link shows: the Trip's end, or now minus the delay. */
+  ended_at: string | null;
+  blur_meters: number;
+  delay_hours: number;
+  /** More track can still appear through this link: the end trails now minus the delay. */
+  ongoing: boolean;
+  positions: { time_id: string; lon: number; lat: number }[];
+  places: PublicPlace[];
+  overnight_spots: PublicSpot[];
+  /** The link's, else the owner's language; null: the viewer's browser decides. */
+  language: Language | null;
 };

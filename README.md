@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="apps/web/public/buteo-eagle-logo-lg.svg" alt="Buteo" width="200" />
+<img src="docs/assets/buteo-eagle-logo-lg.svg" alt="Buteo" width="200" />
 
 # Buteo
 
@@ -67,14 +67,18 @@ Copy the example configuration to kickstart your environment:
 ```bash
 cp .env.example .env
 ```
-Set `DATA_DIR` in the `.env` file (SQLite is the supported database).
-*(Optionally tweak the `.env` file to customize your secret tokens and database paths).*
+Set `JWT_SECRET` (generate with `openssl rand -hex 32`; compose refuses to start without it) and `DATA_DIR` in the `.env` file (SQLite is the supported database).
+
+The compose file attaches to an external Docker network named `proxy` (shared with Traefik). Create it once if it does not exist:
+```bash
+docker network create proxy
+```
 
 ### 3. Launch the Stack
 ```bash
 docker compose up -d --build
 ```
-Your Buteo instance is now running! Navigate to **http://localhost:5124** in your web browser or the domain you've linked it to with your reverse-proxy.
+The one-shot `migrate` service sets up the databases before the API and ingest start. Your Buteo instance is now running! Navigate to **http://localhost:5124** (`FRONTEND_PORT`) in your web browser or the domain you've linked it to with your reverse-proxy.
 
 ### 4. Provision Your Account
 Create your first user account via the CLI manager:
@@ -89,6 +93,13 @@ Add your tracking device to your account:
 docker compose run --rm api python -m tracker_core.cli.manage create-device \
   --email you@example.com --imei 123456789012345 --name "Our Camper"
 ```
+
+### 6. Optional: Name Photo Places After Sights
+Places created from uploaded trip photos are named after the nearest Town. To name them after a nearby sight instead (beach, historic site, castle, bridge, fort, church, monastery, museum, park, viewpoint, waterfall, peak…), import the POI data once:
+```bash
+docker compose run --rm api python -m tracker_core.cli.manage import-pois
+```
+It downloads the GeoNames world dump (about 400 MB, takes about a minute), keeps only the POIs (about 260,000, 17 MB) in `DATA_DIR/pois.db` and deletes the download. A new Place gets the name of the nearest POI within 1 km, else the nearest Town within 15 km, else "Photo". Re-run the command to refresh the data. Details: [Updating Town and POI Data](docs/deployment.md#updating-town-and-poi-data).
 
 ---
 
@@ -118,7 +129,7 @@ We are active travelers and engineers building Buteo in the open.
 
 - [x] Responsive PWA (Progressive Web App) support for seamless mobile mapping ([Installation Guide](docs/pwa_installation.md))
 - [x] Multi-night overnight clustering and database cascades
-- [x] GPX, KML, and GeoJSON trip exports
+- [x] GPX trip exports
 - [ ] Offline-first maps for remote backcountry exploration
 - [ ] Multi-day storytelling logs automatically combining photos and telemetry
 - [ ] Native iOS & Android companion applications
@@ -136,11 +147,11 @@ Whether you're a developer, designer, copywriter, or outdoor enthusiast, we'd lo
 # Run local developer stack
 docker compose up -d --build
 
-# Run tests
-pytest apps/api/api/tests/
+# Run tests (needs DATA_DIR and JWT_SECRET, see CONTRIBUTING.md)
+pytest apps/api
 
 # Lint
-ruff check apps/api apps/ingest packages/core
+ruff check --config packages/core/pyproject.toml apps/api apps/ingest packages/core
 ```
 
 ### Join Us

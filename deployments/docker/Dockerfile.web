@@ -1,8 +1,7 @@
 FROM node:24.22.1-alpine AS build
-WORKDIR /app
-COPY apps/web/package.json apps/web/package-lock.json* ./apps/web/
 WORKDIR /app/apps/web
-RUN npm install --no-audit --no-fund
+COPY apps/web/package.json apps/web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
 COPY apps/web ./
 RUN npm run build
 

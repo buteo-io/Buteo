@@ -16,20 +16,22 @@ import logging
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from tracker_core.custom_logger import configure_logging
 from tracker_core.internal.appctx.config import AppConfig
+from tracker_core.queries import TooManyPositions
 from tracker_core.store.identity_db import IdentitySessionLocal, init_identity_db
+from tracker_core.store.security import ShareLinkNotFound
 
 from .limiter import limiter
 from .routers import (
     analytics,
     auth,
-    devices,
     entities,
     media,
     overnight_spots,
@@ -37,6 +39,7 @@ from .routers import (
     positions,
     public_share,
     share_links,
+    trip_photos,
     trips,
 )
 
@@ -53,6 +56,14 @@ async def lifespan(_app: FastAPI):
         logger.exception("startup_failed_init_identity_db")
         raise
     yield
+
+
+async def _too_many_positions(_request: Request, exc: TooManyPositions) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, content={"detail": str(exc)})
+
+
+async def _share_link_not_found(_request: Request, exc: ShareLinkNotFound) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(exc)})
 
 
 def create_app() -> FastAPI:
@@ -77,6 +88,8 @@ def create_app() -> FastAPI:
     # Rate limiter (slowapi) — shared instance used by auth.
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_exception_handler(TooManyPositions, _too_many_positions)
+    app.add_exception_handler(ShareLinkNotFound, _share_link_not_found)
 
     app.add_middleware(
         CORSMiddleware,
@@ -132,12 +145,12 @@ def create_app() -> FastAPI:
         return response
 
     app.include_router(auth.router, tags=["auth"])
-    app.include_router(devices.router, tags=["devices"])
     app.include_router(entities.router, tags=["entities"])
     app.include_router(positions.router, tags=["positions"])
     app.include_router(places.router, tags=["places"])
     app.include_router(analytics.router, tags=["analytics"])
     app.include_router(trips.router, tags=["trips"])
+    app.include_router(trip_photos.router, tags=["trips"])
     app.include_router(overnight_spots.router, tags=["overnight-spots"])
     app.include_router(share_links.router, tags=["share-links"])
     app.include_router(public_share.router, tags=["public"])

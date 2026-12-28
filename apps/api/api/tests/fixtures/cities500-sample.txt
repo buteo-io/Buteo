@@ -1,0 +1,4 @@
+3531673	Cancún	Cancun		21.17429	-86.84656	P	PPL	MX		23	005			628306		10	America/Cancun	2026-01-01
+9000001	Centro	Centro		21.16000	-86.85000	P	PPLX	MX		23	005			0		10	America/Merida	2026-01-01
+9000002	Laguna Nichupté	Laguna Nichupte		21.10000	-86.78000	H	LK	MX		23				0		0	America/Cancun	2026-01-01
+3523349	Mérida	Merida		20.97537	-89.61696	P	PPLA	MX		31	050			777615		9	America/Merida	2026-01-01

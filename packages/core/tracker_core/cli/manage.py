@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,8 +14,6 @@ from sqlalchemy import select
 from tracker_core.custom_logger import configure_logging
 from tracker_core.features import VALID_FEATURES, Feature
 from tracker_core.internal.appctx.config import AppConfig
-from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
-from tracker_core.store.core_db import init_core_db as init_db
 from tracker_core.store.identity_db import (
     GPSDevice,
     IdentitySessionLocal,
@@ -23,7 +22,10 @@ from tracker_core.store.identity_db import (
 )
 from tracker_core.store.models import Device, Entity, User
 from tracker_core.store.security import hash_password
-from tracker_core.store.tenant_db_manager import current_tenant_id, tenant_db_manager
+from tracker_core.store.tenant_db_manager import tenant_db_manager
+from tracker_core.towns import POIS_URL, TOWNS_URL, import_pois, import_towns, pois_path, towns_path
+
+logger = logging.getLogger(__name__)
 
 
 def _run(coro):
@@ -37,24 +39,33 @@ def cli() -> None:
 
 
 @cli.command("init-db")
-@click.option("--tenant-id", help="Migrate a specific tenant. If omitted, migrates ALL active tenants.")
+@click.option(
+    "--tenant-id",
+    help="Migrate a specific tenant. If omitted, migrates ALL tenants; failures on inactive ones are logged and skipped.",
+)
 def init_db_cmd(tenant_id: str | None) -> None:
     """Run alembic migrations on identity and tenant databases. Idempotent."""
 
     async def _():
         await init_identity_db()
         if tenant_id:
-            url = tenant_db_manager.get_tenant_url(tenant_id)
             click.echo(f"Migrating tenant {tenant_id}...")
-            await init_db(url)
+            await tenant_db_manager.ensure_migrated(tenant_id)
         else:
-            click.echo("No tenant-id specified. Migrating ALL active tenant databases...")
+            click.echo("No tenant-id specified. Migrating ALL tenant databases...")
             async with IdentitySessionLocal() as id_s:
-                tenants = (await id_s.scalars(select(Tenant).where(Tenant.is_active))).all()
+                # Inactive too: reactivation must not depend on lazy migration racing between api and ingest.
+                tenants = (await id_s.scalars(select(Tenant))).all()
             for t in tenants:
-                url = tenant_db_manager.get_tenant_url(t.tenant_id)
                 click.echo(f"Migrating tenant {t.tenant_id}...")
-                await init_db(url)
+                try:
+                    await tenant_db_manager.ensure_migrated(t.tenant_id)
+                except Exception as e:
+                    if t.is_active:
+                        raise
+                    # A dead inactive tenant must not keep api/ingest down for everyone.
+                    logger.exception("tenant_migrate_failed_inactive", extra={"tenant_id": t.tenant_id})
+                    click.echo(f"WARNING: skipped inactive tenant {t.tenant_id}: {e}", err=True)
         click.echo("ok")
 
     _run(_())
@@ -106,13 +117,8 @@ def create_user(email: str, password: str, tenant_id: str | None) -> None:
             id_s.add(tenant)
             await id_s.commit()
 
-        # Bootstrap tenant's schema
-        tenant_url = tenant_db_manager.get_tenant_url(target_tenant_id)
-        await init_db(tenant_url)
-
-        # Create user + entity in tenant database
-        current_tenant_id.set(target_tenant_id)
-        async with SessionLocal() as s:
+        # Create user + entity in tenant database (first session bootstraps its schema)
+        async with tenant_db_manager.get_tenant_session(target_tenant_id) as s:
             existing_user = await s.scalar(select(User).where(User.email == norm))
             if existing_user:
                 raise click.ClickException(f"user already exists: {norm}")
@@ -182,8 +188,7 @@ def create_device(email: str, imei: str, name: str, entity_name: str | None = No
             tenant_id = tenant.tenant_id
 
         # 2. Add device metadata to tenant database
-        current_tenant_id.set(tenant_id)
-        async with SessionLocal() as s:
+        async with tenant_db_manager.get_tenant_session(tenant_id) as s:
             u = await s.scalar(select(User).where(User.email == norm))
             if not u:
                 raise click.ClickException(f"local user {norm} not found inside tenant DB")
@@ -235,8 +240,7 @@ def revoke_device(imei: str) -> None:
             await id_s.commit()
 
         # Revoke inside tenant database
-        current_tenant_id.set(tenant_id)
-        async with SessionLocal() as s:
+        async with tenant_db_manager.get_tenant_session(tenant_id) as s:
             d = await s.scalar(select(Device).where(Device.imei == imei))
             if d:
                 d.revoked_at = datetime.now(tz=UTC)
@@ -262,8 +266,7 @@ def deactivate_user(email: str) -> None:
             await id_s.commit()
             tenant_id = tenant.tenant_id
 
-        current_tenant_id.set(tenant_id)
-        async with SessionLocal() as s:
+        async with tenant_db_manager.get_tenant_session(tenant_id) as s:
             u = await s.scalar(select(User).where(User.email == norm))
             if u:
                 u.is_active = False
@@ -289,8 +292,7 @@ def activate_user(email: str) -> None:
             await id_s.commit()
             tenant_id = tenant.tenant_id
 
-        current_tenant_id.set(tenant_id)
-        async with SessionLocal() as s:
+        async with tenant_db_manager.get_tenant_session(tenant_id) as s:
             u = await s.scalar(select(User).where(User.email == norm))
             if u:
                 u.is_active = True
@@ -335,6 +337,9 @@ def delete_tenant(tenant_id: str) -> None:
             tenant = await id_s.scalar(select(Tenant).where(Tenant.tenant_id == tenant_id))
             if not tenant:
                 raise click.ClickException(f"tenant not found: {tenant_id}")
+            # Media lives under uploads/<user_id> (tenant-DB user ids); read before the DB goes away.
+            async with tenant_db_manager.get_tenant_session(tenant_id) as ts:
+                user_ids = list((await ts.scalars(select(User.id))).all())
             await id_s.delete(tenant)
             await id_s.commit()
 
@@ -350,13 +355,61 @@ def delete_tenant(tenant_id: str) -> None:
             shm_file.unlink(missing_ok=True)
 
         data_dir = AppConfig.data_dir or "/data"
-        uploads_dir = Path(data_dir) / "uploads" / tenant_id
-        if uploads_dir.exists() and uploads_dir.is_dir():
-            shutil.rmtree(uploads_dir)
+        for uid in user_ids:
+            uploads_dir = Path(data_dir) / "uploads" / str(uid)
+            if uploads_dir.is_dir():
+                shutil.rmtree(uploads_dir)
 
         click.echo("ok")
 
     _run(_())
+
+
+@cli.command("media-backfill")
+@click.option("--tenant", "tenant_id", help="Only this tenant. If omitted, all tenants.")
+def media_backfill(tenant_id: str | None) -> None:
+    """Clean media uploaded before cleaning existed (ADR 0001). Safe to re-run; never deletes rows."""
+    # Cleaning (Pillow, ffmpeg) lives in the API package, so this runs in the api image.
+    from api.media_backfill import backfill
+
+    async def _():
+        q = select(Tenant.tenant_id).order_by(Tenant.id)
+        if tenant_id:
+            q = q.where(Tenant.tenant_id == tenant_id)
+        async with IdentitySessionLocal() as id_s:
+            tenant_ids = (await id_s.scalars(q)).all()
+        if tenant_id and not tenant_ids:
+            raise click.ClickException(f"tenant not found: {tenant_id}")
+        for tid in tenant_ids:
+            c = await backfill(tid, click.echo)
+            click.echo(f"tenant {tid}: {c['processed']} processed, {c['duplicate']} duplicate, {c['failed']} failed")
+
+    _run(_())
+
+
+@cli.command("import-towns")
+@click.option("--source", default=TOWNS_URL, show_default=True, help="GeoNames dump (.zip or .txt): path or URL.")
+def import_towns_cmd(source: str) -> None:
+    """Build the offline Town database in the data directory. A failed import keeps the old one."""
+    try:
+        count = import_towns(source)
+    except Exception as e:
+        raise click.ClickException(f"import-towns failed: {e}") from e
+    click.echo(f"imported {count} towns into {towns_path()}")
+
+
+@cli.command("import-pois")
+@click.option("--source", default=POIS_URL, show_default=True, help="GeoNames dump (.zip or .txt): path or URL.")
+def import_pois_cmd(source: str) -> None:
+    """Build the offline POI database (beaches, historic sites, ...) in the data directory.
+
+    Keeps only the POIs; a downloaded dump is deleted afterwards. A failed import keeps the old database.
+    """
+    try:
+        count = import_pois(source)
+    except Exception as e:
+        raise click.ClickException(f"import-pois failed: {e}") from e
+    click.echo(f"imported {count} POIs into {pois_path()}")
 
 
 @cli.group("features")

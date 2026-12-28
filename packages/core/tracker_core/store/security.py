@@ -13,6 +13,7 @@ JWT claims used:
 from __future__ import annotations
 
 import hashlib
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -141,3 +142,26 @@ def hash_share_token(token: str) -> str:
     """
     pepper = AppConfig.share_token_pepper or AppConfig.jwt_secret
     return hashlib.sha256(f"{pepper}:{token}".encode()).hexdigest()
+
+
+class ShareLinkNotFound(LookupError):
+    """No active Share link for a token: malformed, unknown tenant, unknown secret or inactive link."""
+
+    def __init__(self) -> None:
+        super().__init__("Share link not found or inactive")
+
+
+def share_token_tenant(token: str) -> str | None:
+    """Return the tenant id of a share token, or ``None`` if malformed.
+
+    Share tokens are built as ``"{tenant_id}_{random_secret}"``. tenant_id is
+    tnt<uuid> and contains no underscores, so the first underscore is the
+    unambiguous delimiter, independent of the secret length.
+    """
+    tenant_id, sep, _ = token.partition("_")
+    return tenant_id if sep and tenant_id else None
+
+
+def issue_token(tenant_id: str) -> str:
+    """Return a new clear-text share token for ``tenant_id``; :func:`share_token_tenant` reads it back."""
+    return f"{tenant_id}_{secrets.token_urlsafe(32)}"

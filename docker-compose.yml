@@ -26,10 +26,37 @@ services:
       timeout: 3s
       retries: 20
 
+  # One-shot: migrate identity + all tenant DBs before api/ingest start,
+  # so the two never run the same Alembic migration concurrently.
+  # Then import the Town data (GeoNames) only if it is missing; a failed
+  # import does not block startup (Capture times fall back to lon/15).
+  migrate:
+    build:
+      context: .
+      dockerfile: deployments/docker/Dockerfile.api
+    command:
+      - sh
+      - -c
+      - >-
+        python -m tracker_core.cli.manage init-db &&
+        { [ -f /data/towns.db ] || python -m tracker_core.cli.manage import-towns ||
+        echo "import-towns failed; uploads work without Town data, retry with: manage import-towns" >&2; }
+    environment:
+      DATA_DIR: /data
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env (use `openssl rand -hex 32`)}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+    networks:
+      - internal
+
   api:
     build:
       context: .
       dockerfile: deployments/docker/Dockerfile.api
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     environment:
       DATA_DIR: /data
       JWT_SECRET:
@@ -67,6 +94,9 @@ services:
       context: .
       dockerfile: deployments/docker/Dockerfile.ingest
     command: ["python", "-m", "ingest.ingest"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     environment:
       DATA_DIR: /data
       JWT_SECRET: ${JWT_SECRET}
@@ -74,9 +104,9 @@ services:
     volumes:
       - ${DATA_DIR:-./data}:/data
     ports:
-      # Codec 8 TCP (Teltonika FMC920). Bind to localhost; port-forward to expose.
+      # Codec 8 TCP (Teltonika FMC920). Published on all host interfaces; firewall if needed.
       - "${INGEST_CODEC8_PORT:-5027}:${INGEST_CODEC8_PORT:-5027}"
-      # OsmAnd / Traccar Client HTTP. Bind to localhost; reverse-proxy or VPN for external access.
+      # OsmAnd / Traccar Client HTTP. Published on all host interfaces (plain HTTP); prefer the Traefik HTTPS route.
       - "${INGEST_OSMAND_PORT:-8766}:${INGEST_OSMAND_PORT:-8766}"
     networks:
       - internal
@@ -97,7 +127,7 @@ services:
     environment:
       API_UPSTREAM: ${API_UPSTREAM:-api:8765}
     ports:
-      # Host port for local dev. Access at http://localhost:8080
+      # Host port for local dev. Access at http://localhost:5124 (FRONTEND_PORT)
       - "${FRONTEND_PORT:-5124}:80"
     depends_on:
       - api

@@ -17,3 +17,5 @@ backups/
 data/*
 .planning/*
 .vscode
+.scratch/
+graphify-out/

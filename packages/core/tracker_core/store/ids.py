@@ -1,5 +1,7 @@
 """ID generation helpers with human-readable prefixes."""
 
+from __future__ import annotations
+
 import uuid
 from typing import Annotated
 
@@ -50,18 +52,3 @@ PREFIX_TO_MODEL = {
     "ovs": "overnight_spot",
     "shl": "share_link",
 }
-
-
-def infer_type(public_id: str) -> str | None:
-    """Infer model type from public_id prefix.
-
-    Args:
-        public_id: A prefixed public_id string like 'usrabc123...'
-
-    Returns:
-        Model name or None if unknown prefix.
-    """
-    if len(public_id) < 3:
-        return None
-    prefix = public_id[:3]
-    return PREFIX_TO_MODEL.get(prefix)

@@ -8,6 +8,8 @@ This document details the system design, component boundaries, data flow pipelin
 
 Buteo is a modular open-core platform separated into three principal services (`apps/api`, `apps/ingest`, `apps/web`) and a shared domain package (`packages/core/tracker_core`).
 
+The web UI is served at `/` by the web image; old `/v2/...` paths redirect to `/...`.
+
 ```mermaid
 graph TD
     %% Clients
@@ -37,7 +39,7 @@ graph TD
     %% Database
     subgraph Storage [Persistence]
         identity_db[(Central Identity DB<br/>SQLite / PostgreSQL (experimental))]
-        tenant_dbs[(Tenant Isolated DBs<br/>tenant_*.db / tracker_tenant_*)]
+        tenant_dbs[(Tenant Isolated DBs<br/>tnt*.db / tracker_tenant_*)]
     end
 
     %% Routing Flow
@@ -67,10 +69,10 @@ graph TD
 
 The monorepo centers around `tracker_core` to prevent duplication of logic across independent deployment units (API and Ingest).
 
-- **`store/`**: SQLAlchemy ORM declarations (`models.py`) and transactional connection engines (`db.py`). 
+- **`store/`**: SQLAlchemy ORM declarations (`models.py`), the identity DB (`identity_db.py`), per-tenant engines and migrations (`core_db.py`, `tenant_db_manager.py`), the shared ingest seam (`ingest.py`), and JWT / password / share-token helpers (`security.py`).
 - **`internal/appctx/`**: Pydantic-Settings declaration (`config.py`) parsing and validating environment configuration.
-- **`analytics.py`**: Pure utility library for geographic and trip calculations (Haversine distances, path smoothing, spatial aggregation, trip isolation, export builders).
-- **`overnight_service.py`**: Business-domain orchestrator for incremental overnight spot detection and merging logic.
+- **`analytics.py`**: Pure utility library for geographic and trip calculations (Haversine distances, track simplification, overnight detection, GPX export).
+- **`overnight_service.py`**: Overnight spot detection: rescans the full trip window (skipped while the last-checked-position marker is current; cooldown for ongoing trips) and reconciles results with stored spots, never auto-deleting spots with user content or a share-link selection.
 - **`queries.py`**: Centralized, performance-optimized database queries with window constraints and safety caps.
 - **`alembic/`**: Active database schema and step-by-step SQL migration paths.
 
@@ -113,9 +115,10 @@ sequenceDiagram
             Ingest-->>Dev: Reject / Disconnect / HTTP 401 or 410
         else Device Validated
             Note over Ingest: Extract coords, timestamp, speed, altitude, satellite stats
+            Note over Ingest: Skip fixes already stored (same time, lon, lat), e.g. a resent batch
             Note over Ingest: Apply Ingest outlier filtering (spike defense)
             Ingest->>TenantDB: Insert Position record
-            Ingest-->>Dev: Confirm Write (HTTP 200 / Codec ACK)
+            Ingest-->>Dev: Confirm Write (HTTP 200 / Codec ACK of all records received)
         end
     end
 ```
@@ -133,15 +136,15 @@ sequenceDiagram
     Web->>API: Request Trip Positions (e.g. GET /trips/{id}/positions)
     API->>DB: Fetch associated raw Position records in window
     DB-->>API: Return records
-    API->>Core: Process positions (Haversine mileage, simplify path if requested)
-    Core-->>API: Return computed geospatial track & bounds
+    API->>Core: Compute stats (Haversine mileage, stops, overnights)
+    Core-->>API: Return computed values
     
     alt Shared Link Access
         Note over API: Apply Share Link Rules (Blur Radius, Delay Cutoff, Places inclusion)
-        API->>Core: Apply blur corridor & date-bound filtering
+        Note over API: share_view.py blurs coordinates & clamps to the share window
     end
     
-    API-->>Web: Serve standardized GeoJSON or JSON response
+    API-->>Web: Serve JSON response (GPX for trip exports)
 ```
 
 ---
@@ -152,9 +155,8 @@ Buteo handles multiple trackers across different real-world entities (e.g., vehi
 
 ```mermaid
 erDiagram
-    User ||--o{ Device : "manages"
+    User ||--o{ Entity : "owns"
     User ||--o{ Place : "defines"
-    User ||--o{ Tag : "owns"
     User ||--o{ ShareLink : "configures"
     User ||--o{ OvernightSpot : "owns"
 
@@ -176,7 +178,7 @@ erDiagram
         int id PK
         uuid public_id UK
         string email UNIQUE
-        string password_hash
+        bool is_active
         int token_version
         datetime created_at
     }
@@ -184,8 +186,9 @@ erDiagram
     Entity {
         int id PK
         uuid public_id UK
+        int user_id FK
         string name
-        string entity_type "vehicle | pet | person | tracker"
+        string type
         datetime created_at
     }
 
@@ -194,7 +197,6 @@ erDiagram
         uuid public_id UK
         string imei UNIQUE
         string name
-        int user_id FK
         int entity_id FK
         datetime last_seen_at
         datetime revoked_at
@@ -229,7 +231,7 @@ erDiagram
         double lon
         string name
         string notes
-        int place_type_id FK
+        string place_category
     }
 
     PlaceMedia {
@@ -242,12 +244,6 @@ erDiagram
         datetime created_at
     }
 
-    Tag {
-        int id PK
-        int user_id FK
-        string name
-    }
-
     ShareLink {
         int id PK
         uuid public_id UK
@@ -255,8 +251,11 @@ erDiagram
         int trip_id FK
         string token "SHA-256 hashed"
         int delay_hours
-        double blur_meters
-        datetime expires_at
+        int blur_meters
+        datetime share_started_at
+        datetime share_ended_at
+        string password_hash "optional, bcrypt"
+        bool is_active
     }
 
     OvernightSpot {

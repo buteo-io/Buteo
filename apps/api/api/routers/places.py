@@ -8,10 +8,9 @@ inverse read-only list under ``GET /trips/{id}/places``.
 Places can also have media (images/videos) attached.
 """
 
+from __future__ import annotations
+
 import logging
-import shutil
-import uuid
-from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
@@ -19,26 +18,19 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.features import Feature
-from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import (
-    Device,
-    Entity,
     Place,
     PlaceMedia,
     Trip,
     User,
 )
 
-from ..deps import current_user, get_db, own_place, require_feature
+from .. import media_utils
+from ..deps import current_user, get_db, require_feature
 from ..limiter import limiter
-from ..media_utils import (
-    ALLOWED_IMAGE_MIMES,
-    ALLOWED_MIMES,
-    ALLOWED_VIDEO_MIMES,
-    save_upload_file,
-)
-from ..schemas import UTCModel
+from ..ownership import own_place, trips_of
+from ..schemas import MediaOut, UTCModel, media_order, media_out
 
 logger = logging.getLogger(__name__)
 
@@ -56,26 +48,6 @@ class PlaceIn(BaseModel):
     trip_ids: list[PrefixUUID] = Field(default_factory=list)
 
 
-class PlaceMediaOut(BaseModel):
-    id: PrefixUUID
-    filename_original: str
-    media_type: str
-    mime_type: str
-    size_bytes: int
-    created_at: str
-
-
-def _media_out(m: PlaceMedia) -> PlaceMediaOut:
-    return PlaceMediaOut(
-        id=m.public_id,
-        filename_original=m.filename_original,
-        media_type=m.media_type,
-        mime_type=m.mime_type,
-        size_bytes=m.size_bytes,
-        created_at=m.created_at.isoformat(),
-    )
-
-
 class PlaceOut(UTCModel):
     id: PrefixUUID
     name: str
@@ -84,10 +56,10 @@ class PlaceOut(UTCModel):
     notes: str | None = None
     place_category: str
     trip_ids: list[PrefixUUID] = Field(default_factory=list)
-    media: list[PlaceMediaOut] = Field(default_factory=list)
+    media: list[MediaOut] = Field(default_factory=list)
 
 
-def _out(p: Place, media_list: list[PlaceMedia] | None = None) -> PlaceOut:
+def place_out(p: Place, media_list: list[PlaceMedia] | None = None) -> PlaceOut:
     return PlaceOut(
         id=p.public_id,
         name=p.name,
@@ -96,7 +68,7 @@ def _out(p: Place, media_list: list[PlaceMedia] | None = None) -> PlaceOut:
         notes=p.notes,
         place_category=p.place_category,
         trip_ids=[t.public_id for t in (p.trips or [])],
-        media=[_media_out(m) for m in (media_list or [])],
+        media=[media_out(m) for m in (media_list or [])],
     )
 
 
@@ -118,10 +90,7 @@ async def _resolve_owned_trips(
     rows = (
         (
             await db.execute(
-                select(Trip)
-                .join(Device, Device.id == Trip.device_id)
-                .join(Entity, Entity.id == Device.entity_id)
-                .where(Trip.public_id.in_(trip_pids), Entity.user_id == user.id),
+                trips_of(user).where(Trip.public_id.in_(trip_pids)),
             )
         )
         .scalars()
@@ -151,18 +120,18 @@ async def list_places(
             select(Place).where(Place.user_id == user.id).order_by(Place.id.desc()),
         )
     ).all()
-    logger.debug("list_places user_id=%s count=%d", user.id, len(rows))
+    logger.debug("list_places", extra={"user_id": user.id, "count": len(rows)})
     place_ids = [p.id for p in rows]
     media_by_place: dict[int, list[PlaceMedia]] = {}
     if place_ids:
         media_rows = (
             await db.scalars(
-                select(PlaceMedia).where(PlaceMedia.place_id.in_(place_ids)),
+                select(PlaceMedia).where(PlaceMedia.place_id.in_(place_ids)).order_by(*media_order(PlaceMedia)),
             )
         ).all()
         for m in media_rows:
             media_by_place.setdefault(m.place_id, []).append(m)
-    return [_out(p, media_by_place.get(p.id)) for p in rows]
+    return [place_out(p, media_by_place.get(p.id)) for p in rows]
 
 
 @router.post("/places", response_model=PlaceOut)
@@ -179,16 +148,11 @@ async def create_place(
     p.trips = trips
     db.add(p)
     await db.commit()
-    logger.info(
-        "place_create user_id=%s place_id=%s name=%r",
-        user.id,
-        p.public_id,
-        body.name,
-    )
+    logger.info("place_create", extra={"user_id": user.id, "place_id": str(p.public_id), "place_name": body.name})
     # Don't refresh: refresh expires `trips` and the selectin re-load would
     # need an awaitable IO call outside the greenlet. expire_on_commit=False
     # keeps the in-memory instance usable as-is.
-    return _out(p)
+    return place_out(p)
 
 
 @router.patch("/places/{place_id}", response_model=PlaceOut)
@@ -207,9 +171,11 @@ async def update_place(
     # the place_trips table.
     p.trips = trips
     await db.commit()
-    logger.info("place_update user_id=%s place_id=%s", user.id, p.public_id)
-    media_rows = (await db.scalars(select(PlaceMedia).where(PlaceMedia.place_id == p.id))).all()
-    return _out(p, list(media_rows))
+    logger.info("place_update", extra={"user_id": user.id, "place_id": str(p.public_id)})
+    media_rows = (
+        await db.scalars(select(PlaceMedia).where(PlaceMedia.place_id == p.id).order_by(*media_order(PlaceMedia)))
+    ).all()
+    return place_out(p, list(media_rows))
 
 
 @router.delete("/places/{place_id}", status_code=204)
@@ -221,39 +187,14 @@ async def delete_place(
 ):
     """Delete a place. Idempotent: returns 204 whether found or not is rejected with 404."""
     p = await own_place(db, user, place_id)
-    media_dir = _get_media_dir(p)
     await db.delete(p)
     await db.commit()
-    if media_dir.exists():
-        shutil.rmtree(media_dir, ignore_errors=True)
-    logger.info("place_delete user_id=%s place_id=%s", user.id, place_id)
+    media_utils.purge(p)
+    logger.info("place_delete", extra={"user_id": user.id, "place_id": str(place_id)})
 
 
-def _get_media_dir(place: Place) -> Path:
-    data_dir = AppConfig.data_dir or "/data"
-    return Path(data_dir) / "uploads" / str(place.user_id) / str(place.public_id)
-
-
-@router.get("/places/{place_id}/media", response_model=list[PlaceMediaOut])
-async def list_place_media(
-    place_id: PrefixUUID,
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """List all media for a place."""
-    p = await own_place(db, user, place_id)
-    rows = (
-        await db.scalars(
-            select(PlaceMedia)
-            .where(PlaceMedia.place_id == p.id, PlaceMedia.user_id == user.id)
-            .order_by(PlaceMedia.created_at.desc()),
-        )
-    ).all()
-    return [_media_out(m) for m in rows]
-
-
-@router.post("/places/{place_id}/media", response_model=PlaceMediaOut)
-@limiter.limit("10/minute;50/hour")
+@router.post("/places/{place_id}/media", response_model=MediaOut)
+@limiter.limit("60/minute;600/hour")  # batch photo uploads from a trip
 async def upload_place_media(
     request: Request,
     place_id: PrefixUUID,
@@ -264,64 +205,13 @@ async def upload_place_media(
 ):
     """Upload media (image/video) to a place."""
     p = await own_place(db, user, place_id)
-
-    if file.content_type not in ALLOWED_MIMES:
-        raise HTTPException(400, "file type not allowed")
-
-    if file.content_type in ALLOWED_IMAGE_MIMES:
-        max_size = AppConfig.max_image_size_mb * 1024 * 1024
-    elif file.content_type in ALLOWED_VIDEO_MIMES:
-        max_size = AppConfig.max_video_size_mb * 1024 * 1024
-    else:
-        max_size = AppConfig.max_audio_size_mb * 1024 * 1024
-
-    if file.content_type in ALLOWED_IMAGE_MIMES:
-        media_type = "image"
-    elif file.content_type in ALLOWED_VIDEO_MIMES:
-        media_type = "video"
-    else:
-        media_type = "audio"
-    ext = {
-        "image/jpeg": "jpg",
-        "image/png": "png",
-        "image/webp": "webp",
-        "image/heic": "heic",
-        "image/heif": "heif",
-        "video/mp4": "mp4",
-        "video/quicktime": "mov",
-        "video/x-msvideo": "avi",
-        "audio/mpeg": "mp3",
-        "audio/mp3": "mp3",
-        "audio/wav": "wav",
-        "audio/ogg": "ogg",
-        "audio/webm": "webm",
-        "audio/x-m4a": "m4a",
-    }.get(file.content_type, "bin")
-    stored_filename = f"{uuid.uuid4()}.{ext}"
-
-    media_dir = _get_media_dir(p)
-    media_dir.mkdir(parents=True, exist_ok=True)
-    file_path = media_dir / stored_filename
-    size_bytes = await save_upload_file(file, file_path, max_size, file.content_type)
-
-    m = PlaceMedia(
-        place_id=p.id,
-        user_id=user.id,
-        filename_original=file.filename or "unknown",
-        filename_stored=stored_filename,
-        media_type=media_type,
-        mime_type=file.content_type,
-        size_bytes=size_bytes,
-    )
-    db.add(m)
-    await db.commit()
+    m = PlaceMedia(place_id=p.id, user_id=user.id, **await media_utils.save(p, file))
+    await media_utils.commit_new(db, p, m)
     logger.info(
-        "media_upload user_id=%s place_id=%s media_id=%s",
-        user.id,
-        p.public_id,
-        m.public_id,
+        "media_upload",
+        extra={"user_id": user.id, "place_id": str(p.public_id), "media_id": str(m.public_id)},
     )
-    return _media_out(m)
+    return media_out(m)
 
 
 @router.delete("/places/{place_id}/media/{media_id}", status_code=204)
@@ -344,16 +234,10 @@ async def delete_place_media(
     if not m:
         raise HTTPException(404, "media not found")
 
-    media_dir = _get_media_dir(p)
-    file_path = media_dir / m.filename_stored
-    if file_path.exists():
-        file_path.unlink()
-
     await db.delete(m)
     await db.commit()
+    media_utils.delete(p, m)
     logger.info(
-        "media_delete user_id=%s place_id=%s media_id=%s",
-        user.id,
-        p.public_id,
-        media_id,
+        "media_delete",
+        extra={"user_id": user.id, "place_id": str(p.public_id), "media_id": str(media_id)},
     )

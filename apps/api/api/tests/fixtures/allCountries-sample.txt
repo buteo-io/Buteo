@@ -1,0 +1,3 @@
+3530000	Playa Gaviota Azul	Playa Gaviota Azul		21.16000	-86.80000	T	BCH	MX		23				0		0	America/Cancun	2026-01-01
+9000003	Laguna Nichupté	Laguna Nichupte		21.16050	-86.80050	H	LK	MX		23				0		0	America/Cancun	2026-01-01
+9000004	Zona Hotelera	Zona Hotelera		21.16050	-86.80050	P	PPL	MX		23	005			0		10	America/Cancun	2026-01-01

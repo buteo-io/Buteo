@@ -1,56 +1,46 @@
-"""Public unauthenticated share endpoint."""
+"""Public unauthenticated share endpoints: load what a Share link selects and shape the public page.
+
+The privacy rules live in :mod:`api.share_view`; the password cookie in :mod:`api.share_unlock`.
+"""
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import logging
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from tracker_core.internal.appctx.config import AppConfig
+from tracker_core.queries import positions_in_window
 from tracker_core.store.ids import PrefixUUID
-from tracker_core.store.models import (
-    OvernightSpot,
-    OvernightSpotMedia,
-    Place,
-    PlaceMedia,
-    Position,
-    ShareLink,
-    share_link_overnight_spots,
-    share_link_places,
-)
-from tracker_core.store.security import hash_share_token, verify_password
+from tracker_core.store.models import OvernightSpotMedia, PlaceMedia, ShareLink, Trip, User
+from tracker_core.store.security import ShareLinkNotFound, hash_share_token
 
-from ..deps import get_db
+from .. import media_utils, share_unlock
+from ..deps import get_share_db
 from ..limiter import limiter
-from ..schemas import UTCModel
+from ..media_utils import Media, MediaOwner
+from ..ownership import resolve_media_owner
+from ..schemas import Language, UTCModel, media_order
+from ..share_view import ShareView, photo_day
 
-logger = logging.getLogger(__name__)
-
-router = APIRouter()
-
-
-class PublicPlaceMediaOut(BaseModel):
-    """Public place media info."""
-
-    id: PrefixUUID
-    media_type: str
-    mime_type: str
+MAX_SHARE_POINTS = 20_000
 
 
-class PublicOvernightSpotMediaOut(BaseModel):
-    """Public overnight spot media info."""
+class PublicMediaOut(BaseModel):
+    """Public place / overnight spot media info. Only the local day, never a time or the EXIF position."""
 
     id: PrefixUUID
     media_type: str
     mime_type: str
+    taken_on: date
+
+
+def _public_media(m: Media, lon: float) -> PublicMediaOut:
+    """``lon`` is the unblurred parent longitude; only the derived date leaves the server."""
+    return PublicMediaOut(id=m.public_id, media_type=m.media_type, mime_type=m.mime_type, taken_on=photo_day(m, lon))
 
 
 class PublicPlaceOut(BaseModel):
@@ -62,7 +52,7 @@ class PublicPlaceOut(BaseModel):
     lon: float
     lat: float
     place_category: str
-    media: list[PublicPlaceMediaOut] = []
+    media: list[PublicMediaOut] = []
 
 
 class PublicOvernightSpotOut(BaseModel):
@@ -74,7 +64,7 @@ class PublicOvernightSpotOut(BaseModel):
     lon: float
     lat: float
     nights_count: int
-    media: list[PublicOvernightSpotMediaOut] = []
+    media: list[PublicMediaOut] = []
 
 
 class PublicPositionOut(UTCModel):
@@ -93,101 +83,149 @@ class PublicShareOut(UTCModel):
     started_at: datetime
     ended_at: datetime | None
     blur_meters: int
+    delay_hours: int
+    ongoing: bool  # more track can still appear through this link
     positions: list[PublicPositionOut]
     places: list[PublicPlaceOut]
     overnight_spots: list[PublicOvernightSpotOut] = Field(default_factory=list)
+    language: Language | None = None  # the link's, else the owner's; null = the viewer's browser decides
 
 
-def _degrade_coordinate(coord: float, meters: int, lat: float | None = None) -> float:
-    """Degrade coordinate precision by rounding to nearest N meters.
-
-    Args:
-        coord: lat or lon
-        meters: degradation distance (0 = no degradation)
-        lat: Optional latitude for longitude scaling
-
-    Returns:
-        Degraded coordinate
-    """
-    if meters == 0:
-        return coord
-
-    import math
-
-    degrees_per_meter = 1 / (111320 * math.cos(math.radians(lat))) if lat is not None else 1 / 111320
-
-    degrees = meters * degrees_per_meter
-    return round(coord / degrees) * degrees
+# --- lookup -----------------------------------------------------------------
 
 
-def _align_timezone(dt: datetime, reference: datetime) -> datetime:
-    """Align datetime tz-awareness to match reference for safe comparisons."""
-    if reference.tzinfo is None and dt.tzinfo is not None:
-        return dt.replace(tzinfo=None)
-    if reference.tzinfo is not None and dt.tzinfo is None:
-        return dt.replace(tzinfo=UTC)
-    return dt
-
-
-def _effective_share_window(
-    link: ShareLink,
-    now_utc: datetime,
-) -> tuple[datetime, datetime]:
-    """Clamp effective share window to trip bounds + delay cutoff."""
-    trip = link.trip
-    trip_start = trip.started_at
-    trip_end = trip.ended_at or _align_timezone(now_utc, trip_start)
-
-    start = trip_start
-    if link.share_started_at is not None:
-        start = max(trip_start, _align_timezone(link.share_started_at, trip_start))
-
-    end = trip_end
-    if link.share_ended_at is not None:
-        end = min(trip_end, _align_timezone(link.share_ended_at, trip_end))
-
-    if link.delay_hours > 0:
-        cutoff = _align_timezone(now_utc - timedelta(hours=link.delay_hours), end)
-        end = min(end, cutoff)
-
-    return start, end
-
-
-def _generate_unlock_cookie_value(link_public_id: str, expires_at: datetime) -> str:
-    timestamp_seconds = int(expires_at.timestamp())
-    payload_string = f"{link_public_id}:{timestamp_seconds}"
-    signature_hex = hmac.new(AppConfig.jwt_secret.encode(), payload_string.encode(), hashlib.sha256).hexdigest()
-    return f"{timestamp_seconds}:{signature_hex}"
-
-
-def _verify_unlock_cookie_value(link_public_id: str, cookie_value: str) -> bool:
-    try:
-        cookie_parts = cookie_value.split(":")
-        if len(cookie_parts) != 2:
-            return False
-        timestamp_string, signature_hex = cookie_parts
-        timestamp_seconds = int(timestamp_string)
-        if datetime.now(UTC).timestamp() > timestamp_seconds:
-            return False
-        payload_string = f"{link_public_id}:{timestamp_seconds}"
-        expected_signature = hmac.new(
-            AppConfig.jwt_secret.encode(), payload_string.encode(), hashlib.sha256
-        ).hexdigest()
-        return hmac.compare_digest(signature_hex, expected_signature)
-    except Exception:
-        return False
-
-
-def _check_share_password_auth(link: ShareLink, request: Request) -> None:
-    if link.password_hash is None:
-        return
-    cookie_name = f"share_unlock_{link.public_id}"
-    cookie_value = request.cookies.get(cookie_name)
-    if not cookie_value or not _verify_unlock_cookie_value(link.public_id, cookie_value):
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            detail="PASSWORD_REQUIRED",
+async def _load(db: AsyncSession, *where) -> ShareLink | None:
+    return await db.scalar(
+        select(ShareLink)
+        .options(
+            selectinload(ShareLink.trip).selectinload(Trip.places),
+            selectinload(ShareLink.trip).selectinload(Trip.overnight_spots),
+            selectinload(ShareLink.selected_places),
+            selectinload(ShareLink.selected_overnight_spots),
         )
+        .where(*where),
+    )
+
+
+async def lookup(db: AsyncSession, token: str) -> ShareLink:
+    """Return the active link for ``token`` or raise :class:`ShareLinkNotFound`. No password check."""
+    link = await _load(db, ShareLink.token == hash_share_token(token))
+    if not link or not link.is_active:
+        raise ShareLinkNotFound
+    return link
+
+
+async def resolve(db: AsyncSession, token: str, request: Request) -> ShareView:
+    """Look up an active link, enforce its password, and fix its time window."""
+    link = await lookup(db, token)
+    share_unlock.check_unlocked(link, request)
+    return ShareView.at(link, datetime.now(UTC))
+
+
+async def preview(db: AsyncSession, link: ShareLink) -> ShareView:
+    """``link`` as the public sees it, without active or password check. The caller checks ownership."""
+    return ShareView.at(await _load(db, ShareLink.id == link.id), datetime.now(UTC))
+
+
+# --- loading + shaping a view ------------------------------------------------
+
+
+async def load_media(db: AsyncSession, view: ShareView, media_id: PrefixUUID) -> tuple[Media, MediaOwner] | None:
+    """Media row + owner if ``view`` may serve it, else ``None``."""
+    link = view.link
+    # With include_all the selection join would miss new Places: scope to the owner, can_serve checks the Trip.
+    if link.include_all:
+        row, owner = await resolve_media_owner(db, media_id, user_id=link.user_id)
+    else:
+        row, owner = await resolve_media_owner(db, media_id, share_link_id=link.id)
+    if row is None or owner is None or not view.can_serve(owner) or not view.media_visible(row):
+        return None
+    return row, owner
+
+
+async def page(db: AsyncSession, view: ShareView) -> PublicShareOut:
+    """The whole public share page."""
+    link = view.link
+    trip = link.trip
+    return PublicShareOut(
+        trip_name=trip.name,
+        trip_description=trip.description,
+        started_at=view.start,
+        ended_at=view.end,
+        blur_meters=link.blur_meters,
+        delay_hours=link.delay_hours,
+        ongoing=view.ongoing,
+        positions=await positions(db, view),
+        places=await places(db, view),
+        overnight_spots=await spots(db, view),
+        language=link.language or await db.scalar(select(User.language).where(User.id == link.user_id)),
+    )
+
+
+async def positions(db: AsyncSession, view: ShareView) -> list[PublicPositionOut]:
+    if view.end < view.start:
+        return []
+    rows = await positions_in_window(db, view.link.trip.device_id, view.start, view.end, max_points=MAX_SHARE_POINTS)
+    out = []
+    for p in rows:
+        lon, lat = view.blur(p.lon, p.lat)
+        out.append(PublicPositionOut(time_id=p.time_id, lon=lon, lat=lat))
+    return out
+
+
+async def places(db: AsyncSession, view: ShareView) -> list[PublicPlaceOut]:
+    by_place = await _media_by(db, PlaceMedia, PlaceMedia.place_id, [p.id for p in view.places()])
+    out = []
+    for place, shown in view.visible_places(by_place):
+        lon, lat = view.blur(place.lon, place.lat)
+        out.append(
+            PublicPlaceOut(
+                id=place.public_id,
+                name=place.name,
+                notes=place.notes,
+                lon=lon,
+                lat=lat,
+                place_category=place.place_category,
+                media=[_public_media(m, place.lon) for m in shown],
+            ),
+        )
+    return out
+
+
+async def spots(db: AsyncSession, view: ShareView) -> list[PublicOvernightSpotOut]:
+    by_spot = await _media_by(
+        db, OvernightSpotMedia, OvernightSpotMedia.overnight_spot_id, [s.id for s in view.spots()]
+    )
+    out = []
+    for spot, shown in view.visible_spots(by_spot):
+        lon, lat = view.blur(spot.lon, spot.lat)
+        out.append(
+            PublicOvernightSpotOut(
+                id=spot.public_id,
+                name=spot.name,
+                notes=spot.notes,
+                lon=lon,
+                lat=lat,
+                nights_count=spot.nights_count,
+                media=[_public_media(m, spot.lon) for m in shown],
+            ),
+        )
+    return out
+
+
+async def _media_by(db: AsyncSession, model, owner_col, owner_ids: list[int]) -> dict[int, list]:
+    if not owner_ids:
+        return {}
+    grouped: dict[int, list] = {}
+    rows = await db.scalars(select(model).where(owner_col.in_(owner_ids)).order_by(*media_order(model)))
+    for m in rows.all():
+        grouped.setdefault(getattr(m, owner_col.key), []).append(m)
+    return grouped
+
+
+# --- routes -------------------------------------------------------------------
+
+router = APIRouter()
 
 
 class VerifyPasswordIn(BaseModel):
@@ -200,41 +238,16 @@ async def verify_share_password(
     request: Request,
     token: str,
     body: VerifyPasswordIn,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_share_db),
 ):
     """Verify share link password and return secure cookie if correct."""
     _ = request
-    select_statement = select(ShareLink).where(ShareLink.token == hash_share_token(token))
-    database_result = await db.execute(select_statement)
-    link = database_result.scalar_one_or_none()
-
-    if not link or not link.is_active:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND,
-            "Share link not found or inactive",
-        )
-
+    link = await lookup(db, token)
     if link.password_hash is None:
         return {"ok": True}
-
-    if not verify_password(body.password, link.password_hash):
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect password",
-        )
-
-    response_obj = Response(content='{"ok": true}', media_type="application/json")
-    expires_at = datetime.now(UTC) + timedelta(days=7)
-    response_obj.set_cookie(
-        key=f"share_unlock_{link.public_id}",
-        value=_generate_unlock_cookie_value(link.public_id, expires_at),
-        max_age=7 * 24 * 60 * 60,
-        httponly=True,
-        secure=AppConfig.auth_cookie_secure and not AppConfig.dev_insecure_cookies,
-        samesite="lax",
-        path="/",
-    )
-    return response_obj
+    response = Response(content='{"ok": true}', media_type="application/json")
+    share_unlock.unlock(link, body.password, response)
+    return response
 
 
 @router.get("/share/{token}", response_model=PublicShareOut)
@@ -242,178 +255,18 @@ async def verify_share_password(
 async def get_public_share(
     request: Request,
     token: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_share_db),
 ) -> PublicShareOut:
     """Get public share data by token (no auth required)."""
-    stmt = (
-        select(ShareLink)
-        .options(
-            selectinload(ShareLink.trip),
-            selectinload(ShareLink.selected_places),
-            selectinload(ShareLink.selected_overnight_spots),
-        )
-        .where(ShareLink.token == hash_share_token(token))
-    )
-    result = await db.execute(stmt)
-    link = result.scalar_one_or_none()
+    return await page(db, await resolve(db, token, request))
 
-    if not link or not link.is_active:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND,
-            "Share link not found or inactive",
-        )
 
-    _check_share_password_auth(link, request)
-
-    trip = link.trip
-    now_utc = datetime.now(UTC)
-    start, end = _effective_share_window(link, now_utc)
-
-    positions = []
-    if end >= start:
-        count_stmt = (
-            select(func.count())
-            .select_from(Position)
-            .where(
-                Position.device_id == trip.device_id,
-                Position.is_filtered.is_(False),
-            )
-            .where(Position.time_id >= start)
-            .where(Position.time_id <= end)
-        )
-        total_count = (await db.scalar(count_stmt)) or 0
-
-        MAX_SHARE_POINTS = 20_000
-
-        if total_count <= MAX_SHARE_POINTS:
-            stmt = (
-                select(Position)
-                .where(
-                    Position.device_id == trip.device_id,
-                    Position.is_filtered.is_(False),
-                )
-                .where(Position.time_id >= start)
-                .where(Position.time_id <= end)
-                .order_by(Position.time_id)
-            )
-            result = await db.execute(stmt)
-            positions = result.scalars().all()
-        else:
-            import math
-
-            step = math.ceil(total_count / MAX_SHARE_POINTS)
-            subq = (
-                select(
-                    Position.id.label("pos_id"),
-                    func.row_number().over(order_by=Position.time_id).label("row_num"),
-                )
-                .where(
-                    Position.device_id == trip.device_id,
-                    Position.is_filtered.is_(False),
-                )
-                .where(Position.time_id >= start)
-                .where(Position.time_id <= end)
-            ).subquery()
-
-            sampled_ids_stmt = select(subq.c.pos_id).where(subq.c.row_num % step == 1)
-            sampled_ids = (await db.execute(sampled_ids_stmt)).scalars().all()
-
-            if sampled_ids:
-                stmt = select(Position).where(Position.id.in_(sampled_ids)).order_by(Position.time_id)
-                result = await db.execute(stmt)
-                positions = result.scalars().all()
-
-    degraded_positions = [
-        PublicPositionOut(
-            time_id=p.time_id,
-            lon=_degrade_coordinate(p.lon, link.blur_meters, lat=p.lat),
-            lat=_degrade_coordinate(p.lat, link.blur_meters),
-        )
-        for p in positions
-    ]
-
-    place_ids = [place.id for place in link.selected_places]
-    media_by_place = {}
-    if place_ids:
-        media_stmt = await db.execute(
-            select(PlaceMedia).where(PlaceMedia.place_id.in_(place_ids)),
-        )
-        for m in media_stmt.scalars().all():
-            media_by_place.setdefault(m.place_id, []).append(m)
-
-    places_out = []
-    for place in link.selected_places:
-        place_media = media_by_place.get(place.id, [])
-        media_out = [
-            PublicPlaceMediaOut(
-                id=m.public_id,
-                media_type=m.media_type,
-                mime_type=m.mime_type,
-            )
-            for m in place_media
-        ]
-        places_out.append(
-            PublicPlaceOut(
-                id=place.public_id,
-                name=place.name,
-                notes=place.notes,
-                lon=_degrade_coordinate(place.lon, link.blur_meters, lat=place.lat),
-                lat=_degrade_coordinate(place.lat, link.blur_meters),
-                place_category=place.place_category,
-                media=media_out,
-            ),
-        )
-
-    spot_ids = [spot.id for spot in link.selected_overnight_spots]
-    media_by_spot = {}
-    if spot_ids:
-        media_stmt = await db.execute(
-            select(OvernightSpotMedia).where(
-                OvernightSpotMedia.overnight_spot_id.in_(spot_ids),
-            ),
-        )
-        for m in media_stmt.scalars().all():
-            media_by_spot.setdefault(m.overnight_spot_id, []).append(m)
-
-    overnight_spots_out = []
-    for spot in link.selected_overnight_spots:
-        # Filter by delay: hide spots where the last night occurred after the cutoff
-        if spot.last_stay_at is not None:
-            spot_last_stay = _align_timezone(spot.last_stay_at, end)
-            if spot_last_stay > end:
-                continue
-
-        spot_media = media_by_spot.get(spot.id, [])
-        media_out = [
-            PublicOvernightSpotMediaOut(
-                id=m.public_id,
-                media_type=m.media_type,
-                mime_type=m.mime_type,
-            )
-            for m in spot_media
-        ]
-        overnight_spots_out.append(
-            PublicOvernightSpotOut(
-                id=spot.public_id,
-                name=spot.name,
-                notes=spot.notes,
-                lon=_degrade_coordinate(spot.lon, link.blur_meters, lat=spot.lat),
-                lat=_degrade_coordinate(spot.lat, link.blur_meters),
-                nights_count=spot.nights_count,
-                media=media_out,
-            ),
-        )
-
-    return PublicShareOut(
-        trip_name=trip.name,
-        trip_description=trip.description,
-        started_at=start,
-        ended_at=end,
-        blur_meters=link.blur_meters,
-        positions=degraded_positions,
-        places=places_out,
-        overnight_spots=overnight_spots_out,
-    )
+async def _shared_media(db: AsyncSession, token: str, media_id: PrefixUUID, request: Request):
+    """Media row + owner if the share link may serve it, else 404."""
+    found = await load_media(db, await resolve(db, token, request), media_id)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Media not found")
+    return found
 
 
 @router.get("/share/{token}/media/{media_id}")
@@ -422,98 +275,39 @@ async def serve_share_media(
     request: Request,
     token: str,
     media_id: PrefixUUID,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_share_db),
 ):
     """Serve media for a public share (no auth required)."""
-    stmt = (
-        select(ShareLink)
-        .options(
-            selectinload(ShareLink.trip),
-        )
-        .where(ShareLink.token == hash_share_token(token))
-    )
-    result = await db.execute(stmt)
-    link = result.scalar_one_or_none()
-
-    if not link or not link.is_active:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND,
-            "Share link not found or inactive",
-        )
-
-    _check_share_password_auth(link, request)
-
-    # Check PlaceMedia first
-    media_stmt = await db.execute(
-        select(PlaceMedia).where(PlaceMedia.public_id == media_id),
-    )
-    media = media_stmt.scalar_one_or_none()
-    entity = None
-
-    if media:
-        place_stmt = await db.execute(
-            select(Place)
-            .join(share_link_places, share_link_places.c.place_id == Place.id)
-            .where(
-                Place.id == media.place_id,
-                share_link_places.c.share_link_id == link.id,
-            ),
-        )
-        place = place_stmt.scalar_one_or_none()
-        if place:
-            entity = place
-
-    # Check OvernightSpotMedia if not found in places
-    if not entity:
-        media_stmt = await db.execute(
-            select(OvernightSpotMedia).where(OvernightSpotMedia.public_id == media_id),
-        )
-        media = media_stmt.scalar_one_or_none()
-        if media:
-            spot_stmt = await db.execute(
-                select(OvernightSpot)
-                .join(
-                    share_link_overnight_spots,
-                    share_link_overnight_spots.c.overnight_spot_id == OvernightSpot.id,
-                )
-                .where(
-                    OvernightSpot.id == media.overnight_spot_id,
-                    share_link_overnight_spots.c.share_link_id == link.id,
-                ),
-            )
-            spot = spot_stmt.scalar_one_or_none()
-            if spot:
-                # Calculate effective share window end
-                now_utc = datetime.now(UTC)
-                _, end = _effective_share_window(link, now_utc)
-
-                # If OvernightSpotMedia, check delay limit
-                if spot.last_stay_at is not None:
-                    spot_last_stay = _align_timezone(spot.last_stay_at, end)
-                    if spot_last_stay > end:
-                        raise HTTPException(
-                            status.HTTP_404_NOT_FOUND,
-                            "Media not found",
-                        )
-
-                entity = spot
-
-    if not media or not entity:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Media not found")
-
-    data_dir = AppConfig.data_dir or "/data"
-    media_dir = Path(data_dir) / "uploads" / str(entity.user_id) / str(entity.public_id)
-    file_path = media_dir / media.filename_stored
-
-    if not file_path.resolve().is_relative_to(Path(data_dir).resolve()):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
+    media, owner = await _shared_media(db, token, media_id, request)
+    try:
+        file_path = media_utils.path(owner, media)
+    except media_utils.MediaPathError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found") from None
 
     if not file_path.exists():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
 
+    # No filename=: the original filename is private and must not reach Content-Disposition.
     return FileResponse(
         file_path,
         media_type=media.mime_type,
-        filename=media.filename_original,
+        headers={"Cache-Control": "private, max-age=86400"},
+    )
+
+
+@router.get("/share/{token}/media/{media_id}/thumb")
+@limiter.limit("200/minute;600/hour")
+async def serve_share_media_thumb(
+    request: Request,
+    token: str,
+    media_id: PrefixUUID,
+    db: AsyncSession = Depends(get_share_db),
+):
+    """Serve an image thumbnail for a public share (no auth required); 404 for other media types."""
+    media, owner = await _shared_media(db, token, media_id, request)
+    # No filename=: the original filename is private and must not reach Content-Disposition.
+    return FileResponse(
+        await media_utils.thumb(owner, media),
+        media_type="image/jpeg",
         headers={"Cache-Control": "private, max-age=86400"},
     )

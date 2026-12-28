@@ -8,6 +8,8 @@ missing or matches any known insecure default.
 Used by: API, ingest (Codec 8 + OsmAnd), CLI, Alembic, tracker_core.
 """
 
+from __future__ import annotations
+
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -65,6 +67,7 @@ class Settings(BaseSettings):
     max_image_size_mb: int = 20
     max_video_size_mb: int = 500
     max_audio_size_mb: int = 50
+    min_free_disk_mb: int = 2048
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env", "../../.env"),
@@ -73,7 +76,7 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
-    def _validate_settings(self) -> "Settings":
+    def _validate_settings(self) -> Settings:
         db_type = self.database_type.strip().lower()
         if db_type not in ("sqlite", "postgres"):
             raise ValueError("database_type must be either 'sqlite' or 'postgres'")
@@ -114,7 +117,7 @@ class Settings(BaseSettings):
     @classmethod
     def _check_jwt_secret(cls, v: str) -> str:
         norm = v.strip().lower()
-        if norm in _FORBIDDEN_SECRETS:
+        if norm in _FORBIDDEN_SECRETS or norm.startswith("replace-me"):
             raise ValueError(
                 "JWT_SECRET is missing or set to a known-default value. "
                 "Set JWT_SECRET in your environment to a random 32+ char string "

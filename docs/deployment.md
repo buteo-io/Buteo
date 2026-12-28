@@ -16,9 +16,9 @@ Before deploying Buteo to a production server, ensure you have the following rea
 - **Traefik Reverse Proxy** running on the host as your edge router (or another reverse proxy like Nginx/Caddy configured to route TLS traffic).
 
 ### Network Configuration
-Buteo's production `docker-compose.yml` relies on an external Docker network named `traefik`. Create it prior to launching the stack:
+Buteo's production `docker-compose.yml` relies on an external Docker network named `proxy` (Traefik must be attached to it too). Create it prior to launching the stack:
 ```bash
-docker network create traefik
+docker network create proxy
 ```
 
 ---
@@ -31,12 +31,12 @@ A typical production directory layout on the server filesystem:
 /opt/buteo/
 ├── .env                  # Secrets and configuration parameters
 ├── docker-compose.yml    # Standard stack orchestrator
+├── scripts/              # From the repo; backup_db.py runs on the host
 └── data/                 # Mounted volume directory (automatically created)
     ├── identity.db       # Central identity registry SQLite database
-    ├── tenant_foo.db     # Isolated database for tenant "foo"
-    ├── tenant_bar.db     # Isolated database for tenant "bar"
+    ├── tnt<tenant_id>.db # One isolated database per tenant
     ├── backups/          # Database backup target directory
-    └── uploads/          # Uploaded trip and place images/attachments
+    └── uploads/          # Uploaded trip and place images/attachments (+ 256 px `*.thumb.jpg` image thumbnails, made on first view)
 ```
 
 ---
@@ -60,8 +60,9 @@ JWT_SECRET=8167fcf99a8c...d05e
 DOMAIN=track.yourdomain.com
 API_DOMAIN=api.track.yourdomain.com
 
-# Database Connection (e.g. SQLite local file)
-DATABASE_URL=sqlite+aiosqlite:////data/core.db
+# Host data directory (mounted at /data in the containers) and database type
+DATA_DIR=/opt/buteo/data
+DATABASE_TYPE=sqlite
 
 # Production Cookie Security (CRITICAL for HTTPS)
 AUTH_COOKIE_SECURE=true
@@ -75,7 +76,7 @@ FRONTEND_PORT=5124
 INGEST_CODEC8_PORT=5027
 INGEST_OSMAND_PORT=8766
 ```
-*(For complete configuration options, consult `@/Users/noahm/private/Buteo/docs/environment_variables.md`.)*
+*(For complete configuration options, consult [environment_variables.md](environment_variables.md).)*
 
 ---
 
@@ -85,6 +86,20 @@ Launch the unified Docker stack in detached mode:
 ```bash
 docker compose up -d --build
 ```
+
+The one-shot `migrate` service runs `init-db` (identity + all tenant databases) and exits; `api` and `ingest` start only after it succeeds. It reruns on every `up`, so upgrades migrate before the new code serves traffic. If `api` stays in `Created`, check `docker compose logs migrate`.
+
+Only if `DATA_DIR/towns.db` is missing, `migrate` then runs `import-towns`, which downloads the GeoNames `cities500` file (about 10 MB) and builds the offline Town database. Photos without a time-zone offset get their Capture time from the nearest Town's time zone. Lookups stay offline. If the download fails, `migrate` still succeeds: uploads work, and Capture times use a longitude estimate. Retry by hand (see [Updating Town and POI Data](#updating-town-and-poi-data)).
+
+**Upgrading:** stop the writers first so old containers don't write while migrations rebuild tables (e.g. 0003):
+```bash
+docker compose stop api ingest
+docker compose up -d --build
+```
+
+**Back up `DATA_DIR` before upgrading** (after `stop`, before `up`). Migrations are one-way: an older version cannot start on a database migrated to a newer revision. To roll back, stop the stack, restore the `DATA_DIR` backup, and start the older version.
+
+If an active tenant's database fails to migrate, `migrate` exits non-zero and `api`/`ingest` do not start. This fails closed on purpose: fix or restore that database, then run `docker compose up -d` again. Failures on inactive (deactivated) tenants are logged (`tenant_migrate_failed_inactive`) and skipped; fix that database before reactivating the tenant.
 
 Verify that all services started successfully:
 ```bash
@@ -125,7 +140,7 @@ docker compose run --rm api python -m tracker_core.cli.manage features revoke \
   --email demo@example.com --feature can_write
 ```
 
-A read-only account can authenticate and browse all data normally. Every mutating request (POST/PATCH/DELETE on trips, places, overnight spots, share links) returns **403 Forbidden**. GPS ingest is also rejected for tenants without `can_write`.
+A read-only account can authenticate and browse all data normally. Every mutating request (POST/PATCH/DELETE on trips, places, overnight spots, share links) returns **403 Forbidden**. GPS ingest is also rejected for tenants without `can_write`: their devices' fixes are dropped.
 
 To restore write access:
 ```bash
@@ -171,16 +186,17 @@ The `/share/{token}` public view endpoints are protected by slowapi rate limiter
 Location histories accumulate irreplaceable travel records. Back up your dataset regularly.
 
 ### SQLite Backups (Automatic & Consistent)
-Buteo includes an integrated backup utility that creates consistent, online backups of SQLite without locking operations:
+Buteo includes a backup script (`scripts/backup_db.py`) that creates consistent, online backups of SQLite without locking operations. It runs on the host (it is not part of the container images) and reads `DATA_DIR` from the repo-root `.env`; see [scripts/README_backup.md](../scripts/README_backup.md) for setup:
 ```bash
-docker compose run --rm api python scripts/backup_db.py
+python3 -m venv scripts/.venv && scripts/.venv/bin/pip install -r scripts/requirements_backup.txt
+scripts/.venv/bin/python scripts/backup_db.py
 ```
-This utility automatically detects and hot-copies the central `identity.db` and all individual `tenant_*.db` user databases, along with the `uploads/` media directory, to `/data/backups/hourly/`, `/data/backups/daily/`, etc., executing vacuum cycles, archiving media into uncompressed `.tar` files, and rotating old snapshots automatically.
+This utility automatically detects and hot-copies the central `identity.db` and all individual `tnt*.db` tenant databases, along with the `uploads/` media directory, to `$DATA_DIR/backups/hourly/`, `$DATA_DIR/backups/daily/`, etc., executing vacuum cycles, archiving media into uncompressed `.tar` files, and rotating old snapshots automatically.
 
 **Recommended Crontab Configuration:**
-Install a cronjob on the Docker host to back up your database every night at midnight:
+The containers run as root, so files under `DATA_DIR` are root-owned. Install the cronjob in root's crontab on the Docker host (`sudo crontab -e`) to back up every night at midnight:
 ```cron
-0 0 * * * cd /opt/buteo && /usr/bin/docker compose run --rm api python scripts/backup_db.py > /dev/null 2>&1
+0 0 * * * cd /opt/buteo && scripts/.venv/bin/python scripts/backup_db.py >> /var/log/buteo-backup.log 2>&1
 ```
 
 ---
@@ -204,3 +220,25 @@ docker compose run --rm api python -m tracker_core.cli.manage reset-password \
   --email you@example.com --password "your-secure-password"
 ```
 This action automatically invalidates all active sessions by rotating the user's secret token version.
+
+### Cleaning Media Uploaded Before Cleaning Existed
+Photos and videos uploaded before upload cleaning still carry EXIF/GPS. Clean them once (images and videos; audio is left as is):
+```bash
+docker compose run --rm api python -m tracker_core.cli.manage media-backfill [--tenant <tenant-id>]
+```
+It prints a summary per tenant, is safe to re-run, and never deletes rows. A legacy file identical to an earlier upload is cleaned but keeps an empty hash and is listed as `duplicate`; delete it in the app if you don't need it.
+
+### Updating Town and POI Data
+`migrate` imports Town data only once. To refresh it, or to retry a failed import:
+```bash
+docker compose run --rm api python -m tracker_core.cli.manage import-towns [--source <path-or-url>]
+```
+The default source is GeoNames `cities500.zip`.
+
+POI data is optional and never imported by `migrate`. Import or refresh it by hand:
+```bash
+docker compose run --rm api python -m tracker_core.cli.manage import-pois [--source <path-or-url>]
+```
+The default source is GeoNames `allCountries.zip` (about 400 MB). The import keeps only the POI feature codes listed in `POI_CODES` (`packages/core/tracker_core/towns.py`: beaches, historic sites, castles, bridges, forts, towers, tombs, churches and other religious sites, museums, parks, viewpoints, waterfalls, peaks…) and deletes the downloaded file afterwards. A Place created from photos is named after the nearest POI within 1 km, else the nearest Town within 15 km, else "Photo". Without `pois.db` the POI step is skipped.
+
+For both commands, `--source` takes a local `.zip` or `.txt` in the same format, e.g. for a server without internet access; a local file is not deleted. The new database is built next to the old one and swapped in, so a failed import keeps the old data. Town and POI names © GeoNames, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The map credits them.

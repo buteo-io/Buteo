@@ -11,39 +11,14 @@ from tracker_core.features import Feature
 from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.identity_db import Tenant, get_identity_session
 from tracker_core.store.models import User
-from tracker_core.store.security import TokenClaims, parse_token
+from tracker_core.store.security import ShareLinkNotFound, TokenClaims, parse_token, share_token_tenant
 from tracker_core.store.tenant_db_manager import tenant_db_manager
-
-# Re-export ownership helpers so existing `from ..deps import own_device` works.
-from .ownership import (  # noqa: F401
-    own_device,
-    own_place,
-    own_trip,
-)
 
 _COOKIE_NAME = AppConfig.auth_cookie_name
 
 
-async def get_current_tenant_id(
-    request: Request,
-    identity_db: AsyncSession = Depends(get_identity_session),
-) -> str:
-    """Resolve current tenant_id from request path parameter or JWT claims."""
-    token_param = request.path_params.get("token")
-    if token_param and "_" in token_param:
-        # Share tokens are built as "{tenant_id}_{random_secret}". tenant_id is
-        # tnt<uuid> and contains no underscores, so the first underscore is the
-        # unambiguous delimiter. This is independent of the secret length.
-        tenant_id = token_param.split("_", 1)[0]
-        # Unauthenticated input: an unknown id would make get_db create + migrate a new tenant DB.
-        known = await identity_db.scalar(
-            select(Tenant.id).where(Tenant.tenant_id == tenant_id, Tenant.is_active.is_(True)),
-        )
-        if known is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found or inactive")  # same as unknown secret
-        return tenant_id
-
-    # 2. Try extracting tenant_id from JWT cookie/header
+async def get_current_tenant_id(request: Request) -> str:
+    """Resolve current tenant_id from JWT claims (cookie or bearer)."""
     authorization = request.headers.get("authorization")
     cookie = request.cookies.get(_COOKIE_NAME)
     token = _extract_token(authorization, cookie)
@@ -61,18 +36,29 @@ async def get_current_tenant_id(
 async def get_db(
     tenant_id: str = Depends(get_current_tenant_id),
 ) -> AsyncIterator[AsyncSession]:
-    """Yield an :class:`AsyncSession` scoped to the current tenant's database.
+    """Yield an :class:`AsyncSession` scoped to the JWT tenant's database. Closed on return."""
+    async with tenant_db_manager.get_tenant_session(tenant_id) as session:
+        yield session
 
-    Closed on return. Resolves tenant_id dynamically from JWT or public share token.
+
+async def get_share_db(
+    token: str,
+    identity_db: AsyncSession = Depends(get_identity_session),
+) -> AsyncIterator[AsyncSession]:
+    """Yield a session for the tenant named by the ``{token}`` path parameter of a public share route.
+
+    Malformed tokens and unknown/inactive tenants get the same 404 as an unknown
+    secret. Checking the identity DB first matters: an unknown id would make the
+    tenant manager create + migrate a new tenant DB from unauthenticated input.
     """
-    from tracker_core.store.tenant_db_manager import current_tenant_id
-
-    token = current_tenant_id.set(tenant_id)
-    try:
-        async with tenant_db_manager.get_tenant_session(tenant_id) as session:
-            yield session
-    finally:
-        current_tenant_id.reset(token)
+    tenant_id = share_token_tenant(token)
+    known = tenant_id and await identity_db.scalar(
+        select(Tenant.id).where(Tenant.tenant_id == tenant_id, Tenant.is_active.is_(True)),
+    )
+    if not known:
+        raise ShareLinkNotFound
+    async with tenant_db_manager.get_tenant_session(tenant_id) as session:
+        yield session
 
 
 def _extract_token(authorization: str | None, cookie: str | None) -> str | None:
@@ -131,9 +117,9 @@ def require_feature(*feature_names: Feature):
 
 
 async def current_user(
-    authorization: str | None = Header(default=None),
-    session: str | None = Cookie(default=None, alias=_COOKIE_NAME),
+    # db first: its get_current_tenant_id dependency owns the 401 for a missing/invalid token.
     db: AsyncSession = Depends(get_db),
+    claims: TokenClaims = Depends(get_current_claims),
     identity_db: AsyncSession = Depends(get_identity_session),
 ) -> User:
     """Resolve the requesting user from JWT (cookie or bearer).
@@ -146,13 +132,6 @@ async def current_user(
     Returns:
         The authenticated :class:`User` ORM row.
     """
-    token = _extract_token(authorization, session)
-    if not token:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing credentials")
-    claims = parse_token(token)
-    if claims is None or not claims.tenant_id:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token")
-
     # 1. Verify Tenant in the central identity database
     tenant = await identity_db.scalar(
         select(Tenant).where(Tenant.tenant_id == claims.tenant_id),

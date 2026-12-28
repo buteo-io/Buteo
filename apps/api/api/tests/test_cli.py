@@ -9,7 +9,8 @@ from click.testing import CliRunner
 from sqlalchemy import delete, select
 from tracker_core.cli.manage import cli
 from tracker_core.internal.appctx.config import AppConfig
-from tracker_core.store.identity_db import IdentitySessionLocal, Tenant
+from tracker_core.store.identity_db import GPSDevice, IdentitySessionLocal, Tenant
+from tracker_core.store.models import Device, User
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 
@@ -174,7 +175,11 @@ def test_delete_tenant_command() -> None:
     )
     assert result.exit_code == 0
 
-    uploads_dir = Path(AppConfig.data_dir) / "uploads" / tenant_id
+    async def user_id():
+        async with tenant_db_manager.get_tenant_session(tenant_id) as s:
+            return await s.scalar(select(User.id).where(User.email == email))
+
+    uploads_dir = Path(AppConfig.data_dir) / "uploads" / str(asyncio.run(user_id()))
     uploads_dir.mkdir(parents=True, exist_ok=True)
     dummy_file = uploads_dir / "test.txt"
     dummy_file.write_text("hello")
@@ -314,3 +319,98 @@ def test_cli_features_management() -> None:
 
     # Clean up
     runner.invoke(cli, ["delete-tenant", "--tenant-id", tenant_id])
+
+
+def test_cli_tenant_db_commands() -> None:
+    """Every command that writes to the tenant DB lands its change in the right tenant."""
+    runner = CliRunner()
+    email = "test-cli-tenant-db@example.com"
+    tenant_id = "cli-tenant-db"
+    imei = "990000000000001"
+
+    async def setup():
+        async with IdentitySessionLocal() as id_s:
+            await id_s.execute(delete(Tenant).where(Tenant.tenant_id == tenant_id))
+            await id_s.execute(delete(Tenant).where(Tenant.email == email))
+            await id_s.execute(delete(GPSDevice).where(GPSDevice.imei == imei))
+            await id_s.commit()
+        await tenant_db_manager.clear_cache()
+
+    async def tenant_state():
+        await tenant_db_manager.clear_cache()
+        async with tenant_db_manager.get_tenant_session(tenant_id) as s:
+            user = await s.scalar(select(User).where(User.email == email))
+            device = await s.scalar(select(Device).where(Device.imei == imei))
+            return user, device
+
+    asyncio.run(setup())
+    (Path(AppConfig.data_dir) / f"tnt{tenant_id}.db").unlink(missing_ok=True)
+
+    def invoke(*args: str) -> None:
+        result = runner.invoke(cli, list(args))
+        assert result.exit_code == 0, result.output
+
+    try:
+        invoke("create-user", "--email", email, "--password", "password123456", "--tenant-id", tenant_id)
+        invoke("init-db", "--tenant-id", tenant_id)
+        invoke("create-device", "--email", email, "--imei", imei, "--name", "Van")
+        user, device = asyncio.run(tenant_state())
+        assert user.is_active and device.name == "Van" and device.revoked_at is None
+
+        invoke("deactivate-user", "--email", email)
+        user, _ = asyncio.run(tenant_state())
+        assert not user.is_active
+
+        invoke("activate-user", "--email", email)
+        user, _ = asyncio.run(tenant_state())
+        assert user.is_active
+
+        invoke("revoke-device", "--imei", imei)
+        _, device = asyncio.run(tenant_state())
+        assert device.revoked_at is not None
+    finally:
+        runner.invoke(cli, ["delete-tenant", "--tenant-id", tenant_id])
+
+
+def test_init_db_skips_broken_inactive_tenant_but_fails_on_active(monkeypatch) -> None:
+    """A broken inactive tenant DB must not block startup; a broken active one must."""
+    runner = CliRunner()
+    ids = {"cli-init-inactive": False, "cli-init-active": True}
+    broken: set[str] = set()
+    migrated: list[str] = []
+
+    async def fake_ensure_migrated(tenant_id: str) -> None:
+        if tenant_id in broken:
+            raise RuntimeError("db is broken")
+        migrated.append(tenant_id)
+
+    async def seed(delete_only: bool = False) -> None:
+        async with IdentitySessionLocal() as id_s:
+            await id_s.execute(delete(Tenant).where(Tenant.tenant_id.in_(ids)))
+            if not delete_only:
+                for tid, active in ids.items():
+                    id_s.add(
+                        Tenant(
+                            tenant_id=tid,
+                            email=f"{tid}@example.com",
+                            password_hash="x",
+                            is_active=active,
+                            database_type="sqlite",
+                            database_name=f"tnt{tid}.db",
+                        ),
+                    )
+            await id_s.commit()
+
+    monkeypatch.setattr(tenant_db_manager, "ensure_migrated", fake_ensure_migrated)
+    asyncio.run(seed())
+    try:
+        broken.add("cli-init-inactive")
+        result = runner.invoke(cli, ["init-db"])
+        assert result.exit_code == 0, result.output
+        assert "cli-init-active" in migrated and "cli-init-inactive" not in migrated
+
+        broken.add("cli-init-active")
+        assert runner.invoke(cli, ["init-db"]).exit_code != 0
+        assert runner.invoke(cli, ["init-db", "--tenant-id", "cli-init-inactive"]).exit_code != 0
+    finally:
+        asyncio.run(seed(delete_only=True))

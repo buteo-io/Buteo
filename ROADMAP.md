@@ -1,10 +1,10 @@
 # Buteo Roadmap
 
-## Active
+## Done
 
 ### Phase: Overnight Detection v2
 
-**Branch:** `feat/improve-overnight-detection`
+**Status:** shipped (`packages/core/tracker_core/overnight_service.py`)
 
 **Goal:** Stable overnight spot detection with full-window rescans, correct night counts, automatic updates, and safe date-change invalidation.
 
@@ -18,18 +18,18 @@
 **Backend — `overnight_service.py`**
 - Drop incremental `scan_from = marker` logic; always scan full window `started_at → effective_end`
 - Reconcile detected spots against existing DB rows:
-  - Match by proximity ≤80m → update `nights_count` + `last_stay_at`
+  - Match by proximity ≤150 m (`analytics.OVERNIGHT_RADIUS_M`) → update `nights_count` + `last_stay_at`
   - New location → create row
-  - Existing spot with `last_stay_at` outside new trip window → delete (media loss accepted; user warned in UI before date narrowing)
+  - Existing unmatched spot (incl. `last_stay_at` outside new trip window) → delete, unless protected: has media or notes, was renamed, or is selected in a share link
 - `PATCH /trips/{id}` resets `overnights_last_checked_position_time = NULL` when `started_at` or `ended_at` changes → forces rescan on next detect call
 - Cooldown (4h) kept for **ongoing trips only**; removed for closed trips (window is fixed, rescan is idempotent)
 
-**Frontend — `App.tsx`**
-- Keep explicit `detectTripOvernightSpots` POST on `onOpen` — detection fires server-side via full rescan
-- Add warning dialog before saving a trip edit that shortens the window if affected spots have media attached
+**Frontend**
+- `App.tsx` keeps the explicit `detectTripOvernightSpots` POST when a trip is opened — detection fires server-side via full rescan
+- `TripModal` still warns before narrowing the window if spots with media fall outside it (now redundant: those spots are protected)
 
 **Stability fix:** Full rescan means `_count_nights` always sees complete stop windows → count=1 bug eliminated.
 
 #### Constraints
-- Never delete `OvernightSpot` rows that have media, unless the spot is outside the trip window (user warned)
+- Never auto-delete `OvernightSpot` rows with user content (media, notes, rename) or a share-link selection, even outside the trip window
 - Cooldown protects ongoing trips from expensive rescans on every page open

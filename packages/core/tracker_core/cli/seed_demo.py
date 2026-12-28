@@ -26,11 +26,9 @@ from sqlalchemy import delete, select
 
 from tracker_core.custom_logger import configure_logging
 from tracker_core.internal.appctx.config import AppConfig
-from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
-from tracker_core.store.core_db import init_core_db as init_db
 from tracker_core.store.identity_db import GPSDevice, IdentitySessionLocal, Tenant
 from tracker_core.store.models import Device, Entity, Position, User
-from tracker_core.store.tenant_db_manager import current_tenant_id, tenant_db_manager
+from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 OSRM_BASE = os.environ.get("OSRM_URL", "https://router.project-osrm.org")
 
@@ -423,10 +421,10 @@ async def gen_round_trip(
 # --- DB writer -------------------------------------------------------------
 
 
-async def insert_points(device_id: int, points: list[GenPoint]) -> int:
+async def insert_points(tenant_id: str, device_id: int, points: list[GenPoint]) -> int:
     BATCH = 1000
     total = 0
-    async with SessionLocal() as db:
+    async with tenant_db_manager.get_tenant_session(tenant_id) as db:
         for i in range(0, len(points), BATCH):
             chunk = points[i : i + BATCH]
             rows = [
@@ -487,14 +485,8 @@ async def main() -> None:
 
         tenant_id = tenant.tenant_id
 
-    # 3. Ensure tenant database is migrated/initialized
-    tenant_url = tenant_db_manager.get_tenant_url(tenant_id)
-    await init_db(tenant_url)
-
-    # 4. Set tenant context so SessionLocal() routes correctly
-    current_tenant_id.set(tenant_id)
-
-    async with SessionLocal() as db:
+    # 3. Open the tenant database (migrated on first use)
+    async with tenant_db_manager.get_tenant_session(tenant_id) as db:
         user = (await db.scalars(select(User).where(User.email == args.email))).first()
         if not user:
             raise SystemExit(f"local user {args.email!r} not found inside tenant database")
@@ -561,7 +553,7 @@ async def main() -> None:
             else:
                 print("  generated 0 points (skipped)")
                 continue
-            n = await insert_points(device_id, pts)
+            n = await insert_points(tenant_id, device_id, pts)
             grand_total += n
     finally:
         if client_ctx is not None:

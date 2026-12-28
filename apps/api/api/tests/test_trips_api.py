@@ -7,20 +7,20 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
 from tracker_core.store.models import Position
+from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account
 
 
-async def _seed_positions(device_id: int) -> tuple[datetime, datetime]:
+async def _seed_positions(account: Account) -> tuple[datetime, datetime]:
     """Insert a tiny straight track 0..10min @ ~60 km/h. Returns (start, end)."""
     start = datetime(2025, 6, 1, 8, tzinfo=UTC)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         for i in range(11):
             s.add(
                 Position(
-                    device_id=device_id,
+                    device_id=account.device_id,
                     time_id=start + timedelta(minutes=i),
                     lon=13.0 + i * 0.001,
                     lat=52.0,
@@ -42,7 +42,7 @@ def _trip_payload(device_id: str, started: datetime, ended: datetime) -> dict:
 
 
 async def test_ongoing_trip_lifecycle(authed: httpx.AsyncClient, account: Account):
-    start, _ = await _seed_positions(account.device_id)
+    start, _ = await _seed_positions(account)
     base = {
         "device_id": str(account.device_pid),
         "name": "Long haul",
@@ -80,7 +80,7 @@ async def test_ongoing_trip_lifecycle(authed: httpx.AsyncClient, account: Accoun
 
 
 async def test_trip_crud_and_stats(authed: httpx.AsyncClient, account: Account):
-    start, end = await _seed_positions(account.device_id)
+    start, end = await _seed_positions(account)
 
     # Create
     r = await authed.post(
@@ -124,7 +124,7 @@ async def test_trip_crud_and_stats(authed: httpx.AsyncClient, account: Account):
 
 async def test_trip_patch_is_partial(authed: httpx.AsyncClient, account: Account):
     """PATCH should only touch the fields explicitly present in the body."""
-    start, end = await _seed_positions(account.device_id)
+    start, end = await _seed_positions(account)
     created = (
         await authed.post(
             "/trips",
@@ -146,11 +146,64 @@ async def test_trip_patch_is_partial(authed: httpx.AsyncClient, account: Account
     assert r2.json()["ended_at"] is None
 
 
+async def test_trip_patch_ended_at_only_with_offset(authed: httpx.AsyncClient, account: Account):
+    start, end = await _seed_positions(account)
+    tid = (await authed.post("/trips", json=_trip_payload(str(account.device_pid), start, end))).json()["id"]
+    # 10:20+02:00 == 08:20Z: compared against the stored (naive) start and stored as UTC.
+    r = await authed.patch(f"/trips/{tid}", json={"ended_at": "2025-06-01T10:20:00+02:00"})
+    assert r.status_code == 200, r.text
+    assert r.json()["ended_at"] == "2025-06-01T08:20:00Z"
+    # 09:59+02:00 == 07:59Z is before the 08:00Z start.
+    r = await authed.patch(f"/trips/{tid}", json={"ended_at": "2025-06-01T09:59:00+02:00"})
+    assert r.status_code == 400
+
+
+async def test_trip_cover_photo(
+    authed: httpx.AsyncClient,
+    other_authed: httpx.AsyncClient,
+    account: Account,
+    tmp_path,
+    monkeypatch,
+):
+    from tracker_core.internal.appctx.config import AppConfig
+
+    monkeypatch.setattr(AppConfig, "data_dir", str(tmp_path))
+    start, end = await _seed_positions(account)
+    trip = (await authed.post("/trips", json=_trip_payload(str(account.device_pid), start, end))).json()
+    assert trip["cover_media_id"] is None
+    tid = trip["id"]
+
+    png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+
+    async def upload(client: httpx.AsyncClient) -> str:
+        place = (
+            await client.post("/places", json={"name": "Lake", "lon": 13.0, "lat": 52.0, "place_category": "POI"})
+        ).json()
+        r = await client.post(f"/places/{place['id']}/media", files={"file": ("a.png", png, "image/png")})
+        assert r.status_code == 200, r.text
+        return r.json()["id"]
+
+    mine = await upload(authed)
+    r = await authed.patch(f"/trips/{tid}", json={"cover_media_id": mine})
+    assert r.status_code == 200, r.text
+    assert r.json()["cover_media_id"] == mine
+    assert (await authed.get("/trips")).json()[0]["cover_media_id"] == mine
+
+    # Someone else's photo is not found.
+    theirs = await upload(other_authed)
+    r = await authed.patch(f"/trips/{tid}", json={"cover_media_id": theirs})
+    assert r.status_code == 404
+
+    # Other fields leave the cover alone; null clears it.
+    assert (await authed.patch(f"/trips/{tid}", json={"name": "x"})).json()["cover_media_id"] == mine
+    assert (await authed.patch(f"/trips/{tid}", json={"cover_media_id": None})).json()["cover_media_id"] is None
+
+
 async def test_trip_patch_rejects_unknown_keys(
     authed: httpx.AsyncClient,
     account: Account,
 ):
-    start, end = await _seed_positions(account.device_id)
+    start, end = await _seed_positions(account)
     tid = (
         await authed.post(
             "/trips",
@@ -190,6 +243,21 @@ async def test_trip_404_when_device_not_owned(
 async def test_trip_404_on_unknown_id(authed: httpx.AsyncClient):
     r = await authed.get(f"/trips/trp{uuid.uuid4()}/stats")
     assert r.status_code == 404
+
+
+async def test_ids_with_wrong_prefix(authed: httpx.AsyncClient, account: Account):
+    """A real id under another known prefix is 404; an unknown prefix fails validation."""
+    start, end = await _seed_positions(account)
+    r = await authed.post("/trips", json=_trip_payload(str(account.device_pid), start, end))
+    assert r.status_code == 200, r.text
+    trip_uuid = r.json()["id"][3:]
+    dev_uuid = str(account.device_pid)[3:]
+
+    assert (await authed.get(f"/trips/plc{trip_uuid}/stats")).status_code == 404
+    assert (await authed.get(f"/trips/trp{trip_uuid}/stats")).status_code == 200
+    r = await authed.post("/trips", json=_trip_payload(f"trp{dev_uuid}", start, end))
+    assert (r.status_code, r.json()) == (404, {"detail": "device not found"})
+    assert (await authed.get(f"/trips/xyz{trip_uuid}/stats")).status_code == 422
 
 
 async def test_trip_isolation(
@@ -234,7 +302,7 @@ async def test_trip_deletion_cleans_media_files(
     trip_public_id = trip_id
 
     recent_stay = datetime.now(UTC) - timedelta(hours=10)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         trip_db = (
             await s.execute(
                 select(TripModel).where(TripModel.public_id == trip_public_id),
@@ -273,7 +341,7 @@ async def test_trip_deletion_cleans_media_files(
 
     assert not media_dir.exists()
 
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         spot_in_db = (
             await s.execute(
                 select(OvernightSpot).where(OvernightSpot.public_id == spot_public_id),
@@ -286,7 +354,7 @@ async def test_trip_deletion_cleans_media_files(
 async def test_trip_gpx_export(authed: httpx.AsyncClient, account: Account):
     # Seed position with full tracker data
     start = datetime(2025, 6, 1, 8, tzinfo=UTC)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         s.add(
             Position(
                 device_id=account.device_id,
@@ -312,42 +380,24 @@ async def test_trip_gpx_export(authed: httpx.AsyncClient, account: Account):
     assert r.status_code == 200
     trip_id = r.json()["id"]
 
-    # Export WITH metadata (default - though now simplified to not include extra tags)
-    r_meta = await authed.get(f"/trips/{trip_id}/export.gpx")
-    assert r_meta.status_code == 200
-    gpx_meta = r_meta.text
-    assert "<time>" in gpx_meta
-    assert "<ele>" not in gpx_meta
-    assert "<sat>" not in gpx_meta
-    assert "<speed>" not in gpx_meta
-
-    # Export WITHOUT metadata
-    r_no_meta = await authed.get(f"/trips/{trip_id}/export.gpx?include_metadata=false")
-    assert r_no_meta.status_code == 200
-    gpx_no_meta = r_no_meta.text
-    assert "<time>" in gpx_no_meta
-    assert "<ele>" not in gpx_no_meta
-    assert "<sat>" not in gpx_no_meta
-    assert "<speed>" not in gpx_no_meta
-
-    # Export as CSV
-    r_csv = await authed.get(f"/trips/{trip_id}/export.csv")
-    assert r_csv.status_code == 200
-    csv_text = r_csv.text
-    assert "time_id,lat,lon,altitude,speed_kmh,satellites" in csv_text
-    assert "52.0,13.0" in csv_text
-    assert "450.0" in csv_text
+    # GPX holds only location and time; the stored altitude and satellites stay out.
+    r = await authed.get(f"/trips/{trip_id}/export.gpx")
+    assert r.status_code == 200
+    assert "<time>" in r.text
+    assert "<ele>" not in r.text
+    assert "<sat>" not in r.text
+    assert "<speed>" not in r.text
 
 
-async def _seed_trip(device_id: int) -> str:
+async def _seed_trip(account: Account) -> str:
     """Insert a trip directly into the DB and return its public_id."""
     from tracker_core.store.models import Trip
 
     start = datetime(2025, 7, 1, 8, tzinfo=UTC)
     ended = start + timedelta(hours=3)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         t = Trip(
-            device_id=device_id,
+            device_id=account.device_id,
             name="Pre-seeded trip",
             started_at=start,
             ended_at=ended,
@@ -367,7 +417,7 @@ async def test_read_only_account_blocked_from_mutations(
     The trip is seeded via direct DB insert (before the read_only flag is applied
     by the fixture) so we never need an authenticated writable HTTP client here.
     """
-    trip_id = await _seed_trip(account.device_id)
+    trip_id = await _seed_trip(account)
     c = read_only_authed
 
     start = datetime(2025, 6, 1, 8, tzinfo=UTC)

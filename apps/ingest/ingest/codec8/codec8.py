@@ -40,14 +40,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.internal.appctx.config import AppConfig
-from tracker_core.store.ingest import PositionData, store_positions
-from tracker_core.store.models import Device
-from tracker_core.store.tenant_db_manager import get_tenant_by_imei, tenant_db_manager
+from tracker_core.store.ingest import AuthStatus, PositionData, authorize, ingest_fixes
 
 logger = logging.getLogger(__name__)
 CODEC_8 = 0x08
@@ -97,16 +93,6 @@ class AvlPacket:
 
 
 # ---------------- IMEI handshake ----------------
-
-
-def parse_imei(buf: bytes) -> str:
-    """Parse the device's first message: [len:2][imei ascii]."""
-    if len(buf) < 2:
-        raise ValueError("imei: buffer too small")
-    length = int.from_bytes(buf[:2], "big")
-    if len(buf) < 2 + length:
-        raise ValueError("imei: short read")
-    return buf[2 : 2 + length].decode("ascii")
 
 
 def encode_imei(imei: str) -> bytes:
@@ -185,7 +171,7 @@ def _parse_record(p: bytes, i: int, codec: int) -> tuple[AvlRecord, int]:
     # Python's int->datetime conversion (year > 9999 raises OverflowError
     # which would otherwise abort the whole packet).
     try:
-        ts = datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc)
+        ts = datetime.fromtimestamp(ts_ms / 1000.0, tz=UTC)
     except (OverflowError, OSError, ValueError) as e:
         raise ValueError(f"bad timestamp: {ts_ms}") from e
     priority, i = _u8(p, i)
@@ -197,7 +183,7 @@ def _parse_record(p: bytes, i: int, codec: int) -> tuple[AvlRecord, int]:
     speed, i = _u16(p, i)
     if codec == CODEC_8:
         event_id, i = _u8(p, i)
-        total_io, i = _u8(p, i)
+        _total_io, i = _u8(p, i)
         size_reader = _u8
         count_reader = _u8
     else:  # 8E
@@ -316,13 +302,6 @@ async def read_packet(reader) -> bytes:
 # ---------------- TCP server ----------------
 
 
-async def _resolve_device(db: AsyncSession, imei: str) -> Device | None:
-    d = await db.scalar(select(Device).where(Device.imei == imei))
-    if d and d.revoked_at is not None:
-        return None
-    return d
-
-
 def _parse_avl_packet(pkt: AvlPacket) -> list[PositionData]:
     """Convert AVL records into protocol-agnostic PositionData objects."""
     return [
@@ -351,9 +330,7 @@ async def handle_client(
         len_buf = await reader.readexactly(2)
         imei_len = int.from_bytes(len_buf, "big")
         if not (MIN_IMEI_LEN <= imei_len <= MAX_IMEI_LEN):
-            logger.warning(
-                "reject_bad_imei_len", extra={"peer": peer, "imei_len": imei_len}
-            )
+            logger.warning("reject_bad_imei_len", extra={"peer": peer, "imei_len": imei_len})
             writer.write(b"\x00")
             await writer.drain()
             return
@@ -365,23 +342,17 @@ async def handle_client(
             return
         logger.info("connect", extra={"peer": peer, "imei": imei})
 
-        tenant_id = await get_tenant_by_imei(imei)
-        if not tenant_id:
-            logger.warning("reject_unknown_tenant", extra={"imei": imei, "peer": peer})
+        # Authorized once per connection; later packets are not re-checked.
+        auth = await authorize(imei)
+        if auth.status is not AuthStatus.OK:
+            event = "reject_unknown_tenant" if auth.status is AuthStatus.UNKNOWN_TENANT else "reject_unknown"
+            logger.warning(event, extra={"imei": imei, "peer": peer})
             writer.write(b"\x00")
             await writer.drain()
             return
-
-        async with tenant_db_manager.get_tenant_session(tenant_id) as db:
-            device = await _resolve_device(db, imei)
-            if not device:
-                logger.warning("reject_unknown", extra={"imei": imei, "peer": peer})
-                writer.write(b"\x00")
-                await writer.drain()
-                return
-            writer.write(b"\x01")
-            await writer.drain()
-            device_id = device.id
+        writer.write(b"\x01")
+        await writer.drain()
+        device_id = auth.device_id
 
         while True:
             try:
@@ -402,10 +373,11 @@ async def handle_client(
                 },
             )
             fixes = _parse_avl_packet(pkt)
-            async with tenant_db_manager.get_tenant_session(tenant_id) as db:
-                count = await store_positions(db, device_id, fixes)
+            count = await ingest_fixes(auth, fixes)
             logger.debug("stored", extra={"imei": imei, "count": count})
-            writer.write(count.to_bytes(4, "big"))
+            # ACK every record received, not rows written: a short ACK (duplicates,
+            # spikes) makes the device resend the same batch forever.
+            writer.write(len(pkt.records).to_bytes(4, "big"))
             await writer.drain()
     except (asyncio.IncompleteReadError, ConnectionResetError):
         logger.info("disconnect_reset", extra={"peer": peer})
@@ -420,8 +392,6 @@ async def handle_client(
 
 
 async def serve() -> None:
-    server = await asyncio.start_server(
-        handle_client, AppConfig.ingest_host, AppConfig.ingest_codec8_port
-    )
+    server = await asyncio.start_server(handle_client, AppConfig.ingest_host, AppConfig.ingest_codec8_port)
     async with server:
         await server.serve_forever()

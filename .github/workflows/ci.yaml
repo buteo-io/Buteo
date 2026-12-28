@@ -16,6 +16,9 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Install dev dependencies
         run: |
           pip install -e packages/core
@@ -47,7 +50,7 @@ jobs:
 
       - name: Run ruff
         run: |
-          ruff check --config packages/core/pyproject.toml apps/api packages/core
+          ruff check --config packages/core/pyproject.toml apps/api apps/ingest packages/core
 
   web-typecheck:
     name: web typecheck

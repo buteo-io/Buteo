@@ -72,6 +72,8 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("1"))
     # bumped on logout / password reset to invalidate outstanding JWTs
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    # UI language ("en", "de"); null = not chosen, the browser decides. Share links default to it.
+    language: Mapped[str | None] = mapped_column(String(8), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -166,8 +168,8 @@ class Device(Base):
 class Position(Base):
     """A single GPS fix persisted by the ingest server.
 
-    Rows are append-only; editing or back-filling positions is not supported
-    by the API. Bulk deletion cascades through :class:`Device`.
+    Editing or back-filling positions is not supported by the API; single
+    fixes can be deleted (GPS outliers). Bulk deletion cascades through :class:`Device`.
     """
 
     __tablename__ = "positions"
@@ -284,9 +286,25 @@ class PlaceMedia(Base):
     media_type: Mapped[str] = mapped_column(String(20), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(50), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Capture time (UTC), precise EXIF position and hash of the uploaded original.
+    # Owner-only: never exposed through a Share link.
+    taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lat: Mapped[float | None] = mapped_column(Float)
+    lon: Mapped[float | None] = mapped_column(Float)
+    sha256_original: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
-    __table_args__ = (CheckConstraint("media_type IN ('image', 'video', 'audio')", name="place_media_type_check"),)
+    __table_args__ = (
+        CheckConstraint("media_type IN ('image', 'video', 'audio')", name="place_media_type_check"),
+        Index(
+            "ux_place_media_user_sha256",
+            "user_id",
+            "sha256_original",
+            unique=True,
+            postgresql_where=text("sha256_original IS NOT NULL"),
+            sqlite_where=text("sha256_original IS NOT NULL"),
+        ),
+    )
 
 
 # Junction: many-to-many between share links and overnight spots. A share link can
@@ -325,10 +343,23 @@ class OvernightSpotMedia(Base):
     media_type: Mapped[str] = mapped_column(String(20), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(50), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Same private metadata as PlaceMedia.
+    taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lat: Mapped[float | None] = mapped_column(Float)
+    lon: Mapped[float | None] = mapped_column(Float)
+    sha256_original: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
     __table_args__ = (
         CheckConstraint("media_type IN ('image', 'video', 'audio')", name="overnight_spot_media_type_check"),
+        Index(
+            "ux_overnight_spot_media_user_sha256",
+            "user_id",
+            "sha256_original",
+            unique=True,
+            postgresql_where=text("sha256_original IS NOT NULL"),
+            sqlite_where=text("sha256_original IS NOT NULL"),
+        ),
     )
 
     overnight_spot: Mapped[OvernightSpot] = relationship(back_populates="media")
@@ -359,6 +390,9 @@ class Trip(Base):
     # Nullable: ``None`` means the trip is ongoing. Effective end is "now"
     # for stats / positions queries (see api/routers/trips.py).
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Public id of a PlaceMedia or OvernightSpotMedia row; no FK as it spans
+    # both tables. Clients fall back to another photo when it is gone.
+    cover_media_id: Mapped[str | None] = mapped_column(String(40))
     # Timestamp when overnight detection was last run for this trip
     overnights_detected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Last position timestamp included in overnight detection.
@@ -396,6 +430,31 @@ class Trip(Base):
             "ended_at IS NULL OR ended_at > started_at",
             name="trips_window",
         ),
+    )
+
+
+class TripSummary(Base):
+    """Stored distance, moving time and simplified track of a :class:`Trip`. Internal, never on the wire.
+
+    Computed on first read and recomputed when ``fingerprint`` no longer matches
+    the Trip (see ``tracker_core.trip_summary_service``).
+    """
+
+    __tablename__ = "trip_summaries"
+
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), primary_key=True)
+    distance_km: Mapped[float] = mapped_column(Float, nullable=False)
+    moving_s: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Simplified [lon, lat] points in time order.
+    track: Mapped[list] = mapped_column(JSON, nullable=False)
+    # Device, window, count and highest id of the unfiltered positions the values were computed from.
+    fingerprint: Mapped[str] = mapped_column(String(200), nullable=False)
+    # Stands in for created_at/updated_at: a cache row, rewritten whole.
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        onupdate=_utcnow,
+        nullable=False,
     )
 
 
@@ -443,13 +502,19 @@ class ShareLink(Base):
     delay_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=72)
 
     # Coordinate degradation in meters (0=original precision, 100, 500)
-    blur_meters: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    blur_meters: Mapped[int] = mapped_column(Integer, nullable=False, default=50, server_default=text("50"))
 
     # Active (publicly accessible) vs paused (configured but returns 404)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("1"))
 
     # Password protection (nullable)
     password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+    # Share every Place and Overnight spot of the Trip, including ones added later; the selections are kept but ignored.
+    include_all: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("0"))
+
+    # Language of the public page; null = the owner's account language at view time.
+    language: Mapped[str | None] = mapped_column(String(8), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -491,7 +556,7 @@ class OvernightSpot(Base):
     """Auto-detected overnight stay. Separate from user-created Places.
 
     Each spot belongs to a single trip and tracks the number of consecutive
-    nights stayed at that location (within 80m radius).
+    nights stayed at that location (within ``analytics.OVERNIGHT_RADIUS_M``).
     """
 
     __tablename__ = "overnight_spots"

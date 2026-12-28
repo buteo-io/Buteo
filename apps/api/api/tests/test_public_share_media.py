@@ -2,128 +2,22 @@
 
 from __future__ import annotations
 
-import contextlib
+import io
 import uuid
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import delete, select
-from tracker_core.store.core_db import CoreSessionLocal as SessionLocal
-from tracker_core.store.core_db import init_core_db
-from tracker_core.store.identity_db import (
-    GPSDevice,
-    IdentitySessionLocal,
-    Tenant,
-    init_identity_db,
-)
-from tracker_core.store.models import Device, Entity, OvernightSpot, User
-from tracker_core.store.security import hash_password
+from PIL import Image
+from sqlalchemy import select
+from tracker_core.store.models import OvernightSpot, OvernightSpotMedia
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
-from .conftest import Account, _unique_imei
+from . import helpers
+from .conftest import Account
 
-
-async def _provision_no_underscores(
-    email: str,
-    password: str = "pw1234abcd!!",
-) -> Account:
-    """Create a user + device pair with no underscores in tenant_id."""
-    await init_identity_db()
-    tenant_id = f"tenant{uuid.uuid4().hex}"
-
-    from pathlib import Path
-
-    from tracker_core.internal.appctx.config import AppConfig
-
-    if AppConfig.database_type.strip().lower() == "sqlite" and AppConfig.data_dir:
-        db_file = Path(AppConfig.data_dir) / f"tnt{tenant_id}.db"
-        if db_file.exists():
-            with contextlib.suppress(OSError):
-                db_file.unlink()
-
-    async with IdentitySessionLocal() as id_s:
-        await id_s.execute(delete(Tenant).where(Tenant.tenant_id == tenant_id))
-        await id_s.commit()
-
-        tenant = Tenant(
-            tenant_id=tenant_id,
-            email=email,
-            password_hash=hash_password(password),
-            database_type="sqlite",
-            database_name=f"test_tenant_{tenant_id}.db",
-            features=["can_write"],
-        )
-        id_s.add(tenant)
-        await id_s.commit()
-
-    tenant_url = tenant_db_manager.get_tenant_url(tenant_id)
-    await init_core_db(tenant_url)
-
-    imei = _unique_imei()
-    async with tenant_db_manager.get_tenant_session(tenant_id) as s:
-        u = User(email=email)
-        s.add(u)
-        await s.flush()
-        ent = Entity(user_id=u.id, type="vehicle", name="Campervan")
-        s.add(ent)
-        await s.flush()
-        d = Device(entity_id=ent.id, imei=imei, name=f"Camper-{imei[-4:]}")
-        s.add(d)
-        await s.commit()
-        await s.refresh(u)
-        await s.refresh(d)
-
-    async with IdentitySessionLocal() as id_s:
-        gps_device = GPSDevice(
-            imei=imei,
-            tenant_id=tenant_id,
-        )
-        id_s.add(gps_device)
-        await id_s.commit()
-
-    return Account(
-        email=email,
-        password=password,
-        user_id=u.id,
-        device_imei=imei,
-        device_id=d.id,
-        device_pid=d.public_id,
-        tenant_id=tenant_id,
-    )
-
-
-async def _purge_custom(tenant_id: str) -> None:
-    await tenant_db_manager.clear_cache()
-    async with IdentitySessionLocal() as id_s:
-        await id_s.execute(delete(Tenant).where(Tenant.tenant_id == tenant_id))
-        await id_s.commit()
-
-    from pathlib import Path
-
-    from tracker_core.internal.appctx.config import AppConfig
-
-    if AppConfig.database_type.strip().lower() == "sqlite" and AppConfig.data_dir:
-        db_file = Path(AppConfig.data_dir) / f"tnt{tenant_id}.db"
-        if db_file.exists():
-            with contextlib.suppress(OSError):
-                db_file.unlink()
-
-
-@pytest.fixture
-async def account() -> AsyncIterator[Account]:
-    """Custom test account with no underscores in tenant_id."""
-    acc = await _provision_no_underscores("alice-media@test.example")
-    from tracker_core.store.tenant_db_manager import current_tenant_id
-
-    token = current_tenant_id.set(acc.tenant_id)
-    try:
-        yield acc
-    finally:
-        current_tenant_id.reset(token)
-        await _purge_custom(acc.tenant_id)
+account = helpers.account  # pytest fixture; tenant id without underscores, so share tokens resolve
 
 
 @pytest.mark.asyncio
@@ -152,7 +46,7 @@ async def test_public_share_media_privacy_bypass_fixed(
     # 2. Add an overnight spot directly in the DB
     # CASE A: Spot within the delay window (recent)
     recent_stay = datetime.now(UTC) - timedelta(hours=10)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         from tracker_core.store.models import Trip as TripModel
 
         trip_db = (
@@ -212,7 +106,7 @@ async def test_public_share_media_privacy_bypass_fixed(
 
     # 7. Add another spot outside the delay window (older)
     old_stay = datetime.now(UTC) - timedelta(hours=96)
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         from tracker_core.store.models import Trip as TripModel
 
         trip_db = (
@@ -236,13 +130,23 @@ async def test_public_share_media_privacy_bypass_fixed(
         spot_old_public_id = spot_old.public_id
 
     # 8. Upload media for old spot
-    files_old = {"file": ("old.png", png_content, "image/png")}
+    # A different image: the same image twice in one media table is a duplicate.
+    buf = io.BytesIO()
+    Image.new("RGB", (1, 1), (10, 20, 30)).save(buf, format="PNG")
+    files_old = {"file": ("old.png", buf.getvalue(), "image/png")}
     r_upload_old = await authed.post(
         f"/overnight-spots/{spot_old_public_id}/media",
         files=files_old,
     )
     assert r_upload_old.status_code == 200, r_upload_old.text
     old_media_id = r_upload_old.json()["id"]
+    # Media must also predate the cutoff (taken_at null -> upload time).
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        old_media = (
+            await s.execute(select(OvernightSpotMedia).where(OvernightSpotMedia.public_id == old_media_id))
+        ).scalar_one()
+        old_media.created_at = old_stay
+        await s.commit()
 
     # 9. Create a ShareLink with 72-hour delay that shares this old spot
     share_res_old = await authed.post(
@@ -269,7 +173,8 @@ async def test_public_share_media_privacy_bypass_fixed(
     # MUST succeed (200) because last_stay_at is outside the privacy delay window
     media_res_old = await client.get(f"/share/{share_token_old}/media/{old_media_id}")
     assert media_res_old.status_code == 200, media_res_old.text
-    assert media_res_old.content == png_content
+    # Images are stored cleaned (ADR 0001), so compare with the owner's copy.
+    assert media_res_old.content == (await authed.get(f"/media/{old_media_id}/serve")).content
 
 
 @pytest.mark.asyncio
@@ -293,7 +198,7 @@ async def test_public_share_downsampling(
     trip_id = trip["id"]
     trip_public_id = trip["id"]
 
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         from tracker_core.store.models import Position
         from tracker_core.store.models import Trip as TripModel
 
@@ -436,7 +341,7 @@ async def test_public_share_password_protection(
     trip_public_id = trip["id"]
 
     # 2. Add an overnight spot
-    async with SessionLocal() as s:
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         from tracker_core.store.models import Trip as TripModel
 
         trip_db = (
@@ -459,7 +364,7 @@ async def test_public_share_password_protection(
         spot_public_id = spot.public_id
 
     # 3. Upload media for this spot
-    png_content = b"\x89PNG\r\n\x1a\n"
+    png_content = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
     files = {"file": ("spot.png", png_content, "image/png")}
     r_upload = await authed.post(
         f"/overnight-spots/{spot_public_id}/media",
@@ -525,7 +430,7 @@ async def test_public_share_password_protection(
     # 10. Access media again with the cookie -> expect 200
     media_res = await client.get(f"/share/{share_token}/media/{media_id}")
     assert media_res.status_code == 200
-    assert media_res.content == png_content
+    assert media_res.content == (await authed.get(f"/media/{media_id}/serve")).content
 
 
 @pytest.mark.asyncio
@@ -572,15 +477,65 @@ async def test_share_link_round_trips_tenant_extraction(
 
 
 @pytest.mark.asyncio
-async def test_share_with_unknown_tenant_does_not_create_db(client: httpx.AsyncClient):
+async def test_share_with_unknown_tenant_does_not_create_db(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
     """An unknown tenant prefix in a share token must 404 without provisioning a tenant DB."""
     bogus_tenant = f"bogus{uuid.uuid4().hex}"
     url = tenant_db_manager.get_tenant_url(bogus_tenant)
+    opened: list[str] = []
+    real_session = tenant_db_manager.get_tenant_session
+
+    def spy_session(tenant_id: str):
+        opened.append(tenant_id)
+        return real_session(tenant_id)
+
+    monkeypatch.setattr(tenant_db_manager, "get_tenant_session", spy_session)
 
     for path in (f"/share/{bogus_tenant}_secret", f"/share/{bogus_tenant}_secret/media/med{uuid.uuid4()}"):
         res = await client.get(path)
         assert res.status_code == 404, res.text
 
-    assert url not in tenant_db_manager.migrated_urls
+    assert bogus_tenant not in opened
     if url.startswith("sqlite"):
         assert not Path(url.split("///", 1)[1]).exists()
+
+
+@pytest.mark.asyncio
+async def test_share_link_default_blur_snaps_to_50m(
+    authed: httpx.AsyncClient,
+    client: httpx.AsyncClient,
+    account: Account,
+):
+    start = datetime.now(UTC) - timedelta(days=2)
+    trip_res = await authed.post(
+        "/trips",
+        json={
+            "device_id": str(account.device_pid),
+            "name": "Blur Trip",
+            "started_at": start.isoformat(),
+            "ended_at": None,
+        },
+    )
+    assert trip_res.status_code == 200, trip_res.text
+
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        from tracker_core.store.models import Position
+
+        s.add(Position(device_id=account.device_id, time_id=start + timedelta(minutes=1), lon=13.40123, lat=52.52037))
+        await s.commit()
+
+    share_res = await authed.post(
+        "/share-links",
+        json={"trip_id": trip_res.json()["id"], "name": "Blur Link", "delay_hours": 0},
+    )
+    assert share_res.status_code == 201, share_res.text
+    assert share_res.json()["blur_meters"] == 50
+
+    public = (await client.get(f"/share/{share_res.json()['token']}")).json()
+    assert public["blur_meters"] == 50
+    [pos] = public["positions"]
+    lat_step = 50 / 111320
+    assert pos["lat"] == pytest.approx(round(52.52037 / lat_step) * lat_step)
+    assert pos["lat"] != pytest.approx(52.52037, abs=1e-6)

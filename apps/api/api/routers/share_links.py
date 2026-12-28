@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import logging
-import secrets
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -21,23 +20,20 @@ from tracker_core.store.models import (
     User,
     place_trips,
 )
-from tracker_core.store.security import hash_password, hash_share_token
+from tracker_core.store.security import hash_password, hash_share_token, issue_token
 
-from ..deps import (
-    current_user,
-    get_current_tenant_id,
-    get_db,
-    own_trip,
-    require_feature,
-)
-from ..schemas import UTCModel
+from ..deps import current_user, get_current_tenant_id, get_db, require_feature
+from ..ownership import own_share_link, own_trip
+from ..schemas import Language, UTCModel
+from . import public_share
+from .public_share import PublicShareOut
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 
-class ShareLinkIn(BaseModel):
+class ShareLinkIn(UTCModel):
     """Create new share link."""
 
     trip_id: PrefixUUID
@@ -46,17 +42,19 @@ class ShareLinkIn(BaseModel):
     share_started_at: datetime | None = None
     share_ended_at: datetime | None = None
     delay_hours: int = Field(default=72, ge=0)
-    blur_meters: int = Field(default=100, ge=0)
+    blur_meters: int = Field(default=50, ge=0)
     is_active: bool = True
     password: str | None = Field(default=None, max_length=256)
+    include_all: bool = False
+    language: Language | None = None  # null = the account language
     place_ids: list[PrefixUUID] = Field(default_factory=list)
     overnight_spot_ids: list[PrefixUUID] = Field(default_factory=list)
 
 
-class ShareLinkUpdateIn(BaseModel):
+class ShareLinkUpdateIn(UTCModel):
     """Partial update for PATCH /share-links/{id}."""
 
-    model_config = {"extra": "forbid"}
+    model_config = ConfigDict(extra="forbid")
 
     trip_id: PrefixUUID | None = Field(default=None)
     name: str | None = Field(default=None, min_length=1, max_length=200)
@@ -67,6 +65,8 @@ class ShareLinkUpdateIn(BaseModel):
     blur_meters: int | None = Field(default=None, ge=0)
     is_active: bool | None = None
     password: str | None = Field(default=None, max_length=256)
+    include_all: bool | None = None
+    language: Language | None = None
     place_ids: list[PrefixUUID] | None = None
     overnight_spot_ids: list[PrefixUUID] | None = None
 
@@ -84,6 +84,8 @@ class ShareLinkOut(UTCModel):
     blur_meters: int
     is_active: bool
     has_password: bool = False
+    include_all: bool
+    language: Language | None
     place_ids: list[PrefixUUID]
     overnight_spot_ids: list[PrefixUUID]
     created_at: datetime
@@ -111,6 +113,8 @@ def _out(link: ShareLink) -> ShareLinkOut:
         blur_meters=link.blur_meters,
         is_active=link.is_active,
         has_password=link.password_hash is not None,
+        include_all=link.include_all,
+        language=link.language,
         place_ids=[p.public_id for p in link.selected_places],
         overnight_spot_ids=[s.public_id for s in link.selected_overnight_spots],
         created_at=link.created_at,
@@ -175,6 +179,14 @@ async def _resolve_share_overnight_spots(
     return list(spots)
 
 
+async def _ensure_unique_name(db: AsyncSession, user: User, name: str, exclude_id: int | None = None) -> None:
+    stmt = select(ShareLink.id).where(ShareLink.user_id == user.id, ShareLink.name == name)
+    if exclude_id is not None:
+        stmt = stmt.where(ShareLink.id != exclude_id)
+    if await db.scalar(stmt):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Share link with this name already exists")
+
+
 async def _apply_share_link_update(
     db: AsyncSession,
     user: User,
@@ -190,17 +202,7 @@ async def _apply_share_link_update(
     if "name" in fields:
         if data.name is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "name cannot be null")
-        stmt = select(ShareLink).where(
-            ShareLink.user_id == user.id,
-            ShareLink.name == data.name,
-            ShareLink.id != link.id,
-        )
-        res = await db.execute(stmt)
-        if res.scalar_one_or_none():
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                "Share link with this name already exists",
-            )
+        await _ensure_unique_name(db, user, data.name, exclude_id=link.id)
         link.name = data.name
     if "description" in fields:
         link.description = data.description
@@ -226,6 +228,12 @@ async def _apply_share_link_update(
         if data.is_active is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "is_active cannot be null")
         link.is_active = data.is_active
+    if "include_all" in fields:
+        if data.include_all is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "include_all cannot be null")
+        link.include_all = data.include_all
+    if "language" in fields:
+        link.language = data.language
     if "password" in fields:
         if data.password is None or data.password == "":
             link.password_hash = None
@@ -285,20 +293,8 @@ async def create_share_link(
 ) -> ShareLinkSecretOut:
     """Create new share link for a trip."""
     trip, _ = await own_trip(db, user, data.trip_id)
-
-    stmt = select(ShareLink).where(
-        ShareLink.user_id == user.id,
-        ShareLink.name == data.name,
-    )
-    res = await db.execute(stmt)
-    if res.scalar_one_or_none():
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "Share link with this name already exists",
-        )
-
-    clear_token = secrets.token_urlsafe(32)
-    token = f"{tenant_id}_{clear_token}"
+    await _ensure_unique_name(db, user, data.name)
+    token = issue_token(tenant_id)
 
     link = ShareLink(
         user_id=user.id,
@@ -311,6 +307,8 @@ async def create_share_link(
         delay_hours=data.delay_hours,
         blur_meters=data.blur_meters,
         is_active=data.is_active,
+        include_all=data.include_all,
+        language=data.language,
         password_hash=hash_password(data.password) if data.password else None,
     )
 
@@ -336,22 +334,15 @@ async def create_share_link(
     return _out_with_token(link, token)
 
 
-@router.get("/share-links/{link_id}", response_model=ShareLinkOut)
-async def get_share_link(
+@router.get("/share-links/{link_id}/preview", response_model=PublicShareOut)
+async def preview_share_link(
     link_id: PrefixUUID,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
-) -> ShareLinkOut:
-    """Get single share link by ID."""
-    stmt = select(ShareLink).where(ShareLink.public_id == link_id)
-    result = await db.execute(stmt)
-    link = result.scalar_one_or_none()
-    if not link:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
-    if link.user_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN)
-
-    return _out(link)
+) -> PublicShareOut:
+    """What the public page of this link shows right now. Owner only; ignores password and active state."""
+    view = await public_share.preview(db, await own_share_link(db, user, link_id))
+    return await public_share.page(db, view)
 
 
 @router.patch("/share-links/{link_id}", response_model=ShareLinkOut)
@@ -363,22 +354,11 @@ async def update_share_link(
     _: None = Depends(require_feature(Feature.CAN_WRITE)),
 ) -> ShareLinkOut:
     """Update share link."""
-    stmt = select(ShareLink).options(selectinload(ShareLink.trip)).where(ShareLink.public_id == link_id)
-    result = await db.execute(stmt)
-    link = result.scalar_one_or_none()
-    if not link:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
-    if link.user_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN)
-
+    link = await own_share_link(db, user, link_id)
     await _apply_share_link_update(db, user, link, data)
 
     link.updated_at = datetime.now(UTC)
     await db.commit()
-
-    stmt = select(ShareLink).options(selectinload(ShareLink.trip)).where(ShareLink.id == link.id)
-    result = await db.execute(stmt)
-    link = result.scalar_one()
 
     return _out(link)
 
@@ -392,47 +372,12 @@ async def rotate_share_link(
     _: None = Depends(require_feature(Feature.CAN_WRITE)),
 ) -> ShareLinkSecretOut:
     """Rotate share token and return new clear-text token once."""
-    stmt = select(ShareLink).options(selectinload(ShareLink.trip)).where(ShareLink.public_id == link_id)
-    result = await db.execute(stmt)
-    link = result.scalar_one_or_none()
-    if not link:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
-    if link.user_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN)
-
-    clear_token = secrets.token_urlsafe(32)
-    token = f"{tenant_id}_{clear_token}"
+    link = await own_share_link(db, user, link_id)
+    token = issue_token(tenant_id)
     link.token = hash_share_token(token)
     link.updated_at = datetime.now(UTC)
     await db.commit()
-
-    stmt = select(ShareLink).options(selectinload(ShareLink.trip)).where(ShareLink.id == link.id)
-    result = await db.execute(stmt)
-    link = result.scalar_one()
     return _out_with_token(link, token)
-
-
-@router.post("/share-links/{link_id}/revoke", status_code=status.HTTP_204_NO_CONTENT)
-async def revoke_share_link(
-    link_id: PrefixUUID,
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(require_feature(Feature.CAN_WRITE)),
-) -> None:
-    """Revoke share link by setting it inactive."""
-    stmt = select(ShareLink).where(ShareLink.public_id == link_id)
-    result = await db.execute(stmt)
-    link = result.scalar_one_or_none()
-    if not link:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
-    if link.user_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN)
-    if not link.is_active:
-        return
-
-    link.is_active = False
-    link.updated_at = datetime.now(UTC)
-    await db.commit()
 
 
 @router.delete("/share-links/{link_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -443,13 +388,6 @@ async def delete_share_link(
     _: None = Depends(require_feature(Feature.CAN_WRITE)),
 ) -> None:
     """Delete share link."""
-    stmt = select(ShareLink).where(ShareLink.public_id == link_id)
-    result = await db.execute(stmt)
-    link = result.scalar_one_or_none()
-    if not link:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Share link not found")
-    if link.user_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN)
-
+    link = await own_share_link(db, user, link_id)
     await db.delete(link)
     await db.commit()

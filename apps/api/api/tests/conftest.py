@@ -4,15 +4,18 @@ Sets required env vars before any tracker_core imports and provides
 DB-level fixtures (user + device provisioning) shared across all test suites.
 """
 
+from __future__ import annotations
+
 import os
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 from fastapi import Depends
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 
 os.environ.setdefault("JWT_SECRET", "test-secret-" + "x" * 40)
 os.environ.setdefault("DEV_INSECURE_COOKIES", "true")
@@ -23,7 +26,6 @@ from api.main import create_app as _create_api_app
 from api.routers import auth as _auth_module
 from ingest.osmand import api as _osmand_module
 from ingest.osmand.api import create_app as _create_osmand_app
-from tracker_core.store.core_db import init_core_db
 from tracker_core.store.identity_db import (
     GPSDevice,
     IdentitySessionLocal,
@@ -33,6 +35,9 @@ from tracker_core.store.identity_db import (
 from tracker_core.store.models import Device, Entity, User
 from tracker_core.store.security import hash_password
 from tracker_core.store.tenant_db_manager import tenant_db_manager
+
+# helpers.py is no test module, so pytest would not rewrite its asserts otherwise.
+pytest.register_assert_rewrite("tests.helpers")
 
 # Tests fire many requests in tight loops — flip both per-IP limiters off
 # so we test behavior rather than rate-limit timing.
@@ -89,11 +94,7 @@ async def _provision(email: str, password: str = "pw1234abcd!!") -> Account:
         id_s.add(tenant)
         await id_s.commit()
 
-    # 2. Run core schema migrations on dynamic tenant database URL
-    tenant_url = tenant_db_manager.get_tenant_url(tenant_id)
-    await init_core_db(tenant_url)
-
-    # 3. Create local User and Device inside the dynamic tenant database
+    # 2. Create local User and Device inside the tenant database (first session migrates it)
     imei = _unique_imei()
     async with tenant_db_manager.get_tenant_session(tenant_id) as s:
         u = User(email=email)
@@ -108,7 +109,7 @@ async def _provision(email: str, password: str = "pw1234abcd!!") -> Account:
         await s.refresh(u)
         await s.refresh(d)
 
-    # 4. Create GPSDevice routing in central Identity DB
+    # 3. Create GPSDevice routing in central Identity DB
     async with IdentitySessionLocal() as id_s:
         gps_device = GPSDevice(
             imei=imei,
@@ -154,13 +155,9 @@ async def _purge(tenant_id: str) -> None:
 async def account() -> AsyncIterator[Account]:
     """Primary test account. Cleaned up after the test."""
     acc = await _provision("alice@test.example")
-    from tracker_core.store.tenant_db_manager import current_tenant_id
-
-    token = current_tenant_id.set(acc.tenant_id)
     try:
         yield acc
     finally:
-        current_tenant_id.reset(token)
         await _purge(acc.tenant_id)
 
 
@@ -168,14 +165,29 @@ async def account() -> AsyncIterator[Account]:
 async def other_account() -> AsyncIterator[Account]:
     """Second account for cross-tenant isolation tests."""
     acc = await _provision("bob@test.example")
-    from tracker_core.store.tenant_db_manager import current_tenant_id
-
-    token = current_tenant_id.set(acc.tenant_id)
     try:
         yield acc
     finally:
-        current_tenant_id.reset(token)
         await _purge(acc.tenant_id)
+
+
+@pytest.fixture
+async def orphan_imei(account: Account) -> str:
+    """IMEI routed to :func:`account`'s tenant in the identity DB, with no Device row there."""
+    imei = "888888888888888"
+    async with IdentitySessionLocal() as id_s:
+        id_s.add(GPSDevice(imei=imei, tenant_id=account.tenant_id))
+        await id_s.commit()
+    return imei
+
+
+@pytest.fixture
+async def revoked_account(account: Account) -> Account:
+    """Revokes :func:`account`'s device in place and returns that same account."""
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        await s.execute(update(Device).where(Device.id == account.device_id).values(revoked_at=datetime.now(tz=UTC)))
+        await s.commit()
+    return account
 
 
 async def _do_login(c: httpx.AsyncClient, email: str, password: str) -> None:
@@ -271,3 +283,12 @@ async def osmand_client() -> AsyncIterator[httpx.AsyncClient]:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
+
+
+async def place_media(client: httpx.AsyncClient, place_id: str) -> list[dict]:
+    """Media of one Place, as ``GET /places`` returns it."""
+    r = await client.get("/places")
+    assert r.status_code == 200, r.text
+    place = next((p for p in r.json() if p["id"] == place_id), None)
+    assert place, place_id
+    return place["media"]

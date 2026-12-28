@@ -15,7 +15,7 @@ from fastapi import (
     Response,
     status,
 )
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.internal.appctx.config import AppConfig
@@ -29,8 +29,9 @@ from tracker_core.store.security import (
 )
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
-from ..deps import TokenClaims, current_user, get_current_claims
+from ..deps import TokenClaims, current_user, get_current_claims, get_db
 from ..limiter import limiter
+from ..schemas import Language
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +89,15 @@ class MeOut(BaseModel):
     id: str  # public_id (uuid)
     email: str
     features: list[str] = []
+    language: Language | None = None
+
+
+class MeUpdateIn(BaseModel):
+    """``PATCH /me``. Only the UI language; null clears it (the browser decides)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    language: Language | None
 
 
 def _set_session_cookie(resp: Response, token: str) -> None:
@@ -145,20 +155,16 @@ async def login(
         password_ok = verify_password(body.password, tenant.password_hash)
 
     if tenant is None:
-        logger.warning("login_failed reason=unknown_email email=%s", _mask_email(email))
+        logger.warning("login_failed", extra={"reason": "unknown_email", "email": _mask_email(email)})
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
     if not tenant.is_active:
         logger.warning(
-            "login_failed reason=inactive email=%s tenant_id=%s",
-            _mask_email(email),
-            tenant.tenant_id,
+            "login_failed", extra={"reason": "inactive", "email": _mask_email(email), "tenant_id": tenant.tenant_id}
         )
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
     if not password_ok:
         logger.warning(
-            "login_failed reason=bad_password email=%s tenant_id=%s",
-            _mask_email(email),
-            tenant.tenant_id,
+            "login_failed", extra={"reason": "bad_password", "email": _mask_email(email), "tenant_id": tenant.tenant_id}
         )
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
 
@@ -166,11 +172,7 @@ async def login(
     async with tenant_db_manager.get_tenant_session(tenant.tenant_id) as tenant_db:
         user = await tenant_db.scalar(select(User).where(User.email == email))
         if not user:
-            logger.error(
-                "tenant_exists_but_no_user tenant_id=%s email=%s",
-                tenant.tenant_id,
-                email,
-            )
+            logger.error("tenant_exists_but_no_user", extra={"tenant_id": tenant.tenant_id, "email": email})
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
         user_public_id = user.public_id
 
@@ -180,12 +182,7 @@ async def login(
         token_version=tenant.token_version,
         features=tenant.features,
     )
-    logger.info(
-        "login_ok email=%s tenant_id=%s user_id=%s",
-        email,
-        tenant.tenant_id,
-        user_public_id,
-    )
+    logger.info("login_ok", extra={"email": email, "tenant_id": tenant.tenant_id, "user_id": str(user_public_id)})
     _set_session_cookie(response, tok)
     # Return the bearer token only to non-browser clients that explicitly
     # identify themselves via X-Client-Type: mobile (or any non-browser value).
@@ -223,11 +220,7 @@ async def logout(
                 if tenant and tenant.token_version == claims.token_version:
                     tenant.token_version = (tenant.token_version or 0) + 1
                     await identity_db.commit()
-                    logger.info(
-                        "logout tenant_id=%s user_id=%s",
-                        tenant.tenant_id,
-                        claims.public_id,
-                    )
+                    logger.info("logout", extra={"tenant_id": tenant.tenant_id, "user_id": str(claims.public_id)})
             except ValueError:
                 pass
     # Build the response we return ourselves so `delete_cookie` lands in its
@@ -239,15 +232,29 @@ async def logout(
     return resp
 
 
+def _me_out(user: User, claims: TokenClaims) -> MeOut:
+    return MeOut(id=str(user.public_id), email=user.email, features=claims.features, language=user.language)
+
+
 @router.get("/me", response_model=MeOut)
 async def me(
     user: User = Depends(current_user),
     claims: TokenClaims = Depends(get_current_claims),
 ) -> MeOut:
     """Return the authenticated user's public id, email, and enabled features."""
-    logger.debug("me user_id=%s", user.id)
-    return MeOut(
-        id=str(user.public_id),
-        email=user.email,
-        features=claims.features,
-    )
+    logger.debug("me", extra={"user_id": user.id})
+    return _me_out(user, claims)
+
+
+# No CAN_WRITE check: the language is a personal preference, not trip data.
+@router.patch("/me", response_model=MeOut)
+async def update_me(
+    body: MeUpdateIn,
+    user: User = Depends(current_user),
+    claims: TokenClaims = Depends(get_current_claims),
+    db: AsyncSession = Depends(get_db),
+) -> MeOut:
+    """Set the account's UI language."""
+    user.language = body.language
+    await db.commit()
+    return _me_out(user, claims)

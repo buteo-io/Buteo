@@ -1,8 +1,8 @@
 # CONVENTIONS.md — Code Conventions
 
 ## Python Style
-- **Ruff** with `select = ["ALL"]` and explicit per-rule ignores (see `pyproject.toml`)
-- Target: Python 3.12, line length 120
+- **Ruff** with a selected rule subset (E, W, F, I, B, UP, SIM, RUF, C4, PIE, PERF) plus ignores (see `packages/core/pyproject.toml`)
+- Minimum Python 3.11 (`requires-python`, CI, ruff `target-version = "py311"`); Docker images run 3.12. Line length 120
 - Docstring style: Google (`convention = "google"`)
 - `from __future__ import annotations` in all Python files
 - Relative imports inside `api/` subpackage (explicitly allowed, `TID252` ignored)
@@ -15,7 +15,7 @@
 ## Database Conventions
 - Every mutable row has `created_at` + `updated_at` (UTC, `DateTime(timezone=True)`)
 - Emails stored lowercase; `CHECK` constraint enforces it
-- Ownership NOT duplicated: `Trip.user_id` does not exist — owner derived via `device.user_id`
+- Ownership NOT duplicated: `Trip.user_id` does not exist — owner derived via `device.entity.user_id`
 - `Device.revoked_at` is soft-delete; ingest rejects revoked devices
 - `Trip.ended_at = NULL` means ongoing trip; partial unique index enforces one-per-device
 - `CHECK` constraints on lat/lon ranges on `Position`, `Place`, `OvernightSpot`
@@ -24,21 +24,25 @@
 - `response_model=` kept on all endpoints (documents intent, robust to refactor)
 - `model_fields_set` used for PATCH endpoints to distinguish missing-key vs explicit-null
 - `IntegrityError` on ongoing-trip unique violation → HTTP 409 (not 500)
-- Logging uses `logger.info(event, extra={...})` structured pattern throughout
+- Logging uses `logger.info(event, extra={...})` everywhere, e.g.
+  `logger.info("place_update", extra={"user_id": user.id, "place_id": str(p.public_id)})`.
+  structlog's `ExtraAdder` turns `extra` keys into JSON fields. No `%s` formatting; pass IDs as `str`;
+  never use `LogRecord` attribute names as keys (`name`, `created`, `filename`, `module`, `message`, …) — stdlib raises `KeyError`
 - `/healthz` always available, never leaks DB error strings to client
 
 ## Auth / Security Conventions
 - `dummy_verify_password()` called on unknown-email login branch (timing-safe)
-- `JWT_SECRET` validated at startup: refuses known-default values, enforces 32+ chars
+- `JWT_SECRET` validated at startup: refuses known-default values and `replace-me*` placeholders, enforces 32+ chars
 - Cookie: `httpOnly=True`, `secure=True`, `samesite="strict"` in production
 - Share token stored as `SHA-256(pepper:token)` — plaintext never persisted
+- Share unlock cookie is an HMAC over link id, expiry and the link's current `password_hash`: changing or removing the password voids old cookies
 
 ## Frontend Conventions
 - `credentials: 'include'` on all fetch calls (cookie auth, no JS token access)
 - API errors normalized: Pydantic 422 arrays and HTTPException strings both → single human string
 - `UTCModel` base class ensures datetime serialization consistency
 - Context providers: `DateRangeContext`, `EntityContext`, `MapStateContext` wrap `App`
-- Plugin pattern: `initDummyPlugin()` called at module load in `main.tsx`
+- Plugin pattern: `plugins/registry.tsx` lets optional features register sidebar tabs and map-load callbacks (none registered by default)
 
 ## Testing Conventions
 - All tests use `pytest-asyncio` with `asyncio_mode = "auto"`

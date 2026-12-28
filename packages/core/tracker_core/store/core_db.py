@@ -1,47 +1,68 @@
-"""Async SQLAlchemy engine + session factory + Alembic bootstrap for Core DB.
+"""Declarative base, engine factory and Alembic bootstrap shared by Core (tenant) and Identity DBs.
 
 Exposes:
     - :class:`CoreBase` — the declarative base for core models.
-    - :data:`CoreSessionLocal` — dynamic session maker delegating to active tenant.
-    - :func:`get_core_session` — FastAPI dependency yielding an ``AsyncSession``.
+    - :func:`make_engine` — async engine with the SQLite pragmas every DB needs.
+    - :func:`upgrade_to_head` — runs one Alembic environment to head.
     - :func:`init_core_db` — runs Alembic migrations on a specific database (idempotent).
+
+Sessions come from :meth:`tracker_core.store.tenant_db_manager.TenantDatabaseManager.get_tenant_session`,
+which also tracks which databases were already migrated in this runtime.
 """
 
-import logging
-from collections.abc import AsyncIterator
-from pathlib import Path
-from typing import Any
+from __future__ import annotations
 
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+import asyncio
+import logging
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import event
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool
+
+logger = logging.getLogger(__name__)
+
+_SQLITE_BUSY_TIMEOUT_MS = 6_000
+_ALEMBIC_DIR = Path(__file__).resolve().parent.parent / "alembic"
 
 
 class CoreBase(DeclarativeBase):
     """Declarative base shared by every ORM model in core database."""
 
 
-class DynamicSessionMaker:
-    """Delegates session creation to active tenant_id context if set, else raises error."""
+def make_engine(url: str) -> AsyncEngine:
+    """Create an async engine; SQLite gets WAL, foreign keys and a busy timeout."""
+    if not url.startswith("sqlite"):
+        return create_async_engine(url, future=True, poolclass=NullPool)
 
-    def __call__(self, *args: Any, **kwargs: Any) -> AsyncSession:
-        from tracker_core.store.tenant_db_manager import current_tenant_id, tenant_db_manager
+    # Default queue pool: one connection per session, so sessions never share a transaction.
+    engine = create_async_engine(url, future=True)
 
-        tid = current_tenant_id.get()
-        if tid:
-            maker = tenant_db_manager.get_tenant_sessionmaker(tid)
-            return maker(*args, **kwargs)
-        raise RuntimeError("No active tenant_id context set")
+    @event.listens_for(engine.sync_engine, "connect")
+    def _set_sqlite_pragmas(dbapi_conn, _connection_record):
+        cursor = dbapi_conn.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute(f"PRAGMA busy_timeout={_SQLITE_BUSY_TIMEOUT_MS}")
+        cursor.close()
+
+    return engine
 
 
-CoreSessionLocal = DynamicSessionMaker()
-
-
-async def get_core_session() -> AsyncIterator[AsyncSession]:
-    """FastAPI dependency: yield a short-lived async session, closed on exit."""
-    async with CoreSessionLocal() as session:
-        yield session
+async def upgrade_to_head(name: str, database_url: str) -> None:
+    """Run the ``<name>_alembic`` environment (``core`` or ``identity``) to head. Idempotent."""
+    cfg = Config()  # no .ini file: everything alembic needs is set here
+    cfg.set_main_option("script_location", str(_ALEMBIC_DIR / f"{name}_alembic"))
+    cfg.set_main_option("sqlalchemy.url", database_url)
+    url = make_url(database_url).render_as_string(hide_password=True)
+    logger.info("alembic_upgrade", extra={"db": name, "url": url})
+    # Alembic is sync; run in a thread so we don't block the loop on startup.
+    await asyncio.to_thread(command.upgrade, cfg, "head")
+    logger.info("alembic_upgrade_complete", extra={"db": name})
 
 
 async def init_core_db(database_url: str) -> None:
@@ -49,47 +70,4 @@ async def init_core_db(database_url: str) -> None:
 
     All schema changes flow through core_alembic/versions/* so dev and prod converge.
     """
-    logger = logging.getLogger(__name__)
-    from tracker_core.store.tenant_db_manager import tenant_db_manager
-
-    if database_url in tenant_db_manager.migrated_urls:
-        logger.debug("Database %s already migrated in this runtime", database_url)
-        return
-
-    from alembic import command
-    from alembic.config import Config
-
-    from . import models  # noqa: F401  ensure models imported
-
-    logger.info("Loading core alembic config")
-    cfg_path = Path(__file__).resolve().parent.parent / "alembic.ini"
-    cfg = Config(str(cfg_path))
-    cfg.set_main_option("script_location", str(cfg_path.parent / "alembic" / "core_alembic"))
-    cfg.set_main_option("sqlalchemy.url", database_url)
-    logger.info("Running core alembic upgrade on URL: %s", database_url)
-    # Alembic is sync; run in a thread so we don't block the loop on startup.
-    import asyncio as _asyncio
-
-    await _asyncio.to_thread(command.upgrade, cfg, "head")
-    logger.info("Core Alembic upgrade complete")
-
-    if database_url.startswith("sqlite"):
-        # Explicitly enforce the partial unique constraint in SQLite too
-        temp_engine = create_async_engine(
-            database_url,
-            future=True,
-            poolclass=StaticPool,
-            connect_args={"check_same_thread": False},
-        )
-        temp_sessionmaker = async_sessionmaker(temp_engine, expire_on_commit=False, class_=AsyncSession)
-        async with temp_sessionmaker() as s:
-            await s.execute(
-                text(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS ux_trips_one_ongoing_per_device "
-                    "ON trips(device_id) WHERE ended_at IS NULL;",
-                ),
-            )
-            await s.commit()
-        await temp_engine.dispose()
-
-    tenant_db_manager.migrated_urls.add(database_url)
+    await upgrade_to_head("core", database_url)
