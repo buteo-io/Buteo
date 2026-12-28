@@ -407,7 +407,8 @@
     "foundAuto": "Found automatically: the van stood still here overnight.",
     "details": "Details",
     "lastStay": "Last night here began",
-    "createdAt": "Found on"
+    "createdAt": "Found on",
+    "notFound": "This Overnight spot doesn't exist (any more)."
   },
   "map": {
     "legend": "Legend",

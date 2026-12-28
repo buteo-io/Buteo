@@ -407,7 +407,8 @@
     "foundAuto": "Automatisch gefunden: Der Van stand hier über Nacht.",
     "details": "Details",
     "lastStay": "Letzte Nacht hier begann",
-    "createdAt": "Gefunden am"
+    "createdAt": "Gefunden am",
+    "notFound": "Diesen Übernachtungsplatz gibt es nicht (mehr)."
   },
   "map": {
     "legend": "Legende",

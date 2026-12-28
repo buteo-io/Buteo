@@ -26,6 +26,18 @@ describe("useResource", () => {
     );
     expect(fetcher).not.toHaveBeenCalled();
     expect(result.current.data).toBe(0);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("is loading from the first render", () => {
+    const fetcher = vi.fn(() => new Promise<number>(() => {}));
+    const seen: boolean[] = [];
+    renderHook(() => {
+      const r = useResource("k", fetcher, { initial: 0 });
+      seen.push(r.loading);
+      return r;
+    });
+    expect(seen[0]).toBe(true);
   });
 
   it("refetches when the key changes and resets in between", async () => {

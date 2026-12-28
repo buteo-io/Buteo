@@ -21,7 +21,8 @@ export function useResource<T>(
 ) {
   const [empty] = useState(() => initial);
   const [data, setData] = useState<T>(empty);
-  const [loading, setLoading] = useState(false);
+  // True before the first request starts, so callers can tell "not loaded yet" from "empty".
+  const [loading, setLoading] = useState(key !== null);
   const latest = useRef({ key, fetcher, onError });
   useEffect(() => {
     latest.current = { key, fetcher, onError };
