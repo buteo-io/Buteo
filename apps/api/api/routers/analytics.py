@@ -15,7 +15,8 @@ from tracker_core.queries import positions_in_window_capped
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import User
 
-from ..deps import current_user, get_db, own_device
+from ..deps import current_user, get_db
+from ..ownership import own_device
 
 logger = logging.getLogger(__name__)
 

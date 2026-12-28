@@ -9,7 +9,7 @@ ORM object — or raise 404 (not 403, to avoid leaking existence). Exception:
 from __future__ import annotations
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from tracker_core.store.ids import PrefixUUID
@@ -54,18 +54,27 @@ async def own_place(db: AsyncSession, user: User, place_pid: PrefixUUID) -> Plac
     return p
 
 
+def trips_of(user: User) -> Select[tuple[Trip]]:
+    """Select the Trips ``user`` owns (Trip -> Device -> Entity).
+
+    Device and Entity are joined, so callers can filter on or select their columns.
+    """
+    return (
+        select(Trip)
+        .select_from(Trip)  # keeps the join anchored on Trip when callers use with_only_columns
+        .join(Device, Device.id == Trip.device_id)
+        .join(Entity, Entity.id == Device.entity_id)
+        .where(Entity.user_id == user.id)
+    )
+
+
 async def own_trip(
     db: AsyncSession,
     user: User,
     trip_pid: PrefixUUID,
 ) -> tuple[Trip, Device]:
     # Fetch Trip and Device in a single joint query
-    result = await db.execute(
-        select(Trip, Device)
-        .join(Device, Device.id == Trip.device_id)
-        .join(Entity, Entity.id == Device.entity_id)
-        .where(Trip.public_id == trip_pid, Entity.user_id == user.id),
-    )
+    result = await db.execute(trips_of(user).add_columns(Device).where(Trip.public_id == trip_pid))
     row = result.first()
     if not row:
         raise _not_found("trip")
@@ -80,11 +89,10 @@ async def own_overnight_spot(
     """Fetch overnight spot and its trip public id; ownership via trip -> device -> user."""
     row = (
         await db.execute(
-            select(OvernightSpot, Trip.public_id)
-            .join(Trip, Trip.id == OvernightSpot.trip_id)
-            .join(Device, Device.id == Trip.device_id)
-            .join(Entity, Entity.id == Device.entity_id)
-            .where(OvernightSpot.public_id == spot_id, Entity.user_id == user.id),
+            trips_of(user)
+            .with_only_columns(OvernightSpot, Trip.public_id)
+            .join(OvernightSpot, OvernightSpot.trip_id == Trip.id)
+            .where(OvernightSpot.public_id == spot_id),
         )
     ).first()
     if row is None:

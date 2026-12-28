@@ -14,15 +14,6 @@ from tracker_core.store.models import User
 from tracker_core.store.security import TokenClaims, parse_token, share_token_tenant
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
-# Re-export ownership helpers so existing `from ..deps import own_device` works.
-from .ownership import (  # noqa: F401
-    own_device,
-    own_media,
-    own_overnight_spot,
-    own_place,
-    own_share_link,
-    own_trip,
-)
 from .share_view import LINK_NOT_FOUND
 
 _COOKIE_NAME = AppConfig.auth_cookie_name

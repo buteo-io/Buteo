@@ -11,7 +11,8 @@ from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import User
 
 from .. import media_utils
-from ..deps import current_user, get_db, own_media
+from ..deps import current_user, get_db
+from ..ownership import own_media
 
 logger = logging.getLogger(__name__)
 
