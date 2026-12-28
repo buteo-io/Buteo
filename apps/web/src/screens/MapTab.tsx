@@ -12,8 +12,8 @@ import {
 } from "../data";
 import { useUi } from "../ui";
 import { useHistory } from "../hooks/useHistory";
-import { ApiNotReady } from "../components/ApiNotReady";
-import { BackButton, PhotoStrip } from "../components/bits";
+import { BackButton } from "../components/nav";
+import { PhotoStrip } from "../components/photos";
 import { BottomSheet, Snap, snapHeights } from "../components/BottomSheet";
 import { Choice } from "../components/Flow";
 import { Icon } from "../components/Icon";
@@ -34,7 +34,8 @@ import {
   presets,
   tripRange,
 } from "../lib/time";
-import { useTripDetail } from "./TripPage";
+import { useTripDetail } from "../hooks/useTripDetail";
+import { FixDetails } from "../components/FixDetails";
 
 const POLL_LIVE_MS = 5000;
 const NONE: Position[] = [];
@@ -491,66 +492,6 @@ function DeviceSheet({ close }: { close: () => void }) {
       >
         <Icon name="plus" /> {t("device.add")}
       </button>
-    </Sheet>
-  );
-}
-
-/** Last fix of a device in plain numbers: only in this secondary sheet. */
-export function FixDetails({
-  device,
-  fix,
-  close,
-}: {
-  device: Device;
-  fix: Position | null;
-  close: () => void;
-}) {
-  const { t, i18n } = useTranslation();
-  return (
-    <Sheet onClose={close}>
-      <h2>{device.name}</h2>
-      <p className="lead">{t("device.lastPosition")}</p>
-      {fix ? (
-        <div className="tele">
-          <div className="wide">
-            <b>{fmtDateTime(fix.time_id, i18n.language)}</b>
-            <span>{t("position.timestamp")}</span>
-          </div>
-          <div>
-            <b>{fix.speed != null ? `${fix.speed.toFixed(1)} km/h` : "—"}</b>
-            <span>{t("position.speed")}</span>
-          </div>
-          <div>
-            <b>
-              {fix.altitude != null ? `${Math.round(fix.altitude)} m` : "—"}
-            </b>
-            <span>{t("position.altitude")}</span>
-          </div>
-          <div>
-            <b>{fix.satellites ?? "—"}</b>
-            <span>{t("position.satellites")}</span>
-          </div>
-          <div>
-            <b>
-              {isLive(fix.time_id) ? t("device.live") : t("device.offline")}
-            </b>
-            <span>{t("device.status")}</span>
-          </div>
-          <div className="wide">
-            <b>
-              {fix.lat.toFixed(5)}, {fix.lon.toFixed(5)}
-            </b>
-            <span>{t("position.coordinates")}</span>
-          </div>
-          <div className="wide">
-            <b className="mono">{device.imei}</b>
-            <span>{t("device.imei")}</span>
-          </div>
-        </div>
-      ) : (
-        <p className="muted">{t("device.noFix")}</p>
-      )}
-      <ApiNotReady>{t("device.battery")}</ApiNotReady>
     </Sheet>
   );
 }

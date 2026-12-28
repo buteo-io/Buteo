@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useData } from "../data";
 import { ApiNotReady } from "../components/ApiNotReady";
-import { SubHeader } from "../components/bits";
+import { SubHeader } from "../components/nav";
 import { Icon } from "../components/Icon";
 
 export function Alarms() {

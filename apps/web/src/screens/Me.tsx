@@ -5,32 +5,15 @@ import { api, Position } from "../api";
 import { useData } from "../data";
 import { useUi } from "../ui";
 import { ApiNotReady } from "../components/ApiNotReady";
-import { BackButton, SubHeader } from "../components/bits";
+import { BackButton, SubHeader } from "../components/nav";
 import { Icon, IconName } from "../components/Icon";
 import { AddDeviceFlow } from "../flows/AddDeviceFlow";
 import { ExportFlow } from "../flows/ExportFlow";
 import { pluginRegistry } from "../plugins/registry";
 import { navigate } from "../lib/router";
 import { ago, isLive } from "../lib/time";
-import { FixDetails } from "./MapTab";
-
-export function useSignOut() {
-  const { t } = useTranslation();
-  const { logout } = useData();
-  const { confirm } = useUi();
-  return async () => {
-    if (
-      await confirm({
-        title: t("me.signOutTitle"),
-        text: t("me.signOutText"),
-        yes: t("me.signOut"),
-      })
-    ) {
-      await logout();
-      navigate("/", true);
-    }
-  };
-}
+import { FixDetails } from "../components/FixDetails";
+import { useSignOut } from "../hooks/useSignOut";
 
 function Row({
   icon,

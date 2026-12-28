@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useCurrentTrip, useData } from "../data";
 import { Choice, Flow, Step } from "../components/Flow";
 import { Icon } from "../components/Icon";
-import { pickFiles } from "../components/bits";
+import { pickFiles } from "../lib/files";
 import { TripPicker } from "../components/TripPicker";
 import {
   Dest,

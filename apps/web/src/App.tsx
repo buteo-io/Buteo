@@ -6,7 +6,7 @@ import { Layers, UiProvider, useUi } from "./ui";
 import { match, navigate, useLocation } from "./lib/router";
 import { Icon } from "./components/Icon";
 import { Sheet } from "./components/Sheet";
-import { MenuRow } from "./components/bits";
+import { MenuRow } from "./components/nav";
 import { Login } from "./screens/Login";
 import { TripsHome } from "./screens/TripsHome";
 import { TripPage } from "./screens/TripPage";

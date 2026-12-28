@@ -3,15 +3,14 @@ import { api, ShareLink } from "../api";
 import { useData } from "../data";
 import { useUi } from "../ui";
 import { ApiNotReady } from "../components/ApiNotReady";
-import { MenuRow, SubHeader } from "../components/bits";
+import { MenuRow, SubHeader } from "../components/nav";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { ShareFlow } from "../flows/ShareFlow";
 import { navigate } from "../lib/router";
-import { SharePreview } from "./SharePage";
-
-export const shareUrl = (token: string) =>
-  `${window.location.origin}/share/${token}`;
+import { SharePreview } from "../components/SharePreview";
+import { shareUrl } from "../lib/share";
+import { useDeleteLink } from "../hooks/useDeleteLink";
 
 /** Facts of a link in plain words. */
 export function useLinkFacts() {
@@ -151,32 +150,6 @@ export function ShareLinks({ tripId }: { tripId: string }) {
       </button>
     </section>
   );
-}
-
-export function useDeleteLink() {
-  const { t } = useTranslation();
-  const { shareLinks } = useData();
-  const { confirm, toast, fail } = useUi();
-  return async (l: ShareLink) => {
-    if (
-      !(await confirm({
-        title: t("share.deleteTitle", { name: l.name }),
-        text: t("share.deleteText"),
-        yes: t("share.delete"),
-        danger: true,
-      }))
-    )
-      return false;
-    try {
-      await api.deleteShareLink(l.id);
-      await shareLinks.reload();
-      toast(t("share.deleted"));
-      return true;
-    } catch (e: unknown) {
-      fail(e);
-      return false;
-    }
-  };
 }
 
 function LinkMore({ link, close }: { link: ShareLink; close: () => void }) {

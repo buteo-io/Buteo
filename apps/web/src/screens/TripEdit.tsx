@@ -5,12 +5,12 @@ import { api } from "../api";
 import { useData } from "../data";
 import { useUi } from "../ui";
 import { useOvernightSpots } from "../hooks/useOvernightSpots";
-import { SubHeader } from "../components/bits";
+import { SubHeader } from "../components/nav";
 import { Icon } from "../components/Icon";
 import { back } from "../lib/router";
 import { presets, Range, toLocalInput } from "../lib/time";
-import { useDeleteTrip } from "./TripPage";
-import { useTripMedia } from "./TripsHome";
+import { useDeleteTrip } from "../hooks/useTripActions";
+import { useTripMedia } from "../hooks/useTripMedia";
 
 const PRESETS = ["today", "yesterday", "lastWeekend", "last7"] as const;
 

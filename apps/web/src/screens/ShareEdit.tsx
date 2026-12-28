@@ -7,21 +7,15 @@ import { useData } from "../data";
 import { LANGUAGES } from "../i18n";
 import { useUi } from "../ui";
 import { Check } from "../components/Flow";
-import { SubHeader } from "../components/bits";
+import { SubHeader } from "../components/nav";
 import { Icon } from "../components/Icon";
 import { back } from "../lib/router";
-import { SharePreview } from "./SharePage";
-import { shareUrl, useDeleteLink } from "./ShareLinks";
+import { SharePreview } from "../components/SharePreview";
+import { shareUrl, takeShareDraft } from "../lib/share";
+import { useDeleteLink } from "../hooks/useDeleteLink";
 
 type Pick3 = "all" | "selected" | "none";
 const BLUR_PRESETS_M = [50, 100, 500, 2000];
-
-// shortcut: the wizard hands its answers over in memory, so a reload of the
-// "new link" screen starts from defaults; move into the URL if that bites.
-let draft: Partial<ShareLinkBody> | null = null;
-export function setShareDraft(d: Partial<ShareLinkBody>) {
-  draft = d;
-}
 
 const modeOf = (ids: string[], all: { id: string }[]): Pick3 =>
   ids.length === 0
@@ -64,6 +58,7 @@ export function ShareEdit({
 
   useEffect(() => {
     if (f || !trip || !places || !spots || (linkId && !link)) return;
+    const draft = takeShareDraft();
     const base: ShareLinkBody = link ?? {
       trip_id: trip.id,
       name: "",
@@ -79,7 +74,6 @@ export function ShareEdit({
       overnight_spot_ids: spots.map((s) => s.id),
       ...draft,
     };
-    draft = null;
     setF({
       ...base,
       password: link ? "" : (base.password ?? ""),

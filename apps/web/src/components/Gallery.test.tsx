@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Media } from "../api";
 import i18n from "../i18n";
 import { Layers, UiProvider } from "../ui";
-import { PhotoStrip, ScreenPhotos } from "./bits";
+import { PhotoStrip, ScreenPhotos } from "./photos";
 import { Gallery, Shot } from "./Gallery";
 
 const shot = (id: string, caption?: string): Shot => ({

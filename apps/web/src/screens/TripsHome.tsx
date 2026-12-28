@@ -2,27 +2,15 @@ import { useTranslation } from "react-i18next";
 import { Trip } from "../api";
 import { useCurrentTrip, useData } from "../data";
 import { useUi } from "../ui";
-import { CoverPhoto, PhotosTile } from "../components/bits";
+import { useTripMedia } from "../hooks/useTripMedia";
+import { CoverPhoto, PhotosTile } from "../components/photos";
 import { Icon } from "../components/Icon";
 import { AddPhotosFlow } from "../flows/AddPhotosFlow";
 import { TripFlow } from "../flows/TripFlow";
 import { cover } from "../lib/look";
 import { navigate } from "../lib/router";
-import { dayNumber } from "../lib/days";
+import { tripDays } from "../lib/days";
 import { ago, isLive, tripRange } from "../lib/time";
-
-/** Photos of a trip known without extra requests: its Places' media. */
-export function useTripMedia(tripId: string) {
-  const { places } = useData();
-  return places.data
-    .filter((p) => p.trip_ids.includes(tripId))
-    .flatMap((p) => p.media ?? []);
-}
-
-/** Days of a trip with the same 04:00 cut as the trip page's timeline. */
-export function tripDays(t: Trip): number {
-  return dayNumber(t.started_at, t.ended_at ?? new Date().toISOString());
-}
 
 export function TripsHome() {
   const { t } = useTranslation();

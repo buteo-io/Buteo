@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useData } from "../data";
 import { useUi } from "../ui";
 import { useOvernightSpots } from "../hooks/useOvernightSpots";
-import { SubHeader } from "../components/bits";
+import { SubHeader } from "../components/nav";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { TripPicker } from "../components/TripPicker";
