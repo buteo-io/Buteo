@@ -26,17 +26,9 @@ import { TripFlow } from "../flows/TripFlow";
 import { Day, trackStats } from "../lib/days";
 import { catLook, ColorMode, cover, legend } from "../lib/look";
 import { navigate, query, useLocation } from "../lib/router";
-import {
-  ago,
-  fmtDateTime,
-  fmtDay,
-  fmtShort,
-  isLive,
-  presets,
-  tripRange,
-} from "../lib/time";
+import { ago, fmtDay, fmtShort, isLive, presets, tripRange } from "../lib/time";
 import { useTripDetail } from "../hooks/useTripDetail";
-import { FixDetails } from "../components/FixDetails";
+import { FixDetails, Telemetry } from "../components/FixDetails";
 
 const POLL_LIVE_MS = 5000;
 const NONE: Position[] = [];
@@ -938,7 +930,7 @@ function PositionSheet({
   close: () => void;
   onDelete: () => Promise<void>;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { confirm, toast, fail } = useUi();
   const del = async () => {
     if (
@@ -963,28 +955,7 @@ function PositionSheet({
       <h2>{t("position.title")}</h2>
       <p className="lead">{t("position.sub")}</p>
       <div className="tele">
-        <div className="wide">
-          <b>{fmtDateTime(p.time_id, i18n.language)}</b>
-          <span>{t("position.timestamp")}</span>
-        </div>
-        <div className="wide">
-          <b>
-            {p.lat.toFixed(5)}, {p.lon.toFixed(5)}
-          </b>
-          <span>{t("position.coordinates")}</span>
-        </div>
-        <div>
-          <b>{p.speed != null ? `${p.speed.toFixed(1)} km/h` : "—"}</b>
-          <span>{t("position.speed")}</span>
-        </div>
-        <div>
-          <b>{p.altitude != null ? `${p.altitude.toFixed(1)} m` : "—"}</b>
-          <span>{t("position.altitude")}</span>
-        </div>
-        <div>
-          <b>{p.satellites ?? "—"}</b>
-          <span>{t("position.satellites")}</span>
-        </div>
+        <Telemetry fix={p} />
       </div>
       <button className="btn danger mt" onClick={del}>
         <Icon name="trash" /> {t("position.delete")}
