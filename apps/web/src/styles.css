@@ -2802,6 +2802,16 @@ select.inp.sel {
   font-style: normal;
   text-align: center;
 }
+.pin-area-moon {
+  display: grid;
+  place-items: center;
+  color: var(--night-ink);
+  pointer-events: none;
+}
+.pin-area-moon svg {
+  width: 16px;
+  height: 16px;
+}
 .pin-device {
   width: 22px;
   height: 22px;

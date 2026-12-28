@@ -339,7 +339,6 @@
     "routeSub": "Nächte als Bereich gezeigt",
     "hide": "Ausblenden",
     "show": "Einblenden",
-    "areaOnly": "{{name}} · Bereich, nicht der genaue Platz",
     "inHours": "Tag {{n}} erscheint hier in {{h}} h",
     "tomorrow": "Tag {{n}} erscheint hier morgen",
     "onDay": "Tag {{n}} erscheint hier am {{date}}",

@@ -559,9 +559,7 @@ export function Timeline({
                       cls: "night",
                       dot: <Icon name="moon" />,
                       title: t("trip.sleptHere", { count: s.nights_count }),
-                      sub: owner
-                        ? s.name
-                        : t("sharePage.areaOnly", { name: s.name }),
+                      sub: s.name,
                     },
                     { spot: s },
                   )}
