@@ -6,7 +6,7 @@ import math
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from api import share_view
+from api import share_unlock, share_view
 from api.deps import get_share_db
 from fastapi import HTTPException, Request, Response
 from sqlalchemy import select
@@ -162,11 +162,11 @@ async def test_password_gate(account: Account):
         assert (e.value.status_code, e.value.detail) == (401, "PASSWORD_REQUIRED")
 
         with pytest.raises(HTTPException) as e:
-            share_view.unlock(link, "wrong", Response())
+            share_unlock.unlock(link, "wrong", Response())
         assert (e.value.status_code, e.value.detail) == (401, "Incorrect password")
 
         resp = Response()
-        share_view.unlock(link, "pw", resp)
+        share_unlock.unlock(link, "pw", resp)
         name, value = resp.headers["set-cookie"].split(";", 1)[0].split("=", 1)
         assert name == f"share_unlock_{link.public_id}"
         assert await share_view.resolve(s, TOKEN, _request({name: value}))

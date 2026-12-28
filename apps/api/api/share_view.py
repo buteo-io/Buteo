@@ -9,18 +9,15 @@ rule for owners; ``media_visible`` is the time rule every medium must also pass.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import math
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from fastapi import HTTPException, Request, Response, status
+from fastapi import HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.queries import positions_in_window
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import (
@@ -32,16 +29,16 @@ from tracker_core.store.models import (
     Trip,
     User,
 )
-from tracker_core.store.security import hash_share_token, verify_password
+from tracker_core.store.security import hash_share_token
 from tracker_core.timeutil import DAY_START, align_tz, solar_date, trip_end
 
+from . import share_unlock
 from .media_utils import Media, MediaOwner
 from .ownership import resolve_media_owner
 from .schemas import Language, UTCModel, media_order
 
 LINK_NOT_FOUND = "Share link not found or inactive"
 MAX_SHARE_POINTS = 20_000
-_UNLOCK_TTL = timedelta(days=7)
 
 
 class PublicMediaOut(BaseModel):
@@ -145,57 +142,6 @@ def _effective_share_window(link: ShareLink, now_utc: datetime) -> tuple[datetim
     return start, end, ongoing
 
 
-# --- password unlock cookie -------------------------------------------------
-
-
-def _unlock_cookie_name(link: ShareLink) -> str:
-    return f"share_unlock_{link.public_id}"
-
-
-def _sign(link: ShareLink, timestamp_seconds: int) -> str:
-    # Bound to the password hash so changing the password voids old cookies.
-    payload = f"{link.public_id}:{timestamp_seconds}:{link.password_hash}"
-    return hmac.new(AppConfig.jwt_secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
-
-
-def _verify_unlock_cookie_value(link: ShareLink, cookie_value: str) -> bool:
-    try:
-        cookie_parts = cookie_value.split(":")
-        if len(cookie_parts) != 2:
-            return False
-        timestamp_string, signature_hex = cookie_parts
-        timestamp_seconds = int(timestamp_string)
-        if datetime.now(UTC).timestamp() > timestamp_seconds:
-            return False
-        return hmac.compare_digest(signature_hex, _sign(link, timestamp_seconds))
-    except Exception:
-        return False
-
-
-def unlock(link: ShareLink, password: str, response: Response) -> None:
-    """Check ``password`` and set the unlock cookie on ``response``; 401 if wrong."""
-    if link.password_hash is None or not verify_password(password, link.password_hash):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Incorrect password")
-    timestamp_seconds = int((datetime.now(UTC) + _UNLOCK_TTL).timestamp())
-    response.set_cookie(
-        key=_unlock_cookie_name(link),
-        value=f"{timestamp_seconds}:{_sign(link, timestamp_seconds)}",
-        max_age=int(_UNLOCK_TTL.total_seconds()),
-        httponly=True,
-        secure=AppConfig.auth_cookie_secure and not AppConfig.dev_insecure_cookies,
-        samesite="lax",
-        path="/",
-    )
-
-
-def _check_unlocked(link: ShareLink, request: Request) -> None:
-    if link.password_hash is None:
-        return
-    cookie_value = request.cookies.get(_unlock_cookie_name(link))
-    if not cookie_value or not _verify_unlock_cookie_value(link, cookie_value):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="PASSWORD_REQUIRED")
-
-
 # --- lookup -----------------------------------------------------------------
 
 
@@ -228,7 +174,7 @@ def _view(db: AsyncSession, link: ShareLink) -> ShareView:
 async def resolve(db: AsyncSession, token: str, request: Request) -> ShareView:
     """Look up an active link, enforce its password, and fix its time window."""
     link = await lookup(db, token)
-    _check_unlocked(link, request)
+    share_unlock.check_unlocked(link, request)
     return _view(db, link)
 
 

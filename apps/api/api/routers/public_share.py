@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core.store.ids import PrefixUUID
 
-from .. import media_utils, share_view
+from .. import media_utils, share_unlock, share_view
 from ..deps import get_share_db
 from ..limiter import limiter
 from ..share_view import PublicShareOut
@@ -34,7 +34,7 @@ async def verify_share_password(
     if link.password_hash is None:
         return {"ok": True}
     response = Response(content='{"ok": true}', media_type="application/json")
-    share_view.unlock(link, body.password, response)
+    share_unlock.unlock(link, body.password, response)
     return response
 
 
