@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { api, Trip, TripStats } from "../api";
-import { errorMessage } from "../lib/format";
+import { useResource } from "./useResource";
 
 type TripBody = Omit<Trip, "id">;
 
@@ -8,63 +8,50 @@ type TripBody = Omit<Trip, "id">;
  *  refetches in the background. `onError` receives load failures (mutations
  *  throw to the caller instead). */
 export function useTrips(onError?: (msg: string) => void) {
-  const [data, setData] = useState<Trip[]>([]);
-  const [stats, setStats] = useState<Record<string, TripStats>>({});
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const onErrorRef = useRef(onError);
-  useEffect(() => {
-    onErrorRef.current = onError;
+  const list = useResource("trips", api.trips, {
+    initial: [] as Trip[],
+    onError,
   });
-  // Only the latest reload writes; ids refreshed by refreshStats while it is
-  // in flight keep their fresher stats.
-  const req = useRef(0);
-  const refreshed = useRef(new Set<string>());
-
-  const reload = useCallback(async () => {
-    const reqId = ++req.current;
-    refreshed.current.clear();
-    setLoading(true);
-    try {
-      const ts = await api.trips();
-      if (reqId !== req.current) return;
-      setData(ts);
+  const { data, reload } = list;
+  // Stats reload after every trips load (each yields a new array); the old
+  // ones stay shown meanwhile. Stats refreshed by refreshStats while a load
+  // is in flight win over the load's.
+  const fresh = useRef<Record<string, TripStats>>({});
+  const {
+    data: stats,
+    loading: statsLoading,
+    setData: setStats,
+  } = useResource(
+    data,
+    async () => {
+      fresh.current = {};
       // Stats are best effort: a trip whose stats fail is simply left out.
       const results = await Promise.all(
-        ts.map((t) =>
+        data.map((t) =>
           api
             .tripStats(t.id)
             .then((s) => [t.id, s] as const)
             .catch(() => null),
         ),
       );
-      if (reqId !== req.current) return;
       const next: Record<string, TripStats> = {};
       for (const r of results) if (r) next[r[0]] = r[1];
-      setStats((prev) => {
-        for (const t of refreshed.current) if (t in prev) next[t] = prev[t];
-        return next;
-      });
-      setError(null);
-    } catch (e: unknown) {
-      if (reqId !== req.current) return;
-      setError(errorMessage(e));
-      onErrorRef.current?.(errorMessage(e));
-    } finally {
-      if (reqId === req.current) setLoading(false);
-    }
-  }, []);
+      return { ...next, ...fresh.current };
+    },
+    { initial: {} as Record<string, TripStats>, keep: true },
+  );
 
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+  const loading = list.loading || statsLoading;
 
   // Refetches one trip's stats, e.g. after overnight detection saved spots.
-  const refreshStats = useCallback(async (id: string) => {
-    const s = await api.tripStats(id);
-    refreshed.current.add(id);
-    setStats((prev) => ({ ...prev, [id]: s }));
-  }, []);
+  const refreshStats = useCallback(
+    async (id: string) => {
+      const s = await api.tripStats(id);
+      fresh.current[id] = s;
+      setStats((prev) => ({ ...prev, [id]: s }));
+    },
+    [setStats],
+  );
 
   const create = useCallback(
     async (body: TripBody) => {
@@ -106,7 +93,6 @@ export function useTrips(onError?: (msg: string) => void) {
       data,
       stats,
       loading,
-      error,
       reload,
       refreshStats,
       create,
@@ -114,17 +100,6 @@ export function useTrips(onError?: (msg: string) => void) {
       remove,
       end,
     }),
-    [
-      data,
-      stats,
-      loading,
-      error,
-      reload,
-      refreshStats,
-      create,
-      update,
-      remove,
-      end,
-    ],
+    [data, stats, loading, reload, refreshStats, create, update, remove, end],
   );
 }

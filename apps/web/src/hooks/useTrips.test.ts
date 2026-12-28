@@ -41,15 +41,13 @@ describe("useTrips", () => {
     const result = await loaded();
     expect(result.current.data).toEqual([{ id: "t1" }, { id: "t2" }]);
     expect(result.current.stats).toEqual({ t1: { distance_km: 1 } });
-    expect(result.current.error).toBeNull();
   });
 
-  it("reports load errors via error and onError", async () => {
+  it("reports load errors via onError", async () => {
     api.trips.mockRejectedValue(new Error("nope"));
     const onError = vi.fn();
-    const { result } = renderHook(() => useTrips(onError));
-    await waitFor(() => expect(result.current.error).toBe("nope"));
-    expect(onError).toHaveBeenCalledWith("nope");
+    renderHook(() => useTrips(onError));
+    await waitFor(() => expect(onError).toHaveBeenCalledWith("nope"));
   });
 
   it.each([

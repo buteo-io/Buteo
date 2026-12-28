@@ -1,34 +1,48 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ShareLink } from "../api";
-import { errorMessage } from "../lib/format";
+import { useCallback, useMemo } from "react";
+import { api, ShareLink, ShareLinkBody } from "../api";
+import { useResource } from "./useResource";
 
 /** Share links of the current user. Loads on mount; `onError` receives load
- *  failures (mutations throw to the caller instead). */
-export function useShareLinks(onError?: (msg: string) => void) {
-  const [data, setData] = useState<ShareLink[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const onErrorRef = useRef(onError);
-  useEffect(() => {
-    onErrorRef.current = onError;
+ *  failures (mutations throw to the caller instead). update and remove wait
+ *  for the refetch, so callers see the new list. `rememberToken` keeps a new
+ *  link's token, which the API shows only once. */
+export function useShareLinks(
+  rememberToken: (linkId: string, token: string) => void,
+  onError?: (msg: string) => void,
+) {
+  const { data, loading, reload } = useResource("shareLinks", api.shareLinks, {
+    initial: [] as ShareLink[],
+    onError,
   });
 
-  const reload = useCallback(async () => {
-    setLoading(true);
-    try {
-      setData(await api.shareLinks());
-      setError(null);
-    } catch (e: unknown) {
-      setError(errorMessage(e));
-      onErrorRef.current?.(errorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const create = useCallback(
+    async (body: ShareLinkBody) => {
+      const created = await api.createShareLink(body);
+      rememberToken(created.id, created.token);
+      // Not awaited: the caller may still copy the token, which browsers only
+      // allow shortly after the click.
+      void reload();
+      return created;
+    },
+    [rememberToken, reload],
+  );
 
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+  const update = useCallback(
+    async (id: string, body: Partial<ShareLinkBody>) => {
+      const updated = await api.updateShareLink(id, body);
+      await reload();
+      return updated;
+    },
+    [reload],
+  );
+
+  const remove = useCallback(
+    async (id: string) => {
+      await api.deleteShareLink(id);
+      await reload();
+    },
+    [reload],
+  );
 
   // Rotating issues a new token (shown once), so return the secret to the caller.
   const rotate = useCallback(
@@ -41,7 +55,7 @@ export function useShareLinks(onError?: (msg: string) => void) {
   );
 
   return useMemo(
-    () => ({ data, loading, error, reload, rotate }),
-    [data, loading, error, reload, rotate],
+    () => ({ data, loading, reload, create, update, remove, rotate }),
+    [data, loading, reload, create, update, remove, rotate],
   );
 }

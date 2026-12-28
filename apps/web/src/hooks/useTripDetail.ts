@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { api, Position } from "../api";
 import { useData } from "../data";
 import { buildDays } from "../lib/days";
 import { useUi } from "../ui";
 import { useOvernightSpots } from "./useOvernightSpots";
+import { useResource } from "./useResource";
 
 /** A trip's track, re-detected Overnight spots and linked Places. */
 export function useTripDetail(tripId: string | null) {
@@ -12,13 +13,24 @@ export function useTripDetail(tripId: string | null) {
   const trip = trips.data.find((x) => x.id === tripId) ?? null;
   // Unknown ids (a stale deep link) load nothing: the page says "not found".
   const spots = useOvernightSpots(trip ? tripId : null, fail);
-  const [positions, setPositions] = useState<Position[] | null>(null);
   const span = trip ? `${trip.started_at}|${trip.ended_at}` : "";
+  // null while loading; a failed load shows an empty track.
+  const track = useResource(
+    tripId && span ? `${tripId}|${span}` : null,
+    () => api.tripPositions(tripId!),
+    {
+      initial: null as Position[] | null,
+      onError: (msg) => {
+        track.setData([]);
+        fail(msg);
+      },
+    },
+  );
+  const positions = track.data;
 
   useEffect(() => {
     if (!tripId || !span) return;
     let live = true;
-    setPositions(null);
     // Refresh the trip's Overnight spots whenever it is opened.
     api
       .detectTripOvernightSpots(tripId)
@@ -29,20 +41,12 @@ export function useTripDetail(tripId: string | null) {
         }
       })
       .catch(() => {});
-    api
-      .tripPositions(tripId)
-      .then((p) => live && setPositions(p))
-      .catch((e) => {
-        if (!live) return;
-        setPositions([]);
-        fail(e);
-      });
     return () => {
       live = false;
     };
-    // `spots.reload` changes with tripId only.
+    // `spots.reload` and `trips.reload` never change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tripId, span, fail]);
+  }, [tripId, span]);
 
   const linked = useMemo(
     () => places.data.filter((p) => tripId && p.trip_ids.includes(tripId)),
@@ -62,9 +66,10 @@ export function useTripDetail(tripId: string | null) {
         : [],
     [trip, positions, spots.data, linked],
   );
+  const { setData: setPositions } = track;
   const dropPosition = useCallback(
     (pid: number) => setPositions((ps) => ps && ps.filter((p) => p.id !== pid)),
-    [],
+    [setPositions],
   );
   return { trip, positions, spots, places: linked, days, dropPosition };
 }

@@ -8,6 +8,7 @@ import { Icon } from "../components/Icon";
 import { navigate } from "../lib/router";
 import { SharePreview } from "../components/SharePreview";
 import { setShareDraft, shareUrl } from "../lib/share";
+import { defaultBody } from "../lib/shareLink";
 
 type D = {
   who: "family" | "friends" | "everyone";
@@ -31,7 +32,7 @@ export function ShareFlow({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const { shareLinks, rememberToken } = useData();
+  const { shareLinks } = useData();
   const { toast, fail, open } = useUi();
   const nameOf = (d: D) => d.customName.trim() || t(`shareFlow.who.${d.who}`);
   const body = (d: D): Partial<ShareLinkBody> => ({
@@ -194,17 +195,10 @@ export function ShareFlow({
           api.tripPlaces(tripId),
           api.tripOvernightSpots(tripId),
         ]);
-        const created = await api.createShareLink({
-          share_started_at: null,
-          share_ended_at: null,
-          description: null,
-          is_active: true,
+        const created = await shareLinks.create({
+          ...defaultBody(tripId, places, spots),
           ...body(d),
-          place_ids: places.map((p) => p.id),
-          overnight_spot_ids: spots.map((s) => s.id),
-        } as ShareLinkBody);
-        rememberToken(created.id, created.token);
-        void shareLinks.reload();
+        });
         set({ token: created.token, linkId: created.id });
       },
     }),

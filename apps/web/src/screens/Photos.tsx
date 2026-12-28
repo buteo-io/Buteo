@@ -1,12 +1,15 @@
 // Photo overviews: one Trip's photos, and all photos. Built from the Places
 // and Overnight spots the client loads anyway (a paged /media is deferred).
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo } from "react";
 import { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { api, OvernightSpot, Place, Trip } from "../api";
 import { useData } from "../data";
 import { useUi } from "../ui";
-import { useOvernightSpots } from "../hooks/useOvernightSpots";
+import {
+  useAllOvernightSpots,
+  useOvernightSpots,
+} from "../hooks/useOvernightSpots";
 import { SubHeader } from "../components/nav";
 import { PhotoGrid } from "../components/photos";
 import { Gallery, Shot } from "../components/Gallery";
@@ -167,34 +170,12 @@ export function TripPhotos({ id }: { id: string }) {
   );
 }
 
-/** Overnight spots of all Trips; the API lists them per Trip. */
-function useAllSpots(trips: Trip[]) {
-  const { fail } = useUi();
-  const [spots, setSpots] = useState<OvernightSpot[]>([]);
-  const ids = trips.map((x) => x.id).join();
-  useEffect(() => {
-    let live = true;
-    // One failing Trip must not hide the others' spots.
-    void Promise.allSettled(
-      ids.split(",").filter(Boolean).map(api.tripOvernightSpots),
-    ).then((rs) => {
-      if (!live) return;
-      setSpots(rs.flatMap((r) => (r.status === "fulfilled" ? r.value : [])));
-      const bad = rs.find((r) => r.status === "rejected");
-      if (bad) fail(bad.reason);
-    });
-    return () => {
-      live = false;
-    };
-  }, [ids, fail]);
-  return spots;
-}
-
 /** Photos of every Trip, newest Trip first, then those not in a Trip. */
 export function AllPhotos() {
   const { t, i18n } = useTranslation();
   const { trips, places } = useData();
-  const spots = useAllSpots(trips.data);
+  const { fail } = useUi();
+  const spots = useAllOvernightSpots(fail);
   const { sections, shots } = useMemo(() => {
     const sections: { trip: Trip | null; days: PhotoDay[]; first: number }[] = [
       ...trips.data,

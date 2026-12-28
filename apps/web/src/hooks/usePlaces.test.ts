@@ -32,12 +32,11 @@ async function loaded(initial: Place[]) {
 }
 
 describe("usePlaces", () => {
-  it("reports load errors via error and onError", async () => {
+  it("reports load errors via onError", async () => {
     api.places.mockRejectedValue(new Error("nope"));
     const onError = vi.fn();
-    const { result } = renderHook(() => usePlaces(onError));
-    await waitFor(() => expect(result.current.error).toBe("nope"));
-    expect(onError).toHaveBeenCalledWith("nope");
+    renderHook(() => usePlaces(onError));
+    await waitFor(() => expect(onError).toHaveBeenCalledWith("nope"));
   });
 
   it("create prepends the created place", async () => {

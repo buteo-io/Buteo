@@ -2,7 +2,7 @@ import { errorMessage } from "../lib/format";
 // Every Share link field on one screen: "Advanced" from the wizard, and edit.
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, OvernightSpot, Place, ShareLinkBody } from "../api";
+import { api, ShareLinkBody } from "../api";
 import { useData } from "../data";
 import { LANGUAGES } from "../i18n";
 import { useUi } from "../ui";
@@ -12,6 +12,8 @@ import { Icon } from "../components/Icon";
 import { back } from "../lib/router";
 import { SharePreview } from "../components/SharePreview";
 import { shareUrl, takeShareDraft } from "../lib/share";
+import { defaultBody } from "../lib/shareLink";
+import { useResource } from "../hooks/useResource";
 import { useDeleteLink } from "../hooks/useDeleteLink";
 
 type Pick3 = "all" | "selected" | "none";
@@ -32,46 +34,29 @@ export function ShareEdit({
   linkId?: string;
 }) {
   const { t } = useTranslation();
-  const { me, shareLinks, trips, rememberToken } = useData();
+  const { me, shareLinks, trips } = useData();
   const accountLanguage = LANGUAGES.find(([v]) => v === me.language)?.[1];
   const { toast, open } = useUi();
   const del = useDeleteLink();
   const link = shareLinks.data.find((l) => l.id === linkId);
   const trip = trips.data.find((x) => x.id === (link?.trip_id ?? tripId));
-  const [places, setPlaces] = useState<Place[] | null>(null);
-  const [spots, setSpots] = useState<OvernightSpot[] | null>(null);
   const [f, setF] = useState<
     (ShareLinkBody & { usePw: boolean; pm: Pick3; sm: Pick3 }) | null
   >(null);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!trip) return;
-    void Promise.all([api.tripPlaces(trip.id), api.tripOvernightSpots(trip.id)])
-      .then(([p, s]) => {
-        setPlaces(p);
-        setSpots(s);
-      })
-      .catch((e) => setErr(String(e?.message ?? e)));
-  }, [trip]);
+  const tid = trip?.id ?? null;
+  const [places, spots] = useResource(
+    tid,
+    () => Promise.all([api.tripPlaces(tid!), api.tripOvernightSpots(tid!)]),
+    { initial: null, onError: setErr },
+  ).data ?? [null, null];
 
   useEffect(() => {
     if (f || !trip || !places || !spots || (linkId && !link)) return;
     const draft = takeShareDraft();
     const base: ShareLinkBody = link ?? {
-      trip_id: trip.id,
-      name: "",
-      description: null,
-      share_started_at: null,
-      share_ended_at: null,
-      delay_hours: 24,
-      blur_meters: 2000,
-      is_active: true,
-      include_all: true,
-      language: null,
-      place_ids: places.map((p) => p.id),
-      overnight_spot_ids: spots.map((s) => s.id),
+      ...defaultBody(trip.id, places, spots),
       ...draft,
     };
     setF({
@@ -127,17 +112,15 @@ export function ShareEdit({
     setErr(null);
     try {
       if (link) {
-        await api.updateShareLink(link.id, body);
+        await shareLinks.update(link.id, body);
         toast(t("shareEdit.saved"));
       } else {
-        const created = await api.createShareLink(body as ShareLinkBody);
-        rememberToken(created.id, created.token);
+        const created = await shareLinks.create(body as ShareLinkBody);
         await navigator.clipboard.writeText(shareUrl(created.token)).then(
           () => toast(t("shareEdit.createdCopied")),
           () => toast(t("shareEdit.created")),
         );
       }
-      await shareLinks.reload();
       back(`/trips/${trip.id}/share`);
     } catch (e: unknown) {
       setErr(errorMessage(e));
