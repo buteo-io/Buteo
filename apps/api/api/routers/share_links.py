@@ -334,17 +334,6 @@ async def create_share_link(
     return _out_with_token(link, token)
 
 
-@router.get("/share-links/{link_id}", response_model=ShareLinkOut)
-async def get_share_link(
-    link_id: PrefixUUID,
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_db),
-) -> ShareLinkOut:
-    """Get single share link by ID."""
-    link = await own_share_link(db, user, link_id)
-    return _out(link)
-
-
 @router.get("/share-links/{link_id}/preview", response_model=PublicShareOut)
 async def preview_share_link(
     link_id: PrefixUUID,
@@ -389,23 +378,6 @@ async def rotate_share_link(
     link.updated_at = datetime.now(UTC)
     await db.commit()
     return _out_with_token(link, token)
-
-
-@router.post("/share-links/{link_id}/revoke", status_code=status.HTTP_204_NO_CONTENT)
-async def revoke_share_link(
-    link_id: PrefixUUID,
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(require_feature(Feature.CAN_WRITE)),
-) -> None:
-    """Revoke share link by setting it inactive."""
-    link = await own_share_link(db, user, link_id)
-    if not link.is_active:
-        return
-
-    link.is_active = False
-    link.updated_at = datetime.now(UTC)
-    await db.commit()
 
 
 @router.delete("/share-links/{link_id}", status_code=status.HTTP_204_NO_CONTENT)

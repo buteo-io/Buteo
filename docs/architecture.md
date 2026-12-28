@@ -71,7 +71,7 @@ The monorepo centers around `tracker_core` to prevent duplication of logic acros
 
 - **`store/`**: SQLAlchemy ORM declarations (`models.py`), the identity DB (`identity_db.py`), per-tenant engines and migrations (`core_db.py`, `tenant_db_manager.py`), the shared ingest seam (`ingest.py`), and JWT / password / share-token helpers (`security.py`).
 - **`internal/appctx/`**: Pydantic-Settings declaration (`config.py`) parsing and validating environment configuration.
-- **`analytics.py`**: Pure utility library for geographic and trip calculations (Haversine distances, path smoothing, spatial aggregation, trip isolation, export builders).
+- **`analytics.py`**: Pure utility library for geographic and trip calculations (Haversine distances, track simplification, overnight detection, GPX export).
 - **`overnight_service.py`**: Overnight spot detection: rescans the full trip window (skipped while the last-checked-position marker is current; cooldown for ongoing trips) and reconciles results with stored spots, never auto-deleting spots with user content or a share-link selection.
 - **`queries.py`**: Centralized, performance-optimized database queries with window constraints and safety caps.
 - **`alembic/`**: Active database schema and step-by-step SQL migration paths.
@@ -144,7 +144,7 @@ sequenceDiagram
         Note over API: share_view.py blurs coordinates & clamps to the share window
     end
     
-    API-->>Web: Serve JSON response (GPX/CSV for trip exports)
+    API-->>Web: Serve JSON response (GPX for trip exports)
 ```
 
 ---

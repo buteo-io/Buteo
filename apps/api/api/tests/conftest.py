@@ -280,3 +280,10 @@ async def osmand_client() -> AsyncIterator[httpx.AsyncClient]:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
+
+
+async def place_media(client: httpx.AsyncClient, place_id: str) -> list[dict]:
+    """Media of one Place, as ``GET /places`` returns it."""
+    r = await client.get("/places")
+    assert r.status_code == 200, r.text
+    return next(p for p in r.json() if p["id"] == place_id)["media"]

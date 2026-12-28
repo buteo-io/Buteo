@@ -398,14 +398,6 @@ async def test_trip_gpx_export(authed: httpx.AsyncClient, account: Account):
     assert "<sat>" not in gpx_no_meta
     assert "<speed>" not in gpx_no_meta
 
-    # Export as CSV
-    r_csv = await authed.get(f"/trips/{trip_id}/export.csv")
-    assert r_csv.status_code == 200
-    csv_text = r_csv.text
-    assert "time_id,lat,lon,altitude,speed_kmh,satellites" in csv_text
-    assert "52.0,13.0" in csv_text
-    assert "450.0" in csv_text
-
 
 async def _seed_trip(account: Account) -> str:
     """Insert a trip directly into the DB and return its public_id."""

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Generator, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from math import asin, cos, radians, sin, sqrt
 
 from tracker_core.store.models import Position
@@ -24,23 +24,6 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     dlon = radians(lon2 - lon1)
     h = sin(dlat / 2) ** 2 + cos(rlat1) * cos(rlat2) * sin(dlon / 2) ** 2
     return 2 * EARTH_KM * asin(sqrt(h))
-
-
-@dataclass
-class Trip:
-    """Detected drive segment between two stops. Computed, not persisted."""
-
-    started_at: datetime
-    ended_at: datetime
-    distance_km: float
-    duration_s: int
-    max_speed_kmh: float
-    avg_speed_kmh: float
-    start_lon: float
-    start_lat: float
-    end_lon: float
-    end_lat: float
-    points: int
 
 
 @dataclass
@@ -85,54 +68,6 @@ def _segment_stops(positions: Sequence[Position], radius_m: float = STOP_RADIUS_
         else:
             i += 1
     return out
-
-
-def detect_trips(positions: Sequence[Position]) -> list[Trip]:
-    """Split positions into trips separated by stops >= STOP_MIN_S."""
-    if len(positions) < 2:
-        return []
-    stops = _segment_stops(positions)
-    boundaries: list[tuple[int, int]] = []  # (trip_start, trip_end) inclusive on positions
-    cursor = 0
-    for s, e in stops:
-        if s > cursor:
-            boundaries.append((cursor, s))
-        cursor = e
-    if cursor < len(positions) - 1:
-        boundaries.append((cursor, len(positions) - 1))
-
-    trips: list[Trip] = []
-    for a, b in boundaries:
-        seg = positions[a : b + 1]
-        if len(seg) < 2:
-            continue
-        dist_km = 0.0
-        max_speed = 0.0
-        for k in range(1, len(seg)):
-            dist_km += haversine_km(seg[k - 1].lat, seg[k - 1].lon, seg[k].lat, seg[k].lon)
-            if seg[k].speed and seg[k].speed > max_speed:
-                max_speed = float(seg[k].speed)
-        dur = (seg[-1].time_id - seg[0].time_id).total_seconds()
-        avg = dist_km / (dur / 3600) if dur > 0 else 0.0
-        # Don't emit micro trips
-        if dist_km < 0.2:
-            continue
-        trips.append(
-            Trip(
-                started_at=seg[0].time_id,
-                ended_at=seg[-1].time_id,
-                distance_km=dist_km,
-                duration_s=int(dur),
-                max_speed_kmh=max_speed,
-                avg_speed_kmh=avg,
-                start_lon=seg[0].lon,
-                start_lat=seg[0].lat,
-                end_lon=seg[-1].lon,
-                end_lat=seg[-1].lat,
-                points=len(seg),
-            ),
-        )
-    return trips
 
 
 def detect_overnights(positions: Sequence[Position]) -> list[OvernightStop]:
@@ -253,52 +188,6 @@ def simplify_track(
     return out
 
 
-# --- mileage ---------------------------------------------------------------
-
-
-def mileage_buckets(positions: Sequence[Position], granularity: str = "day") -> list[tuple[str, float]]:
-    """Return (bucket_label, distance_km) tuples in chrono order.
-
-    granularity: 'day' | 'month' | 'year'.
-    """
-    fmt = {"day": "%Y-%m-%d", "month": "%Y-%m", "year": "%Y"}.get(granularity, "%Y-%m-%d")
-    bucket: dict[str, float] = {}
-    if len(positions) < 2:
-        return []
-    for k in range(1, len(positions)):
-        a, b = positions[k - 1], positions[k]
-        d = haversine_km(a.lat, a.lon, b.lat, b.lon)
-        # gap > 1h => probably not contiguous travel, skip
-        if (b.time_id - a.time_id).total_seconds() > 3600:
-            continue
-        # speed sanity: > 250 km/h => GPS jump
-        if d / max((b.time_id - a.time_id).total_seconds() / 3600, 1e-9) > 250:
-            continue
-        # attribute to end-time bucket
-        ts_local = b.time_id.astimezone(UTC)
-        key = ts_local.strftime(fmt)
-        bucket[key] = bucket.get(key, 0.0) + d
-    return sorted(bucket.items())
-
-
-def trip_summary(positions: Sequence[Position]) -> dict:
-    """Aggregate stats across the supplied window."""
-    trips = detect_trips(positions)
-    total_km = sum(t.distance_km for t in trips)
-    total_s = sum(t.duration_s for t in trips)
-    max_speed = max((t.max_speed_kmh for t in trips), default=0.0)
-    overnights = detect_overnights(positions)
-    return {
-        "trips": len(trips),
-        "distance_km": total_km,
-        "duration_s": total_s,
-        "max_speed_kmh": max_speed,
-        "avg_speed_kmh": (total_km / (total_s / 3600)) if total_s > 0 else 0.0,
-        "overnights": len(overnights),
-        "points": len(positions),
-    }
-
-
 def to_gpx(
     positions: Iterable[Position], name: str = "track", include_metadata: bool = True
 ) -> Generator[str, None, None]:
@@ -310,25 +199,6 @@ def to_gpx(
         time_str = as_utc(p.time_id).strftime("%Y-%m-%dT%H:%M:%SZ")
         yield f'<trkpt lat="{p.lat}" lon="{p.lon}"><time>{time_str}</time></trkpt>\n'
     yield "</trkseg></trk></gpx>\n"
-
-
-def to_csv(positions: Iterable[Position]) -> Generator[str, None, None]:
-    """Serialise positions to RFC 4180-ish CSV. Trailing newline included."""
-    yield "time_id,lat,lon,altitude,speed_kmh,satellites\n"
-    for p in positions:
-        yield (
-            ",".join(
-                [
-                    as_utc(p.time_id).isoformat(),
-                    f"{p.lat}",
-                    f"{p.lon}",
-                    "" if p.altitude is None else f"{p.altitude}",
-                    "" if p.speed is None else f"{p.speed}",
-                    "" if p.satellites is None else f"{p.satellites}",
-                ],
-            )
-            + "\n"
-        )
 
 
 def _xml_escape(s: str) -> str:

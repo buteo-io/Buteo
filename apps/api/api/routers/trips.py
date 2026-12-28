@@ -490,21 +490,3 @@ async def export_trip_gpx(
         media_type="application/gpx+xml",
         headers=_attach(f"{t.name}_export", "gpx"),
     )
-
-
-@router.get("/trips/{trip_id}/export.csv")
-async def export_trip_csv(
-    trip_id: PrefixUUID,
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Export trip positions as a CSV file."""
-    t, _ = await own_trip(db, user, trip_id)
-    end = _effective_end(t)
-    pts = await positions_in_window_capped(db, t.device_id, t.started_at, end)
-    logger.info("export_trip_csv", extra={"user_id": user.id, "trip_id": str(trip_id), "points": len(pts)})
-    return StreamingResponse(
-        analytics.to_csv(pts),
-        media_type="text/csv",
-        headers=_attach(f"{t.name}_export", "csv"),
-    )

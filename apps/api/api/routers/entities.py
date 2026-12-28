@@ -1,10 +1,11 @@
-"""Entity listing and details router. Read-only for now."""
+"""Entity listing router. Read-only; device registration is CLI-only."""
 
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,11 +15,20 @@ from tracker_core.store.models import Entity, User
 
 from ..deps import current_user, get_db
 from ..schemas import UTCModel
-from .devices import DeviceOut
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+class DeviceOut(UTCModel):
+    """Wire shape for a device. ``id`` is the public UUID, never the int PK."""
+
+    id: PrefixUUID  # public_id
+    entity_id: PrefixUUID
+    imei: str
+    name: str
+    last_seen_at: datetime | None = None
 
 
 class EntityOut(UTCModel):
@@ -65,38 +75,3 @@ async def list_entities(
         )
         for ent in rows
     ]
-
-
-@router.get("/entities/{entity_pid}", response_model=EntityOut)
-async def get_entity(
-    entity_pid: PrefixUUID,
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_db),
-) -> EntityOut:
-    """Get details of a single owned entity."""
-    ent = await db.scalar(
-        select(Entity)
-        .options(selectinload(Entity.devices))
-        .where(Entity.public_id == entity_pid, Entity.user_id == user.id),
-    )
-    if not ent:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Entity not found")
-
-    return EntityOut(
-        id=ent.public_id,
-        type=ent.type,
-        name=ent.name,
-        avatar_icon=ent.avatar_icon,
-        metadata=ent.metadata_json,
-        devices=[
-            DeviceOut(
-                id=d.public_id,
-                entity_id=ent.public_id,
-                imei=d.imei,
-                name=d.name,
-                last_seen_at=d.last_seen_at,
-            )
-            for d in ent.devices
-            if d.revoked_at is None
-        ],
-    )

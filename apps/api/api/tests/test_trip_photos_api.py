@@ -26,7 +26,7 @@ from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.models import Place, PlaceMedia
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
-from .conftest import Account
+from .conftest import Account, place_media
 from .test_media_cleaning import _jpeg, _row
 
 pytestmark = pytest.mark.asyncio
@@ -104,7 +104,7 @@ async def test_creates_attaches_and_skips_duplicates(authed, account, data_dir):
     assert await _counts(account) == (2, 3)
     assert len(_files(data_dir)) == 3
 
-    media = (await authed.get(f"/places/{first['place_id']}/media")).json()
+    media = await place_media(authed, first["place_id"])
     assert {m["id"] for m in media} == {first["media_id"], attached["media_id"]}
 
 
@@ -301,7 +301,7 @@ async def test_video_creates_attaches_and_skips_duplicates(authed, account, data
     assert first["status"] == "created"
     places = (await authed.get(f"/trips/{trip}/places")).json()
     assert [p["name"] for p in places] == ["Photo · Jan 14, 2026"]
-    media = (await authed.get(f"/places/{first['place_id']}/media")).json()
+    media = await place_media(authed, first["place_id"])
     assert [(m["media_type"], m["filename_original"]) for m in media] == [("video", "IMG_0001.MOV")]
 
     r = await _post(authed, trip, _photo(lat=LAT + 0.0015))  # a photo ~167 m away joins the video's Place
@@ -542,7 +542,7 @@ async def test_owner_media_carry_capture_time_oldest_first(authed, account, data
     early = (await _post(authed, trip, _photo(date_time_original="2026:01:14 09:00:00"))).json()
     pid = early["place_id"]
 
-    media = (await authed.get(f"/places/{pid}/media")).json()
+    media = await place_media(authed, pid)
     assert [(m["id"], m["taken_at"]) for m in media] == [
         (early["media_id"], "2026-01-14T07:00:00Z"),
         (late["media_id"], "2026-01-15T08:00:00Z"),

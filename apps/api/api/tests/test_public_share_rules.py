@@ -19,7 +19,7 @@ from tracker_core.store.models import OvernightSpot, OvernightSpotMedia, Place, 
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from . import test_public_share_media as _share_media
-from .conftest import Account
+from .conftest import Account, place_media
 
 account = _share_media.account  # tenant id without underscores
 
@@ -161,8 +161,8 @@ async def test_inactive_link_404_everywhere(authed: httpx.AsyncClient, account: 
     ctx = await _setup(authed, account)
     paused = await _link(authed, ctx, name="paused", is_active=False)
     revoked = await _link(authed, ctx, name="revoked", delay_hours=0)
-    r = await authed.post(f"/share-links/{revoked['id']}/revoke")
-    assert r.status_code == 204, r.text
+    r = await authed.patch(f"/share-links/{revoked['id']}", json={"is_active": False})
+    assert r.status_code == 200, r.text
     authed.cookies.clear()
 
     for link in (paused, revoked):
@@ -395,7 +395,7 @@ async def test_capture_time_is_owner_only(authed: httpx.AsyncClient, account: Ac
         lat=12.3456,
         lon=65.4321,
     )
-    [owner_media] = (await authed.get(f"/places/{ctx['places']['selected']}/media")).json()
+    [owner_media] = await place_media(authed, ctx["places"]["selected"])
     assert owner_media["taken_at"] == "2026-01-02T03:30:00Z"
 
     link = await _link(authed, ctx, delay_hours=72)

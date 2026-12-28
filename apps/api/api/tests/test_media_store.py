@@ -25,7 +25,7 @@ from tracker_core.store.models import (
 )
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
-from .conftest import Account
+from .conftest import Account, place_media
 
 pytestmark = pytest.mark.asyncio
 
@@ -246,7 +246,7 @@ async def test_media_upload_accepted_with_enough_disk(authed, data_dir, monkeypa
     monkeypatch.setattr(AppConfig, "min_free_disk_mb", 10)
     _fake_free_mb(monkeypatch, 11)
     pid, mid = await _place_with_media(authed)
-    assert [m["id"] for m in (await authed.get(f"/places/{pid}/media")).json()] == [mid]
+    assert [m["id"] for m in await place_media(authed, pid)] == [mid]
 
 
 async def _spot(authed: httpx.AsyncClient, account: Account) -> tuple[str, str]:

@@ -28,7 +28,7 @@ from tracker_core.store.models import (
 )
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
-from .conftest import Account
+from .conftest import Account, place_media
 from .test_public_share_media import _provision_no_underscores, _purge_custom
 
 pytestmark = pytest.mark.asyncio
@@ -297,7 +297,7 @@ async def test_unreadable_image_is_rejected_and_nothing_is_stored(authed: httpx.
     broken = b"\xff\xd8\xff" + b"\x00" * 64  # JPEG magic, not an image
     r = await authed.post(f"/places/{pid}/media", files={"file": ("a.jpg", broken, "image/jpeg")})
     assert r.status_code == 400, r.text
-    assert (await authed.get(f"/places/{pid}/media")).json() == []
+    assert await place_media(authed, pid) == []
     assert [p for p in data_dir.glob("uploads/**/*") if p.is_file()] == []
 
 

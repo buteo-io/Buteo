@@ -129,7 +129,7 @@ We are active travelers and engineers building Buteo in the open.
 
 - [x] Responsive PWA (Progressive Web App) support for seamless mobile mapping ([Installation Guide](docs/pwa_installation.md))
 - [x] Multi-night overnight clustering and database cascades
-- [x] GPX and CSV trip exports
+- [x] GPX trip exports
 - [ ] Offline-first maps for remote backcountry exploration
 - [ ] Multi-day storytelling logs automatically combining photos and telemetry
 - [ ] Native iOS & Android companion applications
