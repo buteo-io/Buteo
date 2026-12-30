@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import ConfigDict, Field
 from sqlalchemy import select
@@ -242,7 +243,7 @@ async def _apply_share_link_update(
         if data.password is None or data.password == "":
             link.password_hash = None
         else:
-            link.password_hash = hash_password(data.password)
+            link.password_hash = await anyio.to_thread.run_sync(hash_password, data.password)  # bcrypt off the loop
     if "place_ids" in fields:
         if data.place_ids is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "place_ids cannot be null")
@@ -313,7 +314,7 @@ async def create_share_link(
         is_active=data.is_active,
         include_all=data.include_all,
         language=data.language,
-        password_hash=hash_password(data.password) if data.password else None,
+        password_hash=await anyio.to_thread.run_sync(hash_password, data.password) if data.password else None,
     )
 
     if data.place_ids:

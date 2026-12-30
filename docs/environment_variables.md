@@ -59,7 +59,8 @@ Buteo utilizes a highly secure multi-tenant database configuration with one data
 | `API_UPSTREAM` | `string` | `"api:8765"` | Nginx proxy target configured in the frontend web container to forward `/api/` traffic. |
 | `INGEST_HOST` | `string` | `"0.0.0.0"` | Bind address for the TCP and HTTP ingest processes. |
 | `INGEST_CODEC8_PORT` | `int` | `5027` | Teltonika TCP binary protocol receiver port. |
-| `INGEST_OSMAND_PORT` | `int` | `8766` | OsmAnd, Traccar client, and OwnTracks HTTP endpoint port. |
+| `INGEST_OSMAND_PORT` | `int` | `8766` | OsmAnd, Traccar client, and OwnTracks HTTP endpoint port. Published on loopback only; devices go through Traefik. |
+| `FORWARDED_ALLOW_IPS` | `string` | `127.0.0.1` (`*` in compose) | Proxies whose `X-Forwarded-For` the HTTP ingest trusts for its per-IP rate limit. Keep `*` only while `8766` is not published publicly. |
 | `FRONTEND_PORT` | `int` | `5124` (compose only) | Exposed host port serving static HTML/JS/CSS assets via Nginx. |
 | `VITE_API_TARGET` | `string` | `"http://127.0.0.1:8765"` | Local API endpoint proxy target used during local Node development (`npm run dev`). |
 

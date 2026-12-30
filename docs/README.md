@@ -19,7 +19,7 @@ In `docker-compose.yml` the API and Postgres ports are bound to `127.0.0.1`; the
 | `frontend` | `${FRONTEND_PORT:-5124}` -> `80` | Web app (nginx serving built frontend) |
 | `api` | `8765` -> `8765` | Main REST API, auth, trips, analytics, devices |
 | `ingest` (Codec8) | `${INGEST_CODEC8_PORT:-5027}` -> same | Teltonika TCP ingest (FMC/FMB trackers, mock tracker) |
-| `ingest` (OsmAnd) | `${INGEST_OSMAND_PORT:-8766}` -> same | OsmAnd/Traccar-style HTTP ingest endpoint |
+| `ingest` (OsmAnd) | `127.0.0.1:${INGEST_OSMAND_PORT:-8766}` -> same | OsmAnd/Traccar-style HTTP ingest endpoint |
 | `db` | `55432` -> `5432` | PostgreSQL 16 (optional `postgres` profile, experimental — SQLite is the supported default) |
 | `mock-tracker` | none | Optional profile service that streams live fake GPS data |
 
@@ -128,7 +128,7 @@ services:
 ```
 
 - Alternative on Linux: use bridge gateway IP directly (often `172.17.0.1`).
-- Ingest ports (`5027`, `8766`) are published on all host interfaces. Restrict them with a firewall, or expose only the Traefik HTTPS routes for `/traccar_client` and `/owntracks`.
+- Codec 8 port `5027` is published on all host interfaces; restrict it with a firewall. HTTP ingest port `8766` is bound to loopback: devices use the Traefik HTTPS routes `/traccar_client` and `/owntracks`. Ingest trusts `X-Forwarded-For` (it keys the per-IP rate limit), so never publish `8766` publicly.
 
 ## Seed Demo Data
 
@@ -217,8 +217,8 @@ Buteo supports three categories of GPS tracking devices. Choose the one that mat
 | Device Category | Protocol | Port | Use Case |
 |---|---|---|---|
 | Teltonika hardware trackers (FMC/FMB series) | Codec 8 TCP | `5027` | Dedicated GPS devices, vehicles |
-| Traccar Client (mobile app) | OsmAnd HTTP | `8766` | Android/iOS phone as tracker |
-| OwnTracks (mobile app) | OwnTracks HTTP | `8766` | Privacy-focused location sharing |
+| Traccar Client (mobile app) | OsmAnd HTTP | `443` (Traefik) | Android/iOS phone as tracker |
+| OwnTracks (mobile app) | OwnTracks HTTP | `443` (Traefik) | Privacy-focused location sharing |
 
 ---
 
@@ -289,7 +289,7 @@ The IMEI/identifier must match what you configure in the app.
 
 In the Traccar Client app:
 
-- **Server URL**: `https://your-domain.com/traccar_client` (Traefik route; or plain `http://your-domain.com:8766/traccar_client`)
+- **Server URL**: `https://your-domain.com/traccar_client`
 - **Identifier**: `<your-registered-imei>`
 - **Device Name**: anything
 
@@ -324,7 +324,7 @@ The identifier can be any string (not just numeric IMEI).
 In OwnTracks settings:
 
 - **Mode**: HTTP
-- **URL**: `https://your-domain.com/owntracks` (Traefik route; or plain `http://your-domain.com:8766/owntracks`)
+- **URL**: `https://your-domain.com/owntracks`
 - **Authentication**: Off (device auth is via identifier)
 - **Device ID**: `<your-registered-identifier>`
 - **User ID**: any (e.g., your email)
@@ -344,7 +344,7 @@ Traccar/OsmAnd protocol endpoint runs on ingest service (`INGEST_OSMAND_PORT`, d
 
 ```text
 GET/POST https://<DOMAIN>/traccar_client?id=<imei>&lat=<>&lon=<>&timestamp=<unix_or_iso>&speed=<knots>&altitude=<m>
-GET/POST http://<host>:8766/traccar_client?...   (direct, no TLS)
+GET/POST http://127.0.0.1:8766/traccar_client?...   (on the host only, no TLS)
 ```
 
 Notes:
@@ -370,7 +370,7 @@ OwnTracks HTTP endpoint runs on ingest service (`INGEST_OSMAND_PORT`, default `8
 
 ```text
 POST https://<DOMAIN>/owntracks
-POST http://<host>:8766/owntracks   (direct, no TLS)
+POST http://127.0.0.1:8766/owntracks   (on the host only, no TLS)
 ```
 
 Expected payload shape follows OwnTracks JSON docs:

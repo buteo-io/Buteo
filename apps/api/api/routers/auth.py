@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 
+import anyio
 from fastapi import (
     APIRouter,
     Cookie,
@@ -148,11 +149,12 @@ async def login(
     # or is inactive. Without this, an attacker can enumerate which emails
     # have accounts (and which are deactivated) purely from response timing
     # — bcrypt is ~100 ms, the rest of the request is ~ms.
+    # bcrypt runs in a thread: ~100 ms on the event loop would stall every other request.
     if tenant is None:
-        dummy_verify_password()
+        await anyio.to_thread.run_sync(dummy_verify_password)
         password_ok = False
     else:
-        password_ok = verify_password(body.password, tenant.password_hash)
+        password_ok = await anyio.to_thread.run_sync(verify_password, body.password, tenant.password_hash)
 
     if tenant is None:
         logger.warning("login_failed", extra={"reason": "unknown_email", "email": _mask_email(email)})

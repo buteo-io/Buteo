@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from api.routers import trips as trips_router
 from sqlalchemy import select, update
 from tracker_core import queries, trip_summary_service
 from tracker_core.store.ingest import PositionData, store_positions
@@ -167,13 +168,17 @@ async def test_summary_follows_window_edit_and_reopen(authed: httpx.AsyncClient,
     assert (await _matches_stats(authed, tid))["distance_km"] > full["distance_km"]
 
 
-async def test_summary_follows_device_change(authed: httpx.AsyncClient, account: Account):
+async def _second_device(account: Account) -> tuple[int, str]:
     async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
         entity_id = await s.scalar(select(Device.entity_id).where(Device.id == account.device_id))
         d2 = Device(entity_id=entity_id, imei="999999999999991", name="Second")
         s.add(d2)
         await s.commit()
-        d2_id, d2_pid = d2.id, d2.public_id
+        return d2.id, d2.public_id
+
+
+async def test_summary_follows_device_change(authed: httpx.AsyncClient, account: Account):
+    d2_id, d2_pid = await _second_device(account)
     await _seed(account, n=3)
     await _seed(account, n=11, device_id=d2_id)
     tid = await _trip(authed, account.device_pid, _at(0), _at(10))
@@ -181,6 +186,23 @@ async def test_summary_follows_device_change(authed: httpx.AsyncClient, account:
 
     assert (await authed.patch(f"/trips/{tid}", json={"device_id": d2_pid})).status_code == 200
     assert (await _matches_stats(authed, tid))["distance_km"] > before["distance_km"]
+
+
+async def test_device_change_forces_overnight_rescan(authed: httpx.AsyncClient, account: Account):
+    _, d2_pid = await _second_device(account)
+    tid = await _trip(authed, account.device_pid, _at(0), _at(10))
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        await s.execute(
+            update(Trip)
+            .where(Trip.public_id == tid)
+            .values(overnights_detected_at=_at(20), overnights_last_checked_position_time=_at(10)),
+        )
+        await s.commit()
+
+    assert (await authed.patch(f"/trips/{tid}", json={"device_id": d2_pid})).status_code == 200
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        t = await s.scalar(select(Trip).where(Trip.public_id == tid))
+        assert (t.overnights_detected_at, t.overnights_last_checked_position_time) == (None, None)
 
 
 async def test_ongoing_summary_follows_new_fix(authed: httpx.AsyncClient, account: Account):
@@ -237,10 +259,15 @@ async def test_summary_above_analytics_cap(authed: httpx.AsyncClient, account: A
     tid = await _trip(authed, account.device_pid, _at(0), _at(30))
     expected = (await authed.get(f"/trips/{tid}/stats")).json()
 
-    # Stats refuse the window; the summary reads it in chunks and still returns.
+    # Stats and the summary both read the window in chunks, so neither refuses it.
+    chunked = functools.partial(queries.iter_positions, chunk=4)
     monkeypatch.setattr(queries, "MAX_ANALYTICS_POINTS", 10)
-    monkeypatch.setattr(trip_summary_service, "iter_positions", functools.partial(queries.iter_positions, chunk=4))
-    assert (await authed.get(f"/trips/{tid}/stats")).status_code == 413
+    monkeypatch.setattr(trips_router, "MAX_ANALYTICS_POINTS", 10)
+    monkeypatch.setattr(trips_router, "iter_positions", chunked)
+    monkeypatch.setattr(trip_summary_service, "iter_positions", chunked)
+    r = await authed.get(f"/trips/{tid}/stats")
+    assert r.status_code == 200, r.text
+    assert r.json() == expected
     s = await _summary(authed, tid)
     assert (s["distance_km"], s["moving_s"]) == (expected["distance_km"], expected["moving_s"])
 

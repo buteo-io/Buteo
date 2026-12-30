@@ -60,7 +60,7 @@ Edit `.env` to set your domains, database type, and secrets. Crucial variables t
 
 Copy the production-ready `docker-compose.yml` from the repository root into `/opt/buteo/`.
 
-The standard configuration is set up to utilize Traefik for automatic Let's Encrypt TLS certificate generation, routing `DOMAIN` to the frontend, `API_DOMAIN` to the API, and exposing tracking receiver ports (e.g. `5027`, `8766`).
+The standard configuration is set up to utilize Traefik for automatic Let's Encrypt TLS certificate generation, routing `DOMAIN` to the frontend, `API_DOMAIN` to the API, exposing the Codec 8 port `5027`, and routing `/traccar_client` and `/owntracks` to the HTTP ingest (port `8766` is bound to loopback).
 
 A reverse proxy is recommended for the ingest service (parses incoming GPS data from tracking devices).
 
@@ -133,7 +133,7 @@ This is the easiest mobile tracking setup.
 1. Download **Traccar Client** from the App Store or Google Play Store.
 2. Open the App settings:
    - **Device Identifier**: Enter the registered IMEI (e.g. `123456789012345`).
-   - **Server URL**: `https://track.yourdomain.com/traccar_client` (Traefik route; plain `http://track.yourdomain.com:8766/traccar_client` also works)
+   - **Server URL**: `https://track.yourdomain.com/traccar_client`
    - **Frequency**: `30` (seconds).
 3. Toggle the status button to **Active/On**.
 

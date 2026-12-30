@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tracker_core import analytics
 from tracker_core.features import Feature
 from tracker_core.overnight_service import detect_stays
-from tracker_core.queries import positions_in_window_capped
+from tracker_core.queries import MAX_ANALYTICS_POINTS, iter_positions, positions_in_window_capped
 from tracker_core.store.ids import PrefixUUID
 from tracker_core.store.models import (
     Device,
@@ -107,7 +107,7 @@ class TripStats(BaseModel):
     points: int
 
 
-def _out(t: Trip, device_pid: PrefixUUID) -> TripOut:
+def _out(t: Trip, device_pid: PrefixUUID, covers: set[str]) -> TripOut:
     return TripOut(
         id=t.public_id,
         device_id=device_pid,
@@ -115,7 +115,7 @@ def _out(t: Trip, device_pid: PrefixUUID) -> TripOut:
         description=t.description,
         started_at=t.started_at,
         ended_at=t.ended_at,
-        cover_media_id=t.cover_media_id,
+        cover_media_id=t.cover_media_id if t.cover_media_id in covers else None,
     )
 
 
@@ -126,6 +126,20 @@ def _check_window(started_at: datetime, ended_at: datetime | None) -> None:
             status.HTTP_400_BAD_REQUEST,
             "ended_at must be after started_at",
         )
+
+
+async def _live_covers(db: AsyncSession, trips: list[Trip]) -> set[str]:
+    """Covers still pointing at an existing image. No FK guards ``cover_media_id``, so a deleted one reads as none."""
+    ids = {t.cover_media_id for t in trips if t.cover_media_id}
+    if not ids:
+        return set()
+    q = select(PlaceMedia.public_id).where(PlaceMedia.public_id.in_(ids), PlaceMedia.media_type == "image")
+    q = q.union_all(
+        select(OvernightSpotMedia.public_id).where(
+            OvernightSpotMedia.public_id.in_(ids), OvernightSpotMedia.media_type == "image"
+        ),
+    )
+    return set((await db.scalars(q)).all())
 
 
 async def _commit_or_409_ongoing(db: AsyncSession) -> None:
@@ -206,8 +220,9 @@ async def list_trips(
 ):
     """Return every trip across all devices owned by the caller, newest first, each with its ``summary``."""
     rows = await _own_trips(db, user)
+    covers = await _live_covers(db, [t for t, _ in rows])
     # Built first: a failed summary rolls the session back.
-    outs = [(t.id, _out(t, dpid)) for t, dpid in rows]
+    outs = [(t.id, _out(t, dpid, covers)) for t, dpid in rows]
     try:
         summaries = await _summaries(db, [t for t, _ in rows])
     except Exception:
@@ -264,7 +279,7 @@ async def create_trip(
     await _commit_or_409_ongoing(db)
     await db.refresh(t)
     logger.info("trip_create", extra={"user_id": user.id, "trip_id": str(t.public_id), "trip_name": body.name})
-    return _out(t, d.public_id)
+    return _out(t, d.public_id, set())
 
 
 @router.patch("/trips/{trip_id}", response_model=TripOut)
@@ -306,16 +321,18 @@ async def update_trip(
         t.ended_at = new_ended
     if "cover_media_id" in fields:
         if body.cover_media_id is not None:
-            await own_media(db, user, body.cover_media_id)
+            m, _ = await own_media(db, user, body.cover_media_id)
+            if m.media_type != "image":
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, "cover must be an image")
         t.cover_media_id = body.cover_media_id
-    if "started_at" in fields or "ended_at" in fields:
-        # Window changed: force a rescan, and stats fall back to live detection until then.
+    if fields & {"device_id", "started_at", "ended_at"}:
+        # Positions changed: force a rescan, and stats fall back to live detection until then.
         t.overnights_last_checked_position_time = None
         t.overnights_detected_at = None
     await _commit_or_409_ongoing(db)
     await db.refresh(t)
     logger.info("trip_update", extra={"user_id": user.id, "trip_id": str(t.public_id), "fields": sorted(fields)})
-    return _out(t, target_device.public_id)
+    return _out(t, target_device.public_id, await _live_covers(db, [t]))
 
 
 class TripEndIn(BaseModel):
@@ -338,7 +355,7 @@ async def end_trip(
     """
     t, d = await own_trip(db, user, trip_id)
     if t.ended_at is not None:
-        return _out(t, d.public_id)
+        return _out(t, d.public_id, await _live_covers(db, [t]))
     end = (body.ended_at if body else None) or datetime.now(tz=UTC)
     end = align_tz(end, t.started_at)
     if end <= t.started_at:
@@ -350,7 +367,7 @@ async def end_trip(
     await db.commit()
     await db.refresh(t)
     logger.info("trip_end", extra={"user_id": user.id, "trip_id": str(trip_id)})
-    return _out(t, d.public_id)
+    return _out(t, d.public_id, await _live_covers(db, [t]))
 
 
 @router.delete("/trips/{trip_id}", status_code=204)
@@ -386,19 +403,28 @@ async def trip_stats(
     """
     t, _ = await own_trip(db, user, trip_id)
     end = trip_end(t, datetime.now(tz=UTC))
-    pts = await positions_in_window_capped(db, t.device_id, t.started_at, end)
+    # Streamed like the stored summary on GET /trips, so no point cap and the same numbers.
     totals = analytics.TrackTotals()
-    for p in pts:
+    n = 0
+    # Not scanned since creation or the last edit: count what the next scan would save, which needs the points.
+    pts: list | None = [] if t.overnights_detected_at is None else None
+    async for p in iter_positions(db, t.device_id, t.started_at, end):
         totals.add(p)
+        n += 1
+        if pts is not None:
+            pts.append(p)
+            if len(pts) > MAX_ANALYTICS_POINTS:
+                # shortcut: the overnight scan is capped too and can't run on this trip, so report the saved
+                # spots, which may predate a window or device edit; upgrade when the scan reads in chunks.
+                pts = None
     distance, moving_s, max_speed = totals.distance_km, totals.moving_s, totals.max_speed_kmh
     duration = int((end - t.started_at).total_seconds())
-    if t.overnights_detected_at is None:
-        # Not scanned since creation or the last window edit: the next scan saves one spot per merged stay.
+    if pts is not None:
         # Accepted: protected spots outside the new window aren't counted until the next scan.
         overnights = len(detect_stays(pts))
     else:
         overnights = await db.scalar(select(func.count()).where(OvernightSpot.trip_id == t.id))
-    logger.debug("trip_stats", extra={"user_id": user.id, "trip_id": str(trip_id), "points": len(pts)})
+    logger.debug("trip_stats", extra={"user_id": user.id, "trip_id": str(trip_id), "points": n})
     return TripStats(
         distance_km=distance,
         duration_s=duration,
@@ -407,7 +433,7 @@ async def trip_stats(
         avg_speed_kmh=distance / (duration / 3600) if duration > 0 else 0.0,
         moving_avg_speed_kmh=distance / (moving_s / 3600) if moving_s > 0 else 0.0,
         overnights=overnights,
-        points=len(pts),
+        points=n,
     )
 
 

@@ -768,6 +768,25 @@ describe("Places and the Trip picker", () => {
     expect(screen.getByText("No Places in this trip yet.")).toBeInTheDocument();
   });
 
+  it("leaving the map ends picking a spot for a new Place", async () => {
+    await show("/places?trip=none");
+    await click(screen.getByRole("button", { name: /New/ }));
+    fireEvent.change(dialog().getByPlaceholderText("Lake view"), {
+      target: { value: "View" },
+    });
+    await click(dialog().getByRole("button", { name: "Continue" }));
+    await click(dialog().getByRole("button", { name: /Camping/ }));
+    await click(dialog().getByRole("button", { name: "Continue" }));
+    await click(dialog().getByText("Pick on the map"));
+    expect(
+      screen.getByText("Tap the map where the Place is."),
+    ).toBeInTheDocument();
+    const nav = within(screen.getByRole("navigation"));
+    await click(nav.getByRole("button", { name: "Trips" }));
+    await click(nav.getByRole("button", { name: "Map" }));
+    expect(screen.queryByText("Tap the map where the Place is.")).toBeNull();
+  });
+
   it("New Place from 'Not in a trip' starts without a Trip", async () => {
     await show("/places?trip=none");
     await click(screen.getByRole("button", { name: /New/ }));

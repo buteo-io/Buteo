@@ -6,6 +6,7 @@ import hashlib
 import hmac
 from datetime import UTC, datetime, timedelta
 
+import anyio
 from fastapi import HTTPException, Request, Response, status
 from tracker_core.internal.appctx.config import AppConfig
 from tracker_core.store.models import ShareLink
@@ -38,9 +39,10 @@ def _verify_unlock_cookie_value(link: ShareLink, cookie_value: str) -> bool:
         return False
 
 
-def unlock(link: ShareLink, password: str, response: Response) -> None:
+async def unlock(link: ShareLink, password: str, response: Response) -> None:
     """Check ``password`` and set the unlock cookie on ``response``; 401 if wrong."""
-    if link.password_hash is None or not verify_password(password, link.password_hash):
+    # bcrypt in a thread, off the event loop.
+    if link.password_hash is None or not await anyio.to_thread.run_sync(verify_password, password, link.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Incorrect password")
     timestamp_seconds = int((datetime.now(UTC) + _UNLOCK_TTL).timestamp())
     response.set_cookie(

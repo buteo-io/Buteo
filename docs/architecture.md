@@ -15,13 +15,13 @@ graph TD
     %% Clients
     subgraph Clients [Clients & Devices]
         device_tcp[Teltonika GPS Tracker<br/>TCP:5027]
-        device_http[OsmAnd / OwnTracks Client<br/>HTTP:8766]
+        device_http[OsmAnd / OwnTracks Client<br/>HTTPS:443]
         browser[Web Browser / Mobile View<br/>HTTPS]
     end
 
     %% Edge Router
     subgraph Edge [Edge Router]
-        traefik[Traefik Reverse Proxy<br/>Ports 80/443/5027/8766]
+        traefik[Traefik Reverse Proxy<br/>Ports 80/443/5027]
     end
 
     %% Internal Services

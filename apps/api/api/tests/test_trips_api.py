@@ -7,7 +7,8 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from tracker_core.store.models import Position
+from sqlalchemy import select
+from tracker_core.store.models import PlaceMedia, Position
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account
@@ -197,6 +198,31 @@ async def test_trip_cover_photo(
     # Other fields leave the cover alone; null clears it.
     assert (await authed.patch(f"/trips/{tid}", json={"name": "x"})).json()["cover_media_id"] == mine
     assert (await authed.patch(f"/trips/{tid}", json={"cover_media_id": None})).json()["cover_media_id"] is None
+
+    # Only an image can be the cover.
+    async with tenant_db_manager.get_tenant_session(account.tenant_id) as s:
+        img = await s.scalar(select(PlaceMedia).where(PlaceMedia.public_id == mine))
+        video = PlaceMedia(
+            place_id=img.place_id,
+            user_id=img.user_id,
+            filename_original="v.mp4",
+            filename_stored="v.mp4",
+            media_type="video",
+            mime_type="video/mp4",
+            size_bytes=1,
+        )
+        s.add(video)
+        await s.commit()
+        video_id = video.public_id
+    r = await authed.patch(f"/trips/{tid}", json={"cover_media_id": video_id})
+    assert r.status_code == 400, r.text
+
+    # A deleted cover reads as none.
+    assert (await authed.patch(f"/trips/{tid}", json={"cover_media_id": mine})).status_code == 200
+    place_id = (await authed.get("/places")).json()[0]["id"]
+    assert (await authed.delete(f"/places/{place_id}/media/{mine}")).status_code == 204
+    assert (await authed.get("/trips")).json()[0]["cover_media_id"] is None
+    assert (await authed.patch(f"/trips/{tid}", json={"name": "y"})).json()["cover_media_id"] is None
 
 
 async def test_trip_patch_rejects_unknown_keys(
