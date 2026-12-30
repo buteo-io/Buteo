@@ -90,6 +90,14 @@ async def test_save_rejects_oversize(data_dir, monkeypatch):
     assert list((data_dir / "uploads").glob("*/*")) == []  # no partial file, no empty owner folder
 
 
+async def test_save_rejects_oversize_audio(data_dir, monkeypatch):
+    monkeypatch.setattr(AppConfig, "max_audio_size_mb", 1)
+    with pytest.raises(HTTPException) as exc:
+        await media_utils.save(_owner(), _upload(M4A + b"\x00" * (1024 * 1024), "audio/x-m4a", "x.m4a"))
+    assert exc.value.status_code == 413
+    assert list((data_dir / "uploads").glob("*/*")) == []
+
+
 @pytest.mark.parametrize("bad", ["../../etc/passwd", "../other/file.png", "/etc/passwd", ""])
 async def test_path_rejects_traversal(data_dir, bad):
     with pytest.raises(media_utils.MediaPathError):

@@ -1,11 +1,11 @@
 """Media storage for place and overnight-spot attachments.
 
-Validation (MIME, magic bytes, size), image and video cleaning (``media_clean``), on-disk layout
+Validation (MIME, magic bytes, size), image, video and audio cleaning (``media_clean``), on-disk layout
 (``data_dir/uploads/{user_id}/{owner_public_id}/{filename_stored}``, image thumbnails next to it as
 ``{stem}.thumb.jpg``) and file removal live here. Routers only resolve ownership, call ``save`` /
 ``path`` / ``thumb`` / ``delete`` / ``purge`` and shape responses; a router that picks the
 owner from the medium's metadata calls ``clean`` then ``store_image`` (photos) or
-``spool_av``, ``media_clean.probe_video`` then ``store_av`` (videos) instead of ``save``. Callers must invoke
+``spool_av``, ``media_clean.probe_video`` then ``store_av`` (videos, audio) instead of ``save``. Callers must invoke
 ``delete`` / ``purge`` only after the DB commit succeeded, and commit a new
 row via ``commit_new`` so a failed commit removes the just-saved file.
 """
@@ -205,7 +205,7 @@ async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
     """Validate and write ``upload`` into ``owner``'s folder.
 
     Returns the media row fields (everything except the owner FKs).
-    Raises HTTPException 400 (bad type / content, empty), 413 (oversize) or 507 (disk low).
+    Raises HTTPException 400 (bad type / content, empty), 413 (oversize), 503 (no ffmpeg) or 507 (disk low).
     """
     mime = upload.content_type
     if mime in ALLOWED_IMAGE_MIMES:
