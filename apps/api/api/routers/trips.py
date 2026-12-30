@@ -414,7 +414,9 @@ async def trip_stats(
         if pts is not None:
             pts.append(p)
             if len(pts) > MAX_ANALYTICS_POINTS:
-                pts = None  # the scan is capped too, so it never saves more than the spots there are now
+                # shortcut: the overnight scan is capped too and can't run on this trip, so report the saved
+                # spots, which may predate a window or device edit; upgrade when the scan reads in chunks.
+                pts = None
     distance, moving_s, max_speed = totals.distance_km, totals.moving_s, totals.max_speed_kmh
     duration = int((end - t.started_at).total_seconds())
     if pts is not None:

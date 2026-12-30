@@ -266,9 +266,9 @@ async def _store_fix(protocol: str, ident: str, fix: PositionData) -> None:
     Events: traccar_unauthorized_tenant, owntracks_unauthorized_tenant, traccar_stored, owntracks_stored.
     """
     auth = await authorize(ident)
-    if auth.status is AuthStatus.UNKNOWN_TENANT:
-        logger.warning(f"{protocol}_unauthorized_tenant", extra={"ident": ident})
     if auth.status in (AuthStatus.UNKNOWN_TENANT, AuthStatus.UNKNOWN_DEVICE):
+        if auth.status is AuthStatus.UNKNOWN_TENANT:
+            logger.warning(f"{protocol}_unauthorized_tenant", extra={"ident": ident})
         # Same body for both: the response must not tell an IMEI guesser which part matched.
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "unknown device")
     if auth.status is AuthStatus.REVOKED:
