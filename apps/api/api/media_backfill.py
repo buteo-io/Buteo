@@ -2,7 +2,7 @@
 
 A row without ``sha256_original`` is legacy. Its file is cleaned like a new upload into a new
 file, the row is switched to it in one commit, and only then is the legacy file removed, so a
-row never points at a missing or partial file. Rows are never deleted. Audio is not cleaned.
+row never points at a missing or partial file. Rows are never deleted.
 """
 
 from __future__ import annotations
@@ -34,17 +34,14 @@ DUPLICATE_MARK = ".duplicate"
 
 
 async def backfill(tenant_id: str, echo: Callable[[str], None]) -> Counter[str]:
-    """Clean every legacy image and video of ``tenant_id``; count ``processed`` / ``duplicate`` / ``failed``."""
+    """Clean every legacy medium of ``tenant_id``; count ``processed`` / ``duplicate`` / ``failed``."""
     counts: Counter[str] = Counter(processed=0, duplicate=0, failed=0)
     for model, owner_model, fk in _TABLES:
         async with tenant_db_manager.get_tenant_session(tenant_id) as db:
             ids = (
                 await db.scalars(
                     select(model.id)
-                    .where(
-                        model.sha256_original.is_(None),
-                        model.media_type.in_(("image", "video")),
-                    )
+                    .where(model.sha256_original.is_(None))
                     .order_by(model.id)  # the earlier of two duplicates keeps the hash
                 )
             ).all()

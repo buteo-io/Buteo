@@ -24,6 +24,7 @@ from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account
 from .helpers import (
+    M4A,
     MOV,
     STRUCTURAL_TAGS,
     _assert_clean_jpeg,
@@ -35,7 +36,7 @@ from .helpers import (
     needs_ffmpeg,
 )
 
-EXT = {"image/jpeg": "jpg", "image/heic": "heic", "video/quicktime": "mov"}
+EXT = {"image/jpeg": "jpg", "image/heic": "heic", "video/quicktime": "mov", "audio/x-m4a": "m4a"}
 
 
 @pytest.fixture
@@ -131,7 +132,7 @@ def _backfill(acc: Account):
 @needs_ffmpeg
 def test_legacy_media_is_cleaned_in_place_and_rerun_is_a_noop(account: Account):
     jpeg, heic, spot_jpeg = _jpeg(), _heic(), _jpeg(64, 64, lat=20.0, lon=-90.0)
-    jpg_id, heic_id, mov_id, spot_id = asyncio.run(
+    jpg_id, heic_id, mov_id, spot_id, m4a_id = asyncio.run(
         _seed(
             account,
             [
@@ -139,16 +140,17 @@ def test_legacy_media_is_cleaned_in_place_and_rerun_is_a_noop(account: Account):
                 ("place", heic, "image/heic"),
                 ("place", MOV, "video/quicktime"),
                 ("spot", spot_jpeg, "image/jpeg"),
+                ("spot", M4A, "audio/x-m4a"),
             ],
         )
     )
     originals = _uploaded_files(account)
 
     out = _backfill(account)
-    assert f"tenant {account.tenant_id}: 4 processed, 0 duplicate, 0 failed" in out
+    assert f"tenant {account.tenant_id}: 5 processed, 0 duplicate, 0 failed" in out
 
     rows = _rows(account)
-    for media_id, original in ((jpg_id, jpeg), (heic_id, heic), (mov_id, MOV), (spot_id, spot_jpeg)):
+    for media_id, original in ((jpg_id, jpeg), (heic_id, heic), (mov_id, MOV), (spot_id, spot_jpeg), (m4a_id, M4A)):
         row, stored = rows[media_id]
         assert row.sha256_original == hashlib.sha256(original).hexdigest()
         assert row.size_bytes == stored.stat().st_size
@@ -168,6 +170,11 @@ def test_legacy_media_is_cleaned_in_place_and_rerun_is_a_noop(account: Account):
     row, stored = rows[mov_id]
     assert (row.mime_type, stored.suffix) == ("video/quicktime", ".mov")
     assert (row.lat, row.lon) == (pytest.approx(52.5), pytest.approx(13.4))
+    assert _probe_tags(stored) <= STRUCTURAL_TAGS
+
+    row, stored = rows[m4a_id]
+    assert (row.mime_type, stored.suffix) == ("audio/x-m4a", ".m4a")
+    assert row.lat == pytest.approx(52.5)
     assert _probe_tags(stored) <= STRUCTURAL_TAGS
 
     files = {p: p.read_bytes() for p in _uploaded_files(account)}

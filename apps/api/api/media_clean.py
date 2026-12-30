@@ -1,7 +1,7 @@
 """Media cleaning: read private metadata, then store a metadata-free copy.
 
-Images are re-encoded as JPEG; videos are re-wrapped by ffmpeg without re-encoding.
-Used by ``media_utils.save`` for every image and video upload (ADR 0001): only the
+Images are re-encoded as JPEG; videos and audio are re-wrapped by ffmpeg without re-encoding.
+Used by ``media_utils.save`` for every upload (ADR 0001): only the
 cleaned file is stored, so Capture time, position and the original's hash
 are read here before the original is dropped.
 """
@@ -173,16 +173,20 @@ async def probe_video(src: Path) -> tuple[datetime | None, float | None, float |
     return _video_taken_at(tags), lat, lon
 
 
-async def clean_video(src: Path, dest: Path) -> tuple[datetime | None, float | None, float | None]:
+async def clean_video(
+    src: Path, dest: Path, *, audio_only: bool = False
+) -> tuple[datetime | None, float | None, float | None]:
     """Read Capture time and position from ``src``, write it to ``dest`` without metadata.
 
-    Re-wraps with ``-c copy`` (no re-encode), keeping all video and audio streams;
-    data streams (iPhone timed-metadata tracks) and chapters are dropped. Returns
+    Re-wraps with ``-c copy`` (no re-encode), keeping all video and audio streams
+    (only audio streams with ``audio_only``, so cover art is dropped too); data streams
+    (iPhone timed-metadata tracks) and chapters are dropped. Returns
     ``(taken_at, lat, lon)``. Raises ``FfmpegMissingError`` / ``UnreadableVideoError``.
     """
     meta = await probe_video(src)
+    streams = ["-map", "0:a"] if audio_only else ["-map", "0:v", "-map", "0:a?"]
     # bitexact: no "encoder" tag; the output format follows dest's extension
-    rewrap = ["-map", "0:v", "-map", "0:a?", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy"]
+    rewrap = [*streams, "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy"]
     await _run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(src), *rewrap, "-fflags", "+bitexact", str(dest)])
     return meta
 

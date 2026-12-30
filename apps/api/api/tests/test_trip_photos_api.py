@@ -324,7 +324,7 @@ async def test_rejects_video_without_gps(authed, account, data_dir, tmp_path):
 
 @needs_ffmpeg
 async def test_failed_video_rewrap_leaves_nothing_behind(authed, account, data_dir, monkeypatch):
-    async def broken(src, dest):
+    async def broken(src, dest, **_):
         dest.write_bytes(b"partial")
         raise media_clean.UnreadableVideoError("boom")
 
