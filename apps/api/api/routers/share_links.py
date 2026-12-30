@@ -198,7 +198,11 @@ async def _apply_share_link_update(
         if data.trip_id is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "trip_id cannot be null")
         trip, _ = await own_trip(db, user, data.trip_id)
-        link.trip_id = trip.id
+        if trip.id != link.trip_id:
+            # Selections belong to the old trip; keeping them would leave them public.
+            link.trip = trip
+            link.selected_places = []
+            link.selected_overnight_spots = []
     if "name" in fields:
         if data.name is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "name cannot be null")
