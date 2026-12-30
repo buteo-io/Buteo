@@ -14,7 +14,7 @@ from tracker_core.store.models import PlaceMedia
 
 from .conftest import Account
 from .helpers import (
-    OGG,
+    M4A,
     _assert_clean_jpeg,
     _jpeg,
     _place,
@@ -23,6 +23,7 @@ from .helpers import (
     _row,
     _spot,
     _upload,
+    needs_ffmpeg,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -84,10 +85,9 @@ async def test_owner_thumb_enforces_ownership(authed: httpx.AsyncClient, other_a
     assert _thumbs(data_dir) == []
 
 
-async def test_non_image_has_no_thumb(authed: httpx.AsyncClient, account: Account, data_dir):
-    # Overnight spot: the Place media CHECK constraint in migration 0001 has no 'audio'.
-    _, spot_id = await _spot(authed, account)
-    media = await _upload(authed, f"/overnight-spots/{spot_id}/media", OGG, "audio/ogg", "a.ogg")
+@needs_ffmpeg
+async def test_non_image_has_no_thumb(authed: httpx.AsyncClient, data_dir):
+    media = await _upload(authed, f"/places/{await _place(authed)}/media", M4A, "audio/x-m4a", "a.m4a")
     assert (await authed.get(f"/media/{media['id']}/thumb")).status_code == 404
     assert _thumbs(data_dir) == []
 

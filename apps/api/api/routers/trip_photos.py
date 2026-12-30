@@ -193,11 +193,11 @@ async def _upload(
 ) -> PhotoOut:
     if file.content_type in media_utils.ALLOWED_VIDEO_MIMES:
         # Inside the block so ffmpeg errors become 400/503; HTTPExceptions pass through.
-        async with media_utils.spool_video(file, user.id) as (src, video_sha):
+        async with media_utils.spool_av(file, user.id) as (src, video_sha):
             taken_at, lat, lon = await media_clean.probe_video(src)
 
             async def store_video(place: Place) -> dict[str, Any]:
-                return {**await media_utils.store_video(place, src, file.content_type), "sha256_original": video_sha}
+                return {**await media_utils.store_av(place, src, file.content_type), "sha256_original": video_sha}
 
             return await _place_photo(request, db, user, trip, file, video_sha, taken_at, None, lat, lon, store_video)
     cleaned = await media_utils.clean(file)

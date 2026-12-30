@@ -26,7 +26,7 @@ from tracker_core.store.models import (
 from tracker_core.store.tenant_db_manager import tenant_db_manager
 
 from .conftest import Account, place_media
-from .helpers import OGG
+from .helpers import M4A, needs_ffmpeg
 
 pytestmark = pytest.mark.asyncio
 
@@ -53,18 +53,18 @@ def data_dir(tmp_path, monkeypatch):
     return tmp_path
 
 
+@needs_ffmpeg
 async def test_save_writes_file_and_returns_row_fields(data_dir):
     owner = _owner()
-    fields = await media_utils.save(owner, _upload(OGG, "audio/ogg", "x.ogg"))
+    fields = await media_utils.save(owner, _upload(M4A, "audio/x-m4a", "x.m4a"))
     assert fields["media_type"] == "audio"
-    assert fields["mime_type"] == "audio/ogg"
-    assert fields["filename_original"] == "x.ogg"
-    assert fields["filename_stored"].endswith(".ogg")
-    assert fields["size_bytes"] == len(OGG)
+    assert fields["mime_type"] == "audio/x-m4a"
+    assert fields["filename_original"] == "x.m4a"
+    assert fields["filename_stored"].endswith(".m4a")
     m = SimpleNamespace(**fields)
     path = media_utils.path(owner, m)
     assert path == data_dir.resolve() / "uploads" / "1" / owner.public_id / m.filename_stored
-    assert path.read_bytes() == OGG
+    assert fields["size_bytes"] == path.stat().st_size
 
 
 async def test_save_rejects_bad_mime(data_dir):

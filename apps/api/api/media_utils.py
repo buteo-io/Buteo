@@ -5,7 +5,7 @@ Validation (MIME, magic bytes, size), image and video cleaning (``media_clean``)
 ``{stem}.thumb.jpg``) and file removal live here. Routers only resolve ownership, call ``save`` /
 ``path`` / ``thumb`` / ``delete`` / ``purge`` and shape responses; a router that picks the
 owner from the medium's metadata calls ``clean`` then ``store_image`` (photos) or
-``spool_video``, ``media_clean.probe_video`` then ``store_video`` (videos) instead of ``save``. Callers must invoke
+``spool_av``, ``media_clean.probe_video`` then ``store_av`` (videos) instead of ``save``. Callers must invoke
 ``delete`` / ``purge`` only after the DB commit succeeded, and commit a new
 row via ``commit_new`` so a failed commit removes the just-saved file.
 """
@@ -121,42 +121,6 @@ async def _read_chunks(file: UploadFile, max_size: int, mime_type: str) -> Async
         chunk = await file.read(CHUNK_SIZE)
 
 
-async def save_upload_file(
-    file: UploadFile,
-    dest: Path,
-    max_size: int,
-    mime_type: str,
-) -> int:
-    """Stream ``file`` to ``dest`` in chunks while enforcing size cap.
-
-    The first chunk is validated against ``mime_type`` magic bytes before
-    anything is written; only then is ``dest``'s parent directory created. Writes run on a thread pool so the event loop is not
-    blocked by large uploads.
-
-    Args:
-        file: Starlette/FastAPI upload handle.
-        dest: Target path on disk.
-        max_size: Maximum allowed file size in bytes.
-        mime_type: Declared MIME type of the upload.
-
-    Returns:
-        Total bytes written.
-
-    Raises:
-        HTTPException: 400 for empty file or magic-byte mismatch, 413 for oversize.
-    """
-    chunks = _read_chunks(file, max_size, mime_type)
-    first = await anext(chunks)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    bytes_written = len(first)
-    with dest.open("wb") as f:
-        await anyio.to_thread.run_sync(f.write, first)
-        async for chunk in chunks:
-            bytes_written += len(chunk)
-            await anyio.to_thread.run_sync(f.write, chunk)
-    return bytes_written
-
-
 EXTENSIONS = {
     "image/jpeg": "jpg",
     "image/png": "png",
@@ -246,29 +210,9 @@ async def save(owner: MediaOwner, upload: UploadFile) -> dict[str, Any]:
     mime = upload.content_type
     if mime in ALLOWED_IMAGE_MIMES:
         return {"filename_original": upload.filename or "unknown", **await store_image(owner, await clean(upload))}
-    if mime in ALLOWED_VIDEO_MIMES:
-        async with spool_video(upload, owner.user_id) as (src, sha256):
-            fields = await store_video(owner, src, mime)
-        return {"filename_original": upload.filename or "unknown", **fields, "sha256_original": sha256}
-    if mime not in ALLOWED_AUDIO_MIMES:
-        raise HTTPException(400, "file type not allowed")
-    media_type, max_mb = "audio", AppConfig.max_audio_size_mb
-    _check_free_disk(upload.size or 0)
-
-    stored = f"{uuid.uuid4()}.{EXTENSIONS.get(mime, 'bin')}"
-    dest = _file_path(owner, stored)
-    try:
-        size_bytes = await save_upload_file(upload, dest, max_mb * 1024 * 1024, mime)
-    except BaseException:
-        remove_new(dest)  # 413 mid-stream would otherwise leave a partial file
-        raise
-    return {
-        "filename_original": upload.filename or "unknown",
-        "filename_stored": stored,
-        "media_type": media_type,
-        "mime_type": mime,
-        "size_bytes": size_bytes,
-    }
+    async with spool_av(upload, owner.user_id) as (src, sha256):
+        fields = await store_av(owner, src, mime)
+    return {"filename_original": upload.filename or "unknown", **fields, "sha256_original": sha256}
 
 
 def _check_free_disk(upload_size: int) -> None:
@@ -321,48 +265,53 @@ async def store_image(owner: MediaOwner, cleaned: media_clean.CleanedImage) -> d
 
 
 @contextlib.asynccontextmanager
-async def spool_video(upload: UploadFile, user_id: int) -> AsyncIterator[tuple[Path, str]]:
-    """Validate a video upload and hold the original in a temp file; yield its path and SHA-256.
+async def spool_av(upload: UploadFile, user_id: int) -> AsyncIterator[tuple[Path, str]]:
+    """Validate a video or audio upload and hold the original in a temp file; yield its path and SHA-256.
 
     The original is deleted on exit, also on failure (ADR 0001). ffmpeg errors raised inside the
     block become HTTPException 503 / 400; validation raises 400, 413 or 507.
     """
     mime = upload.content_type
-    if mime not in ALLOWED_VIDEO_MIMES:
+    if mime in ALLOWED_VIDEO_MIMES:
+        kind, max_mb = "video", AppConfig.max_video_size_mb
+    elif mime in ALLOWED_AUDIO_MIMES:
+        kind, max_mb = "audio", AppConfig.max_audio_size_mb
+    else:
         raise HTTPException(400, "file type not allowed")
     _check_free_disk(upload.size or 0)
     sha = hashlib.sha256()
     # Same temp dir Starlette already spools the upload to.
     with tempfile.NamedTemporaryFile(suffix=f".{EXTENSIONS[mime]}") as original:
-        async for chunk in _read_chunks(upload, AppConfig.max_video_size_mb * 1024 * 1024, mime):
+        async for chunk in _read_chunks(upload, max_mb * 1024 * 1024, mime):
             sha.update(chunk)
             await anyio.to_thread.run_sync(original.write, chunk)
         original.flush()
         try:
             yield Path(original.name), sha.hexdigest()
         except media_clean.FfmpegMissingError:
-            raise HTTPException(503, "video uploads unavailable: ffmpeg is not installed on the server") from None
+            raise HTTPException(503, f"{kind} uploads unavailable: ffmpeg is not installed on the server") from None
         except media_clean.UnreadableVideoError as exc:
-            logger.warning("video_clean_failed", extra={"user_id": user_id, "error": str(exc)[:500]})
-            raise HTTPException(400, "could not read video") from None
+            logger.warning(f"{kind}_clean_failed", extra={"user_id": user_id, "error": str(exc)[:500]})
+            raise HTTPException(400, f"could not read {kind}") from None
 
 
-async def store_video(owner: MediaOwner, src: Path, mime: str) -> dict[str, Any]:
-    """Write ``src`` re-wrapped without metadata under a new name (no hash).
+async def store_av(owner: MediaOwner, src: Path, mime: str) -> dict[str, Any]:
+    """Write video or audio ``src`` re-wrapped without metadata under a new name (no hash).
 
     Raises ``FfmpegMissingError`` / ``UnreadableVideoError``.
     """
+    audio = mime in ALLOWED_AUDIO_MIMES
     stored = f"{uuid.uuid4()}.{EXTENSIONS[mime]}"
     dest = _file_path(owner, stored)
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
-        taken_at, lat, lon = await media_clean.clean_video(src, dest)
+        taken_at, lat, lon = await media_clean.clean_video(src, dest, audio_only=audio)
     except BaseException:
         remove_new(dest)
         raise
     return {
         "filename_stored": stored,
-        "media_type": "video",
+        "media_type": "audio" if audio else "video",
         "mime_type": mime,
         "size_bytes": dest.stat().st_size,
         "taken_at": taken_at,
@@ -383,7 +332,7 @@ async def clean_stored(owner: MediaOwner, media: Media) -> dict[str, Any]:
         return await store_image(owner, await anyio.to_thread.run_sync(media_clean.clean_image, original))
     with src.open("rb") as f:
         sha = (await anyio.to_thread.run_sync(hashlib.file_digest, f, "sha256")).hexdigest()
-    return {**await store_video(owner, src, media.mime_type), "sha256_original": sha}
+    return {**await store_av(owner, src, media.mime_type), "sha256_original": sha}
 
 
 async def commit_new(db: AsyncSession, owner: MediaOwner, media: Media) -> None:

@@ -285,8 +285,9 @@ MOV = (Path(__file__).parent / "fixtures" / "iphone-location.mov").read_bytes() 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
 
 
-# Container/handler fields ffmpeg reports for any MOV; they carry no capture metadata.
-STRUCTURAL_TAGS = {"major_brand", "minor_version", "compatible_brands", "handler_name", "vendor_id"}
+# Container/handler fields ffmpeg reports for any MOV or M4A (language: the track header's
+# mandatory code, "und" here); they carry no capture metadata.
+STRUCTURAL_TAGS = {"major_brand", "minor_version", "compatible_brands", "handler_name", "vendor_id", "language"}
 
 
 def _probe_tags(path: Path) -> set[str]:
@@ -302,4 +303,6 @@ def _probe_tags(path: Path) -> set[str]:
     return tags
 
 
-OGG = b"OggS" + b"\x00" * 32  # audio is stored as uploaded
+# Location, creation time and title tags, as voice memos and music files carry them.
+M4A = (Path(__file__).parent / "fixtures" / "location.m4a").read_bytes()  # at 52.5, 13.4
+MP3 = (Path(__file__).parent / "fixtures" / "tagged.mp3").read_bytes()  # ID3 title and comment
