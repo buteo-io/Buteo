@@ -101,13 +101,16 @@ services:
       DATA_DIR: /data
       JWT_SECRET: ${JWT_SECRET}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Safe only because 8766 is reachable just via Traefik (which drops client-sent
+      # X-Forwarded-For) and loopback. Never publish 8766 publicly with this set.
+      FORWARDED_ALLOW_IPS: "*"
     volumes:
       - ${DATA_DIR:-./data}:/data
     ports:
       # Codec 8 TCP (Teltonika FMC920). Published on all host interfaces; firewall if needed.
       - "${INGEST_CODEC8_PORT:-5027}:${INGEST_CODEC8_PORT:-5027}"
-      # OsmAnd / Traccar Client HTTP. Published on all host interfaces (plain HTTP); prefer the Traefik HTTPS route.
-      - "${INGEST_OSMAND_PORT:-8766}:${INGEST_OSMAND_PORT:-8766}"
+      # OsmAnd / Traccar Client / OwnTracks HTTP. Loopback only: devices use the Traefik HTTPS route.
+      - "127.0.0.1:${INGEST_OSMAND_PORT:-8766}:${INGEST_OSMAND_PORT:-8766}"
     networks:
       - internal
       - proxy

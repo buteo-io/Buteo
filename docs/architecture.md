@@ -21,7 +21,7 @@ graph TD
 
     %% Edge Router
     subgraph Edge [Edge Router]
-        traefik[Traefik Reverse Proxy<br/>Ports 80/443/5027/8766]
+        traefik[Traefik Reverse Proxy<br/>Ports 80/443/5027]
     end
 
     %% Internal Services

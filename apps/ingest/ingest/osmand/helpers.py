@@ -268,8 +268,8 @@ async def _store_fix(protocol: str, ident: str, fix: PositionData) -> None:
     auth = await authorize(ident)
     if auth.status is AuthStatus.UNKNOWN_TENANT:
         logger.warning(f"{protocol}_unauthorized_tenant", extra={"ident": ident})
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "unknown or inactive device/tenant")
-    if auth.status is AuthStatus.UNKNOWN_DEVICE:
+    if auth.status in (AuthStatus.UNKNOWN_TENANT, AuthStatus.UNKNOWN_DEVICE):
+        # Same body for both: the response must not tell an IMEI guesser which part matched.
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "unknown device")
     if auth.status is AuthStatus.REVOKED:
         raise HTTPException(status.HTTP_410_GONE, "device revoked")

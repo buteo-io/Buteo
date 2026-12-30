@@ -90,7 +90,8 @@ def create_app() -> FastAPI:
         t0 = time.perf_counter()
         response = await call_next(request)
         ms = round((time.perf_counter() - t0) * 1000)
-        client = request.headers.get("x-forwarded-for", request.client.host if request.client else "-")
+        # Already resolved from trusted proxies by uvicorn; the raw header is client-controlled.
+        client = request.client.host if request.client else "-"
         logger.info(
             "http_access",
             extra={

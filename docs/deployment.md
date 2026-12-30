@@ -170,7 +170,7 @@ To preserve location privacy and prevent unauthorized access, enforce the follow
 ### A. Ingest Server Isolation
 The HTTP and TCP ingest ports (`8766` and `5027` respectively) do not authorize requests using standard usernames/passwords; they authenticate solely based on device IMEI.
 - **TCP (Codec 8)**: If possible, restrict access to `INGEST_CODEC8_PORT` on your firewall (e.g. UFW) only to the IP range of your cellular SIM cards, or route them through a private VPN/WireGuard interface.
-- **HTTP (OsmAnd)**: Always route HTTP endpoints through Traefik/HTTPS to guarantee transport layer encryption (TLS).
+- **HTTP (OsmAnd)**: `8766` is bound to loopback; devices reach it only through Traefik/HTTPS. Ingest trusts `X-Forwarded-For` for its per-IP rate limit, so do not publish `8766` publicly and keep Traefik's default of dropping client-sent forwarded headers.
 
 ### B. Rate Limiting
 The `/share/{token}` public view endpoints are protected by slowapi rate limiters (by default: 30 requests/minute, 300 requests/hour per IP). Ensure your reverse proxy passes the correct client IP header (`X-Forwarded-For` or `X-Real-IP`) so limits are applied per remote client rather than to the gateway.

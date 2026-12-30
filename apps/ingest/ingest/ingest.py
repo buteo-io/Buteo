@@ -26,8 +26,8 @@ async def main() -> None:
             osmand_app,
             host=AppConfig.ingest_host,
             port=AppConfig.ingest_osmand_port,
+            # X-Forwarded-For only from FORWARDED_ALLOW_IPS (uvicorn default 127.0.0.1): it keys the per-IP rate limit.
             proxy_headers=True,
-            forwarded_allow_ips="*",
             access_log=False,
             log_config=None,
         ),
