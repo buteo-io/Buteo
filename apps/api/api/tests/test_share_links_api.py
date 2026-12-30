@@ -114,7 +114,7 @@ async def _trip_with_place_and_spot(
             "device_id": str(account.device_pid),
             "name": name,
             "started_at": start.isoformat(),
-            "ended_at": ended_at and ended_at.isoformat(),
+            "ended_at": ended_at.isoformat() if ended_at else None,
         },
     )
     assert r.status_code == 200, r.text
@@ -142,6 +142,7 @@ async def _trip_with_place_and_spot(
 
 @pytest.mark.asyncio
 async def test_patch_trip_clears_old_selections(authed: httpx.AsyncClient, account: Account):
+    # A device can have only one ongoing trip, so A is a finished one.
     trip_a, place_a, spot_a = await _trip_with_place_and_spot(
         authed, account, "A", ended_at=datetime.now(UTC) - timedelta(days=5)
     )
@@ -161,6 +162,12 @@ async def test_patch_trip_clears_old_selections(authed: httpx.AsyncClient, accou
     # Ids are checked against the new trip, not the old one.
     r = await authed.patch(url, json={"trip_id": trip_b, "place_ids": [place_a]})
     assert r.status_code == 404, r.text
+    unchanged = await _listed(authed, url.rsplit("/", 1)[1])
+    assert (unchanged["trip_id"], unchanged["place_ids"], unchanged["overnight_spot_ids"]) == (
+        trip_a,
+        [place_a],
+        [spot_a],
+    )
 
     r = await authed.patch(url, json={"trip_id": trip_b, "place_ids": [place_b], "overnight_spot_ids": [spot_b]})
     assert r.status_code == 200, r.text
