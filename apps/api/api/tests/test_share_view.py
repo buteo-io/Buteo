@@ -170,11 +170,11 @@ async def test_password_gate(account: Account):
         assert (e.value.status_code, e.value.detail) == (401, "PASSWORD_REQUIRED")
 
         with pytest.raises(HTTPException) as e:
-            share_unlock.unlock(link, "wrong", Response())
+            await share_unlock.unlock(link, "wrong", Response())
         assert (e.value.status_code, e.value.detail) == (401, "Incorrect password")
 
         resp = Response()
-        share_unlock.unlock(link, "pw", resp)
+        await share_unlock.unlock(link, "pw", resp)
         name, value = resp.headers["set-cookie"].split(";", 1)[0].split("=", 1)
         assert name == f"share_unlock_{link.public_id}"
         assert await public_share.resolve(s, TOKEN, _request({name: value}))

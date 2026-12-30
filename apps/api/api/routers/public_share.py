@@ -246,7 +246,7 @@ async def verify_share_password(
     if link.password_hash is None:
         return {"ok": True}
     response = Response(content='{"ok": true}', media_type="application/json")
-    share_unlock.unlock(link, body.password, response)
+    await share_unlock.unlock(link, body.password, response)
     return response
 
 
