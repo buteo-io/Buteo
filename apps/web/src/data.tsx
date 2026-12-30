@@ -14,6 +14,7 @@ import { useTrips } from "./hooks/useTrips";
 import { usePlaces } from "./hooks/usePlaces";
 import { useShareLinks } from "./hooks/useShareLinks";
 import { ColorMode } from "./lib/look";
+import { match, useLocation } from "./lib/router";
 import { presets, Range } from "./lib/time";
 import { useUi } from "./ui";
 
@@ -36,7 +37,7 @@ export type MapState = {
   filter: MapFilter;
   /** Place or Overnight spot shown in the sheet and centred on the map. */
   sel: { kind: "place" | "spot"; id: string } | null;
-  /** Set while the user picks a spot for a new Place. */
+  /** Set while the user picks a spot for a new Place; cleared on leaving the map. */
   pick: ((lon: number, lat: number) => void) | null;
 };
 
@@ -100,6 +101,11 @@ export function DataProvider({
     (patch: Partial<MapState>) => setMapState((m) => ({ ...m, ...patch })),
     [],
   );
+  // Here, not as MapTab's unmount cleanup: StrictMode's dev remount would drop a fresh pick.
+  const onMap = !!match("/map", useLocation());
+  useEffect(() => {
+    if (!onMap) setMap({ pick: null });
+  }, [onMap, setMap]);
   const device = devices.find((d) => d.id === deviceId) ?? devices[0] ?? null;
 
   const value = useMemo(
