@@ -109,18 +109,21 @@ def test_track_totals():
 
 
 def test_track_totals_ignores_jitter_while_stationary():
-    # A day parked with fixes every 5 min jumping up to ~20 m around one spot, then a 1.1 km drive.
+    # A day parked with fixes every 5 min alternating 29 m north and south of one spot, then a 1.1 km drive.
     base = datetime(2025, 1, 1, 8, tzinfo=UTC)
-    jitter = 20 / M_PER_DEG
+    jitter = 29 / M_PER_DEG
     totals = analytics.TrackTotals()
-    for i in range(288):
-        totals.add(
-            _p(
-                base + timedelta(minutes=5 * i),
-                13.0 + (jitter if i % 3 == 1 else 0.0),
-                52.0 + (jitter if i % 3 == 2 else 0.0),
-            )
-        )
+    totals.add(_p(base, 13.0, 52.0))
+    for i in range(1, 288):
+        totals.add(_p(base + timedelta(minutes=5 * i), 13.0, 52.0 + (jitter if i % 2 else -jitter)))
     assert totals.distance_km == 0.0
     totals.add(_p(base + timedelta(days=1), 13.0, 52.01))
-    assert abs(totals.distance_km - analytics.haversine_km(52.0, 13.0, 52.01, 13.0)) < 0.03
+    assert totals.distance_km == analytics.haversine_km(52.0, 13.0, 52.01, 13.0)
+
+
+def test_track_totals_counts_move_just_past_stay_radius():
+    base = datetime(2025, 1, 1, 8, tzinfo=UTC)
+    totals = analytics.TrackTotals()
+    totals.add(_p(base, 13.0, 52.0))
+    totals.add(_p(base + timedelta(minutes=5), 13.0, 52.0 + 31 / M_PER_DEG))
+    assert 0.0305 < totals.distance_km < 0.0315

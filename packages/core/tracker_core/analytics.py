@@ -113,6 +113,8 @@ class TrackTotals:
     Distance is measured between anchors: a position counts once it is more than
     :data:`STAY_RADIUS_M` from the last anchor and then becomes the anchor, so
     consecutive fixes around one spot add nothing.
+    shortcut: undercounts up to 30 m at a trip's end and tight curves at walking pace; upgrade to
+    stop-window detection if walking distances matter.
     """
 
     def __init__(self) -> None:
