@@ -282,6 +282,7 @@
     "noPlaces": "Keine Orte in dieser Reise.",
     "noSpots": "Keine Übernachtungsplätze in dieser Reise.",
     "errName": "Der Link braucht einen Namen.",
+    "errPassword": "Gib ein Passwort ein oder schalte den Passwortschutz aus.",
     "saved": "Freigabelink gespeichert",
     "created": "Freigabelink erstellt",
     "createdCopied": "Freigabelink erstellt und kopiert"

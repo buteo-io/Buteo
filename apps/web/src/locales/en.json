@@ -282,6 +282,7 @@
     "noPlaces": "No Places in this trip.",
     "noSpots": "No Overnight spots in this trip.",
     "errName": "The link needs a name.",
+    "errPassword": "Enter a password or turn password protection off.",
     "saved": "Share link saved",
     "created": "Share link created",
     "createdCopied": "Share link created and copied"

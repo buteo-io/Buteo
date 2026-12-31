@@ -618,6 +618,19 @@ describe("wizards", () => {
     ).toBeChecked();
   });
 
+  it("a new share link with the password switch on needs a password", async () => {
+    await show("/trips/t1/share/new");
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Family" },
+    });
+    await click(screen.getByRole("checkbox", { name: /Password protect/ }));
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Enter a password or turn password protection off.",
+    );
+    expect(calls).not.toContain("POST /share-links");
+  });
+
   it("share link 'everything' hides the per-item selection", async () => {
     await show("/share-links/l1/edit");
     expect(screen.getByText("Share Places")).toBeInTheDocument();

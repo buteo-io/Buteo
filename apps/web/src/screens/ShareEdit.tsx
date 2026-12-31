@@ -83,6 +83,8 @@ export function ShareEdit({
 
   const save = async () => {
     if (!f.name.trim()) return setErr(t("shareEdit.errName"));
+    if (f.usePw && !f.password && !link?.has_password)
+      return setErr(t("shareEdit.errPassword"));
     const body: Partial<ShareLinkBody> = {
       trip_id: trip.id,
       name: f.name.trim(),
