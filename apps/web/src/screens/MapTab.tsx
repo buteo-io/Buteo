@@ -28,9 +28,8 @@ import { catLook, ColorMode, cover, legend } from "../lib/look";
 import { navigate, query, useLocation } from "../lib/router";
 import { ago, fmtDay, fmtShort, isLive, presets, tripRange } from "../lib/time";
 import { useTripDetail } from "../hooks/useTripDetail";
-import { FixDetails, Telemetry } from "../components/FixDetails";
+import { FixDetails, POLL_LIVE_MS, Telemetry } from "../components/FixDetails";
 
-const POLL_LIVE_MS = 5000;
 const NONE: Position[] = [];
 const COLORS: ColorMode[] = ["none", "weekday", "speed", "altitude"];
 const RANGES: Exclude<RangeKey, "custom">[] = [

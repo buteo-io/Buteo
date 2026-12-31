@@ -1,7 +1,5 @@
 // Avatar menu: devices, Places, export, alarms, plugins, settings, sign out.
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, Position } from "../api";
 import { useData } from "../data";
 import { useUi } from "../ui";
 import { ApiNotReady } from "../components/ApiNotReady";
@@ -162,13 +160,6 @@ export function DevicePage({ id }: { id: string }) {
   const { devices, setDeviceId, setMap } = useData();
   const { open } = useUi();
   const d = devices.find((x) => x.id === id);
-  const [fix, setFix] = useState<Position | null>(null);
-  useEffect(() => {
-    api
-      .latest(id)
-      .then(setFix)
-      .catch(() => {});
-  }, [id]);
   if (!d) return <section className="screen" />;
   return (
     <section className="screen">
@@ -212,9 +203,7 @@ export function DevicePage({ id }: { id: string }) {
         </button>
         <button
           className="btn soft"
-          onClick={() =>
-            open((c) => <FixDetails device={d} fix={fix} close={c} />)
-          }
+          onClick={() => open((c) => <FixDetails device={d} close={c} />)}
         >
           {t("device.technical")}
         </button>
