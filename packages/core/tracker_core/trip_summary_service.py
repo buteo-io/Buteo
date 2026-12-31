@@ -30,7 +30,7 @@ TRACK_THIN_M = 25.0  # drop points closer than this to the last kept one, before
 TRACK_TOLERANCE_M = 20.0
 TRACK_MAX_POINTS = 2000
 # Part of the fingerprint: bump when the computation or the constants above change, so stored rows refresh.
-VERSION = 1
+VERSION = 2  # 2: distance ignores stationary jitter (analytics.STAY_RADIUS_M)
 
 
 @dataclass(frozen=True)

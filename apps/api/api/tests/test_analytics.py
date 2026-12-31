@@ -106,3 +106,24 @@ def test_track_totals():
     assert totals.moving_s == 60  # 60..120 too slow, 120..4000 a gap over 1 h
     assert totals.max_speed_kmh == 70.0
     assert abs(totals.distance_km - 3 * analytics.haversine_km(52.0, 13.0, 52.0, 13.01)) < 1e-9
+
+
+def test_track_totals_ignores_jitter_while_stationary():
+    # A day parked with fixes every 5 min alternating 29 m north and south of one spot, then a 1.1 km drive.
+    base = datetime(2025, 1, 1, 8, tzinfo=UTC)
+    jitter = 29 / M_PER_DEG
+    totals = analytics.TrackTotals()
+    totals.add(_p(base, 13.0, 52.0))
+    for i in range(1, 288):
+        totals.add(_p(base + timedelta(minutes=5 * i), 13.0, 52.0 + (jitter if i % 2 else -jitter)))
+    assert totals.distance_km == 0.0
+    totals.add(_p(base + timedelta(days=1), 13.0, 52.01))
+    assert totals.distance_km == analytics.haversine_km(52.0, 13.0, 52.01, 13.0)
+
+
+def test_track_totals_counts_move_just_past_stay_radius():
+    base = datetime(2025, 1, 1, 8, tzinfo=UTC)
+    totals = analytics.TrackTotals()
+    totals.add(_p(base, 13.0, 52.0))
+    totals.add(_p(base + timedelta(minutes=5), 13.0, 52.0 + 31 / M_PER_DEG))
+    assert 0.0305 < totals.distance_km < 0.0315
