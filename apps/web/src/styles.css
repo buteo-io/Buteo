@@ -1846,6 +1846,10 @@ textarea.inp {
   transition: transform 0.38s cubic-bezier(0.2, 0.9, 0.25, 1);
   scrollbar-width: none;
 }
+/* Focused on open only to move focus in; its controls show their own ring. */
+.msheet:focus {
+  outline: none;
+}
 :root[data-theme="dark"] .msheet {
   background: #161618;
 }

@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Device, Position } from "../api";
+import { api, Device, Position } from "../api";
 import { fmtDateTime, isLive } from "../lib/time";
 import { ApiNotReady } from "./ApiNotReady";
 import { Sheet } from "./Sheet";
@@ -36,17 +37,36 @@ export function Telemetry({ fix }: { fix: Position }) {
   );
 }
 
+export const POLL_LIVE_MS = 5000;
+
 /** Last fix of a device in plain numbers: only in this secondary sheet. */
 export function FixDetails({
   device,
-  fix,
+  fix: known = null,
   close,
 }: {
   device: Device;
-  fix: Position | null;
+  /** Shown until the sheet's own poll answers. */
+  fix?: Position | null;
   close: () => void;
 }) {
   const { t } = useTranslation();
+  // Polls itself: open() renders this once, so props from the opener go stale.
+  const [fix, setFix] = useState(known);
+  useEffect(() => {
+    let live = true;
+    const tick = () =>
+      api
+        .latest(device.id)
+        .then((p) => live && setFix(p))
+        .catch(() => {});
+    tick();
+    const id = setInterval(tick, POLL_LIVE_MS);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, [device.id]);
   return (
     <Sheet onClose={close}>
       <h2>{device.name}</h2>
