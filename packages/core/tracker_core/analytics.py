@@ -101,11 +101,18 @@ def detect_overnights(positions: Sequence[Position]) -> list[OvernightStop]:
 # --- trip totals and track simplification -----------------------------------
 
 
+STAY_RADIUS_M = 30.0  # GPS jitter while standing still; smaller moves don't add distance
+
+
 class TrackTotals:
     """Distance, moving time and top speed over positions fed one by one in time order.
 
     Constant memory, so a Trip can be read in chunks. ``GET /trips/{id}/stats`` and
     the stored Trip summary both use it, so their numbers match exactly.
+
+    Distance is measured between anchors: a position counts once it is more than
+    :data:`STAY_RADIUS_M` from the last anchor and then becomes the anchor, so
+    consecutive fixes around one spot add nothing.
     """
 
     def __init__(self) -> None:
@@ -113,12 +120,20 @@ class TrackTotals:
         self.moving_s = 0
         self.max_speed_kmh = 0.0
         self._prev = None
+        self._anchor = None
 
     def add(self, p: Position) -> None:
         """Add the next position (anything with ``lat``, ``lon``, ``speed``, ``time_id``)."""
+        anchor = self._anchor
+        if anchor is None:
+            self._anchor = p
+        else:
+            d_km = haversine_km(anchor.lat, anchor.lon, p.lat, p.lon)
+            if d_km * 1000 > STAY_RADIUS_M:
+                self.distance_km += d_km
+                self._anchor = p
         a = self._prev
         if a is not None:
-            self.distance_km += haversine_km(a.lat, a.lon, p.lat, p.lon)
             if p.speed and p.speed > self.max_speed_kmh:
                 self.max_speed_kmh = float(p.speed)
             dt = (p.time_id - a.time_id).total_seconds()
